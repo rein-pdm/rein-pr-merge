@@ -29,7 +29,10 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   - A repository that tracks work in GitHub issues gets one follow-up issue per pull request.
   - With no tracker, the owner is asked where the points go, or whether to merge without them. The ask is posted on the pull request with its head sha, and an owner answer counts only on that head.
   - A stale answer, on an older head or before a later review, counts for nothing. The run asks again.
-- A draft is never merged. The owner is asked to mark it ready (`merge_commit/ask_owner_ready.rein`). The program never marks a draft ready.
+- A draft is never merged. Its review loop is done when this runs, so the program asks one typed question: does the draft still have an owner-level item?
+  - An owner-level item is a product decision still open, a user-visible behavior the owner has not decided, or a known risk the owner must accept. It means product direction, cost, security, a promise to customers, or a team-wide process. An item already tracked in a ticket does not count.
+  - With an owner-level item, the owner is asked to mark the draft ready (`merge_commit/ask_owner_ready.rein`). That path never marks a draft ready.
+  - With none, the program marks it ready for review (`merge_commit/make_ready.rein`). It requests reviewers: CODEOWNERS for the changed paths first, else the reviewers of the repository's recent merged pull requests. A personal repository with no other collaborator gets none. It posts a note, then releases its claim. It never merges in that run: the next run sees a ready pull request and merges it.
 - A ready pull request merges only at the head commit that passed its checks. `scripts/merge-gated.sh` pins the merge to that commit, so GitHub refuses it if the head moved (`merge_commit/merge.rein`).
 - After a merge, the local copies are updated. An installed tool changes only with a new release, and only by its documented release install (`merge_commit/merge/after_merge.rein`).
 
@@ -44,7 +47,7 @@ The agent needs the GitHub CLI (`gh`), logged in. `scripts/has-ci.sh` decides wh
 
 ## Develop
 
-Run `git config core.hooksPath .githooks` once. Pushes then run `rein check .` and `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end.
+Run `git config core.hooksPath .githooks` once. Pushes then run `rein check .` and `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end. `scripts/sabotage-owner-must-know.sh` and `scripts/sabotage-open-pr-criterion.sh` each remove one guarded branch from a copy and check that a walk fails.
 
 ## License
 

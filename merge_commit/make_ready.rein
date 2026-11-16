@@ -1,0 +1,46 @@
+interface Input {
+  /** The link of the draft pull request with no owner-level item open. */
+  pr: string;
+}
+
+/**
+ * Mark a draft ready for review, once its review loop is done and no
+ * owner-level item is open. Request its reviewers, post a note, then release
+ * the claim. It never merges in the same run: the next run merges it.
+ */
+export default async function makeReady({ pr }: Input) {
+  /** Did you mark the pull request ready for review? */
+  const readied: boolean = await request(`Run gh pr ready ${pr}. Answer yes
+    if it succeeded.`);
+
+  if (!readied) {
+    return `Release your claim on ${pr}: post a comment, 🤖 Released by
+    <your session id or name>. Return: skipped ${pr}: it could not be marked
+    ready for review.`;
+  }
+
+  /** Did you request the reviewers, then post the ready note? */
+  const noted: boolean = await request(`Request reviewers on ${pr}: take
+    them from CODEOWNERS for its changed paths first. Else take the reviewers
+    of the most recent merged pull requests of its repository. A personal
+    repository with no other collaborator gets none. Never request its
+    author. Then post a comment on ${pr}: 🤖 Marked ready for review: review
+    loop done, nothing owner-level open. Answer yes if the comment is posted.`);
+
+  /** Did you release the claim on the pull request? */
+  const released: boolean = await request(`Release your claim on ${pr}:
+    post a comment, 🤖 Released by <your session id or name>.`);
+
+  if (!released) {
+    return `Return: readied ${pr}: marked ready for review, but its claim
+    could not be released.`;
+  }
+
+  if (!noted) {
+    return `Return: readied ${pr}: marked ready for review. Its reviewers or
+    ready note were not posted: name that in your result.`;
+  }
+
+  return `Return: readied ${pr}: marked ready for review. The next run of
+  this program merges it.`;
+}

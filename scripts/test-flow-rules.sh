@@ -191,25 +191,57 @@ expect "no tracker with no open point goes on to the draft check" \
 \"github_issues\":false}" \
   --answer track_points/no_tracker.none_open=true
 
-# A draft with no open point waits for the owner. The program never marks it
-# ready and never merges it; after the owner marks it ready, the next run
-# finds it not a draft and merges it at the checked sha. The ask posts its
-# comment and releases the claim before the owner question.
+# A draft with an owner-level item waits for the owner. The ask posts its
+# comment and releases the claim before the owner question. This path never
+# marks the draft ready, and never merges it. After the owner marks it ready,
+# the next run finds it not a draft and merges it at the checked sha.
 R=merge_commit
-expect "a draft with no open point asks the owner" \
+OWNER="$R.owner_must_know=true"
+NO_OWNER="$R.owner_must_know=false"
+MR=$R/make_ready
+expect "a draft with an owner-level item asks the owner" \
   'ready for the owner to mark ready' --entry $R --answer $R.draft=true \
+  --answer "$OWNER" \
   --answer $R/ask_owner_ready.asked=true \
   --answer $R/ask_owner_ready.released=true
-path_never "the program never marks a draft ready, at any step" 'gh pr ready' \
-  $R "$R.draft=true" "$R/ask_owner_ready.asked=true" \
+path_never "the owner-level ask never marks a draft ready, at any step" \
+  'gh pr ready' \
+  $R "$R.draft=true" "$OWNER" "$R/ask_owner_ready.asked=true" \
   "$R/ask_owner_ready.released=true"
 expect "a draft ask ends as asked" 'Return: asked PR:' --entry $R \
-  --answer $R.draft=true --answer $R/ask_owner_ready.asked=true \
+  --answer $R.draft=true --answer "$OWNER" \
+  --answer $R/ask_owner_ready.asked=true \
   --answer $R/ask_owner_ready.released=true
 never "a draft never merges in the same run" 'It merges only' \
   'ready for the owner to mark ready' --entry $R --answer $R.draft=true \
+  --answer "$OWNER" \
   --answer $R/ask_owner_ready.asked=true \
   --answer $R/ask_owner_ready.released=true
+# A draft with no owner-level item goes to make_ready: it marks the draft
+# ready, requests its reviewers, posts the ready note, then releases the claim.
+# It returns readied and never merges in the same run.
+expect "a draft with no owner-level item goes to make_ready" \
+  'Run gh pr ready PR' --entry $R --answer $R.draft=true \
+  --answer "$NO_OWNER"
+expect "make_ready requests reviewers from CODEOWNERS first" 'CODEOWNERS' \
+  --entry $R --answer $R.draft=true --answer "$NO_OWNER" \
+  --answer $MR.readied=true
+expect "make_ready posts the ready note after the reviewers" \
+  '"key":"merge_commit/make_ready.noted"' --entry $R \
+  --answer $R.draft=true --answer "$NO_OWNER" --answer $MR.readied=true
+expect "make_ready releases the claim, then returns readied" \
+  'Return: readied PR:' --entry $R --answer $R.draft=true \
+  --answer "$NO_OWNER" --answer $MR.readied=true \
+  --answer $MR.noted=true --answer $MR.released=true
+expect "make_ready that cannot mark the draft ready ends skipped" \
+  'it could not be marked' --entry $R --answer $R.draft=true \
+  --answer "$NO_OWNER" --answer $MR.readied=false
+path_never "make_ready never merges in the same run, at any step" \
+  'merge-gated.sh' \
+  $R "$R.draft=true" "$NO_OWNER" "$MR.readied=true" "$MR.noted=true" \
+  "$MR.released=true"
+expect "a non-draft goes to merge" '"key":"merge_commit/merge.checked"' \
+  --entry $R --answer $R.draft=false
 both "the draft posts its ask before it releases the claim" \
   "\"key\":\"$R/ask_owner_ready.released\"" 'post a comment, 🤖 Released by' \
   --entry $R/ask_owner_ready --answer $R/ask_owner_ready.asked=true
