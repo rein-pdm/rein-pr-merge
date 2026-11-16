@@ -13,7 +13,8 @@ export default async function editPrText({ pr }: Input) {
   const edited: boolean = await request(`Fix the title and body of ${pr}
     now with gh pr edit --title or --body, so they match its final diff:
     what it does, each stacked on line, and the Checks section. Reply on
-    each review point about them that it is fixed. Open no issue for it.`);
+    each review point about them that it is fixed. Open no issue for it.
+    Start each post with 🤖.`);
 
   if (!edited) {
     return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,

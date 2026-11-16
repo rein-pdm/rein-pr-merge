@@ -27,7 +27,8 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 - Each open review point is tracked in the pull request's tracker (`track_points.rein`):
   - A Jira-linked pull request uses its Jira ticket, never a GitHub issue.
   - A repository that tracks work in GitHub issues gets one follow-up issue per pull request.
-  - With no tracker, the owner is asked where the points go, or whether to merge without them.
+  - With no tracker, the owner is asked where the points go, or whether to merge without them. The ask is posted on the pull request with its head sha, and an owner answer counts only on that head.
+  - A stale answer, on an older head or before a later review, counts for nothing. The run asks again.
 - A draft is never merged. The owner is asked to mark it ready (`merge_commit/ask_owner_ready.rein`). The program never marks a draft ready.
 - A ready pull request merges only at the head commit that passed its checks. `scripts/merge-gated.sh` pins the merge to that commit, so GitHub refuses it if the head moved (`merge_commit/merge.rein`).
 - After a merge, the local copies are updated. An installed tool changes only with a new release, and only by its documented release install (`merge_commit/merge/after_merge.rein`).

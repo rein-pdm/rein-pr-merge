@@ -20,7 +20,7 @@ export default async function githubIssue({ pr }: Input) {
     line per point: - [ ] the point, its file and line, and a link to the
     review. Add each new point to the list; drop no point. Then post one
     comment on ${pr} that links the issue, or says that no review point is
-    open.`);
+    open. Start each post with 🤖.`);
 
   if (!tracked) {
     return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,

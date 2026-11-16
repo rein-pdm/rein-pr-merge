@@ -1,24 +1,27 @@
 interface Input {
   /** The link of the pull request to merge, linked to a Jira ticket. */
   pr: string;
+  /** The Jira key to track on: the owner's, or the pull request's own. */
+  key: string;
 }
 
 /**
  * Track each open review point on the Jira ticket of the pull request,
  * never in a GitHub issue, then merge.
  */
-export default async function jira({ pr }: Input) {
+export default async function jira({ pr, key }: Input) {
   /** Is each open review point on the Jira ticket of the pull request, and
    * is that ticket linked in a PR comment? */
   const tracked: boolean = await request(`Read every review on ${pr}. Find
     each review point that is not critical, is not fixed in ${pr}, is not
     about the title or body of ${pr}, and is not tracked yet. Track them all
-    on the Jira ticket of ${pr}, with the Atlassian tools: add, or edit, one
-    comment on that ticket that starts Review follow-ups for ${pr}, then one
-    checklist line per point: the point, its file and line, and a link to
-    the review. Add each new point; drop no point. Open no GitHub issue.
-    Then post one comment on ${pr} that links the ticket, or says that no
-    review point is open.`);
+    on the Jira ticket ${key}, with the Atlassian tools. If ${key} is not a
+    Jira key, use the Jira key in the branch name, title or body of ${pr}.
+    Add, or edit, one comment on that ticket that starts Review follow-ups
+    for ${pr}, then one checklist line per point: the point, its file and
+    line, and a link to the review. Add each new point; drop no point. Open
+    no GitHub issue. Then post one comment on ${pr} that links the ticket,
+    or says that no review point is open. Start each post with 🤖.`);
 
   if (!tracked) {
     return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,

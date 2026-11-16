@@ -28,7 +28,8 @@ export default async function askOwnerReady({ pr }: Input) {
     return `Return: skipped ${pr}: its claim could not be released.`;
   }
 
-  return askUser(question=`The draft pull request ${pr} has no open review
-    points. It is ready for the owner to mark ready for review. After the
-    owner marks it ready, the next run of this program merges it.`);
+  return `Ask the owner, then stop: The draft pull request ${pr} has no open
+  review points. It is ready for the owner to mark ready for review. After
+  the owner marks it ready, the next run of this program merges it.
+  Return: asked ${pr}: mark it ready for review.`;
 }
