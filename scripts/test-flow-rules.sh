@@ -26,16 +26,20 @@ expect() {
 }
 # A stacked pull request never merges into its parent branch.
 expect "stacked waits for the parent" 'ready, waits for the parent' \
-  --entry main --answer main.stacked_on_open_pr=true
+  --entry main --answer main.stacked_on_parent=true
+# A child of a parent already merged is pointed at the default branch now.
+expect "a merged parent points the child at the default branch now" \
+  'If the parent is merged already, point' --entry main \
+  --answer main.stacked_on_parent=true
 expect "not stacked checks the PR text first" '"key":"main.text"' \
-  --entry main --answer main.stacked_on_open_pr=false
+  --entry main --answer main.stacked_on_parent=false
 expect "matching PR text goes on to the tracker question" \
   '"key":"track_points.tracker"' \
-  --entry main --answer main.stacked_on_open_pr=false \
+  --entry main --answer main.stacked_on_parent=false \
   --answer 'main.text={"stale":false}' --answer "$NOT_ASKED"
 expect "the merge points each child at the default branch" \
   'at the default branch, so that the delete' --entry main \
-  --answer main.stacked_on_open_pr=false \
+  --answer main.stacked_on_parent=false \
   --answer 'main.text={"stale":false}' \
   --answer "$NOT_ASKED" \
   --answer "$GH" --answer track_points/github_issue.tracked=true \
@@ -46,7 +50,7 @@ expect "the merge points each child at the default branch" \
 # work in GitHub issues gets one follow-up issue per PR, not one per point.
 expect "open points go to one follow-up issue" \
   'in one follow-up issue, never one issue per point' \
-  --entry main --answer main.stacked_on_open_pr=false \
+  --entry main --answer main.stacked_on_parent=false \
   --answer 'main.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$GH"
 # A review point about the PR's own title or body is fixed on the PR with
@@ -102,11 +106,11 @@ path_step() {
   rein step --root . --json --input pr=PR --entry $entry "$@"
 }
 never "a stale PR text is edited before the merge" 'open one' \
-  'gh pr edit' --entry main --answer main.stacked_on_open_pr=false \
+  'gh pr edit' --entry main --answer main.stacked_on_parent=false \
   --answer 'main.text={"stale":true}'
 expect "an edited PR text goes on to track points" \
   '"key":"track_points.tracker"' \
-  --entry main --answer main.stacked_on_open_pr=false \
+  --entry main --answer main.stacked_on_parent=false \
   --answer 'main.text={"stale":true}' \
   --answer edit_pr_text.edited=true --answer "$NOT_ASKED"
 
@@ -252,7 +256,7 @@ expect "a non-draft after the owner's mark merges at the checked sha" \
   "$SHA. It merges only" --entry $R --answer $R.draft=false \
   --answer "$R/merge.checked={\"sha\":\"$SHA\"}"
 expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
-  --entry main --answer main.stacked_on_open_pr=false \
+  --entry main --answer main.stacked_on_parent=false \
   --answer 'main.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$T={\"jira_linked\":true,\"jira_key\":\"PR-1\",\
 \"github_issues\":false}" \
@@ -269,7 +273,8 @@ expect "a draft not yet asked goes on to track its points" \
   "\"key\":\"$TP.tracker\"" --entry $TP --answer "$NOT_ASKED"
 
 # The stacked criterion is in the request text the agent reads: a base that
-# is the head of another OPEN pull request. The sabotage check removes it.
+# is the head of another OPEN pull request, or of a MERGED one that is not the
+# default branch. scripts/sabotage-stacked-criterion.sh removes each clause.
 # Only the instruction field counts: the response description is the code
 # comment, and the agent does not read it as its task.
 instr=$(rein step --root . --json --input pr=PR --entry main |
@@ -280,8 +285,14 @@ case $instr in
   *) echo "FAIL the stacked request names the open-PR criterion"; fail=1 ;;
 esac
 case $instr in
-  *"gh pr list"*) echo "ok   the stacked request checks open pull requests" ;;
-  *) echo "FAIL the stacked request checks open pull requests"; fail=1 ;;
+  *"OPEN, or that is MERGED and whose head branch is not the default branch."*)
+    echo "ok   the stacked request names the merged-parent criterion" ;;
+  *) echo "FAIL the stacked request names the merged-parent criterion"; fail=1 ;;
+esac
+case $instr in
+  *"--state all --limit 1000"*)
+    echo "ok   the stacked request checks pull requests in every state" ;;
+  *) echo "FAIL the stacked request checks pull requests in every state"; fail=1 ;;
 esac
 
 # new_release: a merge asks whether it made a release, then the install
