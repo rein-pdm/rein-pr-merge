@@ -1,0 +1,22 @@
+{
+  "name": "pr-merge",
+  "version": "0.1.0",
+  "description": "Merge one ready pull request at the commit that passed its checks.",
+  "license": "MIT",
+  "private": true,
+  "repository": "github:tupe12334/rein-pr-merge",
+  "keywords": [
+    "rein",
+    "github",
+    "pull-requests"
+  ],
+  "files": [
+    "**/*.rein",
+    "scripts/",
+    "README.md",
+    "rein.json"
+  ],
+  "engines": {
+    "rein": "^0.1.0"
+  }
+}

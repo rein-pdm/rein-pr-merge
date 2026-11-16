@@ -1,0 +1,36 @@
+interface Input {
+  /** The link of the pull request to merge, with no Jira ticket, in a
+   * repository that does not track its work in GitHub issues. */
+  pr: string;
+}
+
+interface OpenPoints {
+  /** One line per open review point: its file, its line and its link. */
+  lines: string;
+}
+
+/**
+ * With no tracker, merge only when no review point is open. Otherwise ask
+ * the owner where the open points are tracked, or whether to merge. Open no
+ * issue.
+ */
+export default async function noTracker({ pr }: Input) {
+  /** Is every review point fixed in the pull request, so none is open? */
+  const none_open: boolean = await request(`Read every review on ${pr}.
+    Answer yes only if no review point is open: each one that is not about
+    the title or body of ${pr} is closed. A point is closed when it is fixed
+    in ${pr}, answered with a disagree reply, or its thread is resolved.
+    Open no issue. If yes,
+    post one comment on ${pr} that says that no review point is open.`);
+
+  if (none_open) {
+    return @../merge_commit(pr=pr);
+  }
+
+  /** The open review points, one line each, to show the owner. */
+  const open_points: OpenPoints = await request(`Read every review on ${pr}.
+    List each review point that is not closed, one line per point: its file,
+    its line, and its link. Open no issue and post no comment.`);
+
+  return @./no_tracker/ask_owner(pr=pr, open_points=open_points.lines);
+}

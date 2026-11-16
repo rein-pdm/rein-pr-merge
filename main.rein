@@ -1,0 +1,40 @@
+interface Input {
+  /** The link of the pull request to merge. */
+  pr: string;
+  /** Is the base branch of the pull request the head branch of another
+   * pull request, open or merged, and not the default branch? */
+  stacked_on_open_pr: boolean;
+}
+
+interface PrText {
+  /** Does the title or body of the pull request not match its final diff,
+   * or is a review point about its title or body not fixed yet? */
+  stale: boolean;
+}
+
+/**
+ * Make the pull request's text match its final diff, track each open review
+ * point, then merge the pull request.
+ */
+export default async function mergeNow({ pr, stacked_on_open_pr }: Input) {
+  if (stacked_on_open_pr) {
+    return `Do not merge ${pr} into the branch of its parent pull request.
+    Release your claim on ${pr}: post a comment, 🤖 Released by <your session
+    id or name>. Return: skipped ${pr}: ready, waits for the parent pull
+    request, and name its link. The merge of the parent points ${pr} at the
+    default branch. If the parent is merged already, point ${pr} at the
+    default branch now, before you release, and say so. A later run of this
+    program then updates the branch, gets a fresh review, and merges.`;
+  }
+
+  /** Does the title or body of the pull request need an edit? */
+  const text: PrText = await request(`Read the title, the body, the final
+    diff, and every review on ${pr}. Check that the text matches the diff:
+    what it does, each stacked on line, and the Checks section.`);
+
+  if (text.stale) {
+    return @./edit_pr_text(pr=pr);
+  }
+
+  return @./track_points(pr=pr);
+}

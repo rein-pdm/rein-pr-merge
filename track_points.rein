@@ -1,0 +1,51 @@
+interface Input {
+  /** The link of the pull request to merge. */
+  pr: string;
+}
+
+interface Tracker {
+  /** Is the pull request linked to a Jira ticket: a Jira key, such as
+   * ABC-123, in its branch name, title, or body? */
+  jira_linked: boolean;
+  /** Does the repository of the pull request track its work in GitHub
+   * issues: issues are on, and its README or CONTRIBUTING names no other
+   * tracker? */
+  github_issues: boolean;
+}
+
+/**
+ * Track each open review point in the pull request's own tracker, then
+ * merge. A Jira-linked pull request uses its Jira ticket, never a GitHub
+ * issue. Only a repository that tracks its work in GitHub issues gets one
+ * follow-up issue for the pull request.
+ */
+export default async function trackPoints({ pr }: Input) {
+  /** Is the pull request a draft that the owner was already asked to mark
+   * ready, on its current head, and nothing changed since? */
+  const asked: boolean = await request(`Answer yes only if ${pr} is a draft,
+    and a comment of your own account on it says 🤖 Asked owner to mark it
+    ready at head <sha>, with the sha of its current head (gh pr view ${pr}
+    --json headRefOid). Nothing changed since means: no commit was pushed
+    after that sha, and no review or comment by anyone else was posted after
+    that comment. Your own 🤖 claim and release comments do not count.`);
+
+  if (asked) {
+    return `Release your claim on ${pr}: post a comment, 🤖 Released by <your
+    session id or name>. Return: skipped ${pr}: the owner was asked to mark it
+    ready, and nothing changed since. Post no tracker comment.`;
+  }
+
+  /** Where does the work of the pull request get tracked? */
+  const tracker: Tracker = await request(`Read the branch name, title and
+    body of ${pr}, and the README and CONTRIBUTING of its repository.`);
+
+  if (tracker.jira_linked) {
+    return @./track_points/jira(pr=pr);
+  }
+
+  if (tracker.github_issues) {
+    return @./track_points/github_issue(pr=pr);
+  }
+
+  return @./track_points/no_tracker(pr=pr);
+}

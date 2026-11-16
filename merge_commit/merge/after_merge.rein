@@ -1,0 +1,42 @@
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+  /** Did this merge make a new release of a program or tool that is
+   * installed here, such as a new version tag? A merge alone is not a
+   * release. */
+  new_release: boolean;
+}
+
+/**
+ * Bring every local copy up to date after a merge.
+ */
+export default function afterMerge({ pr, new_release }: Input) {
+  if (new_release) {
+    return `The pull request ${pr} is merged, with a new release. Update the
+    local copies of the repository. In each local clone or worktree that has
+    the default branch checked out, fast-forward that branch. Leave other
+    worktrees as they are. Remove the worktree of the merged branch only
+    when it is clean. If a copy has uncommitted changes or cannot
+    fast-forward, do not change it, and name it in your result. Check that
+    each updated copy is at the merged commit. Then update the installed
+    program or tool to the new release. Use only the release install that
+    the project documents, such as an install from the git tag. Never
+    install from a checkout path. If the project documents no release
+    install, change no installed tool, and say so. Then release your claim
+    on ${pr}: post a comment, 🤖 Released by <your session id or name>.
+    Return: merged ${pr}. Add the installed version, and each copy you did
+    not update, with its path and why, or say that none was left out.`;
+  }
+
+  return `The pull request ${pr} is merged. Update the local copies of the
+  repository. In each local clone or worktree that has the default branch
+  checked out, fast-forward that branch. Leave other worktrees as they
+  are. Remove the worktree of the merged branch only when it is clean.
+  If a copy has uncommitted changes or cannot fast-forward, do not
+  change it, and name it in your result. Check that each updated copy is
+  at the merged commit. Change no installed program or tool: this merge
+  made no new release, and a tool is never installed from a checkout
+  path. Then release your claim on ${pr}: post a comment, 🤖 Released by
+  <your session id or name>. Return: merged ${pr}. Add each copy you did
+  not update, with its path and why, or say that none was left out.`;
+}

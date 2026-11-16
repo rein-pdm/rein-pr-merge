@@ -1,0 +1,25 @@
+interface Input {
+  /** The link of the pull request to merge. */
+  pr: string;
+}
+
+/**
+ * Fix the pull request's title and body before the merge. A point about
+ * them never becomes an issue: after the merge the text is history, and no
+ * pull request can fix it.
+ */
+export default async function editPrText({ pr }: Input) {
+  /** Do the title and body of the pull request now match its diff? */
+  const edited: boolean = await request(`Fix the title and body of ${pr}
+    now with gh pr edit --title or --body, so they match its final diff:
+    what it does, each stacked on line, and the Checks section. Reply on
+    each review point about them that it is fixed. Open no issue for it.`);
+
+  if (!edited) {
+    return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,
+    🤖 Released by <your session id or name>. Return: skipped ${pr}: its
+    title or body could not be fixed, so it did not merge.`;
+  }
+
+  return @./track_points(pr=pr);
+}
