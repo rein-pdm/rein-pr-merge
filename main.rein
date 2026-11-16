@@ -1,9 +1,6 @@
 interface Input {
   /** The link of the pull request to merge. */
   pr: string;
-  /** Is the base branch of the pull request the head branch of another
-   * pull request, open or merged, and not the default branch? */
-  stacked_on_open_pr: boolean;
 }
 
 interface PrText {
@@ -16,7 +13,12 @@ interface PrText {
  * Make the pull request's text match its final diff, track each open review
  * point, then merge the pull request.
  */
-export default async function mergeNow({ pr, stacked_on_open_pr }: Input) {
+export default async function mergeNow({ pr }: Input) {
+  /** Is the base branch of the pull request the head branch of another
+   * pull request, open or merged, and not the default branch? */
+  const stacked_on_open_pr: boolean = await request(`Check the base branch
+    of ${pr}, and the pull requests whose head branch it is.`);
+
   if (stacked_on_open_pr) {
     return `Do not merge ${pr} into the branch of its parent pull request.
     Release your claim on ${pr}: post a comment, 🤖 Released by <your session

@@ -15,14 +15,14 @@ rein install -g github:tupe12334/rein-pr-merge#v0.1.0
 Hand-off from pr-handling:
 
 ```text
-@pr-merge/main(pr=<pull request link>, stacked_on_open_pr=<boolean>)
+@pr-merge/main(pr=<pull request link>)
 ```
 
-`stacked_on_open_pr` is `true` when the base branch of the pull request is the head branch of another pull request, open or merged, and not the default branch.
+A hand-off carries only string inputs, so the program asks the stacked question itself.
 
 ## Flow
 
-- A stacked pull request is never merged into its parent branch. It is skipped as ready, and waits for the parent.
+- A stacked pull request, whose base branch is the head branch of another pull request, is never merged into its parent branch. It is skipped as ready, and waits for the parent.
 - The title and body are fixed first when they do not match the final diff (`edit_pr_text.rein`).
 - Each open review point is tracked in the pull request's tracker (`track_points.rein`):
   - A Jira-linked pull request uses its Jira ticket, never a GitHub issue.
