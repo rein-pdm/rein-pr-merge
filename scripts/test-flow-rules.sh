@@ -236,4 +236,36 @@ expect "the tracker ask reads only its own marker" \
 expect "a draft not yet asked goes on to track its points" \
   "\"key\":\"$TP.tracker\"" --entry $TP --answer "$NOT_ASKED"
 
+# The stacked criterion is in the request text the agent reads: a base that
+# is the head of another OPEN pull request. The sabotage check removes it.
+# Only the instruction field counts: the response description is the code
+# comment, and the agent does not read it as its task.
+instr=$(rein step --root . --json --input pr=PR --entry main |
+  sed 's/.*"instruction":"\([^"]*\)".*/\1/')
+case $instr in
+  *"head branch of another pull request that is"*)
+    echo "ok   the stacked request names the open-PR criterion" ;;
+  *) echo "FAIL the stacked request names the open-PR criterion"; fail=1 ;;
+esac
+case $instr in
+  *"gh pr list"*) echo "ok   the stacked request checks open pull requests" ;;
+  *) echo "FAIL the stacked request checks open pull requests"; fail=1 ;;
+esac
+
+# new_release: a merge asks whether it made a release, then the install
+# step follows only that answer.
+M=merge_commit/merge
+MERGED="$M.result={\"merged\":true,\"reason\":\"merged\"}"
+expect "a merge asks whether it made a new release" \
+  "\"key\":\"$M.new_release\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
+  --answer "$MERGED"
+expect "a new release goes to the documented release install" \
+  'Use only the release install' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$MERGED" \
+  --answer "$M.new_release=true"
+expect "no new release changes no installed tool" \
+  'Change no installed program or tool' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$MERGED" \
+  --answer "$M.new_release=false"
+
 exit $fail

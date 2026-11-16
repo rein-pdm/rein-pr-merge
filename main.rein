@@ -15,9 +15,13 @@ interface PrText {
  */
 export default async function mergeNow({ pr }: Input) {
   /** Is the base branch of the pull request the head branch of another
-   * pull request, open or merged, and not the default branch? */
-  const stacked_on_open_pr: boolean = await request(`Check the base branch
-    of ${pr}, and the pull requests whose head branch it is.`);
+   * pull request that is open? */
+  const stacked_on_open_pr: boolean = await request(`Answer yes only if the
+    base branch of ${pr} is the head branch of another pull request that is
+    OPEN. Check it: run gh pr view ${pr} --json baseRefName, then gh pr list
+    --state open --json headRefName,number. Answer no when the base branch is
+    the default branch, or when no open pull request has it as its head
+    branch. A merged or closed pull request with that head does not count.`);
 
   if (stacked_on_open_pr) {
     return `Do not merge ${pr} into the branch of its parent pull request.
