@@ -7,7 +7,7 @@ It is the merge part of [rein-pr-handling](https://github.com/tupe12334/rein-pr-
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-pr-merge#v0.4.0
+rein install -g github:tupe12334/rein-pr-merge#v0.5.0
 ```
 
 ## Use
@@ -22,7 +22,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 
 ## Flow
 
-- A stacked pull request, whose base branch is the head branch of another open pull request, is never merged into its parent branch. It is skipped as ready, and waits for the parent.
+- A stacked pull request, whose base branch is the head branch of another open pull request, or of a merged one that is not the default branch, is never merged into its parent branch. It is skipped as ready, and waits for the parent.
 - The title and body are fixed first when they do not match the final diff (`edit_pr_text.rein`).
 - Each open review point is tracked in the pull request's tracker (`track_points.rein`):
   - A Jira-linked pull request uses its Jira ticket, never a GitHub issue.
@@ -47,7 +47,7 @@ The agent needs the GitHub CLI (`gh`), logged in. `scripts/has-ci.sh` decides wh
 
 ## Develop
 
-Run `git config core.hooksPath .githooks` once. Pushes then run `rein check .` and `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end. `scripts/sabotage-owner-must-know.sh` and `scripts/sabotage-open-pr-criterion.sh` each remove one guarded branch from a copy and check that a walk fails.
+Run `git config core.hooksPath .githooks` once. Pushes then run `rein check .` and `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end. `scripts/sabotage-owner-must-know.sh` and `scripts/sabotage-stacked-criterion.sh` each remove one guarded branch from a copy and check that a walk fails.
 
 ## License
 
