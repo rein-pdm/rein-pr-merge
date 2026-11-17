@@ -1,5 +1,5 @@
 #!/bin/sh
-# Remove each stacked clause from a copy of main.rein, one at a time, then
+# Remove each stacked clause from a copy of main/prepare.rein, one at a time, then
 # check that its walk fails. A walk that still passes does not guard the clause.
 cd "$(dirname "$0")/.." || exit 1
 root=$(pwd)
@@ -8,9 +8,9 @@ fail=0
 sabotage() {
   tmp=$(mktemp -d) || exit 1
   cp -R "$root/." "$tmp/" || exit 1
-  sed "$1" "$root/main.rein" > "$tmp/main.rein"
-  if cmp -s "$root/main.rein" "$tmp/main.rein"; then
-    echo "sabotage did not apply: the $2 text is not in main.rein"
+  sed "$1" "$root/main/prepare.rein" > "$tmp/main/prepare.rein"
+  if cmp -s "$root/main/prepare.rein" "$tmp/main/prepare.rein"; then
+    echo "sabotage did not apply: the $2 text is not in main/prepare.rein"
     fail=1
   elif (cd "$tmp" && sh scripts/test-flow-rules.sh) |
     grep -q "^FAIL $2\$"; then

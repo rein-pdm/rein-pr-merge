@@ -1,5 +1,5 @@
 #!/bin/sh
-# Flip the own_pr guard in a copy of merge_commit.rein, then check that the
+# Flip the own_pr guard in a copy of main.rein, then check that the
 # walk fails. A walk that still passes does not guard the author gate.
 cd "$(dirname "$0")/.." || exit 1
 root=$(pwd)
@@ -7,9 +7,9 @@ tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 cp -R "$root/." "$tmp/" || exit 1
 sed 's/if (own_pr) {/if (!own_pr) {/' \
-  "$root/merge_commit.rein" > "$tmp/merge_commit.rein"
-if cmp -s "$root/merge_commit.rein" "$tmp/merge_commit.rein"; then
-  echo "sabotage did not apply: the guard text is not in merge_commit.rein"
+  "$root/main.rein" > "$tmp/main.rein"
+if cmp -s "$root/main.rein" "$tmp/main.rein"; then
+  echo "sabotage did not apply: the guard text is not in main.rein"
   exit 1
 fi
 if (cd "$tmp" && sh scripts/test-flow-rules.sh) |
