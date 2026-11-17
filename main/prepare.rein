@@ -28,7 +28,7 @@ export default async function prepare({ pr }: Input) {
   if (stacked_on_parent) {
     return `Do not merge ${pr} into the branch of its parent pull request.
     Release your claim on ${pr}: post a comment, 🤖 Released by <your session
-    id or name>. Return: skipped ${pr}: ready, waits for the parent pull
+    id or name>. Return: skipped ${pr}: waits for the parent pull
     request, and name its link. The merge of the parent points ${pr} at the
     default branch. If the parent is merged already, point ${pr} at the
     default branch now, before you release, and say so. A later run of this
