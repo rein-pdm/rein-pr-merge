@@ -48,7 +48,7 @@ The agent needs the GitHub CLI (`gh`), logged in. `scripts/has-ci.sh` decides wh
 
 ## Develop
 
-Run `git config core.hooksPath .githooks` once. Pushes then run `rein check .` and `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end. `scripts/sabotage-owner-must-know.sh` and `scripts/sabotage-stacked-criterion.sh` each remove one guarded branch from a copy and check that a walk fails.
+Run `git config core.hooksPath .githooks` once. Pushes then run `rein check .` and `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end. `scripts/sabotage-owner-must-know.sh`, `scripts/sabotage-stacked-criterion.sh` and `scripts/sabotage-merge-after.sh` each remove one guarded branch from a copy and check that a walk fails.
 
 ## License
 

@@ -31,15 +31,5 @@ export default async function mergeCommit({ pr }: Input) {
     return @./merge_commit/make_ready(pr=pr);
   }
 
-  /** Does the PR wait on another PR or change that has not landed? */
-  const merge_after: boolean = await request(`Read the body and the comments
-    of ${pr}. Answer yes only if one of them names a pull request or change
-    that must land before ${pr} merges, such as "merge after core-api#2937".
-    Otherwise answer no. Read only: change nothing.`);
-
-  if (merge_after) {
-    return @./merge_commit/wait_for_merge(pr=pr);
-  }
-
   return @./merge_commit/merge(pr=pr);
 }
