@@ -1,5 +1,5 @@
 interface Input {
-  /** The link of the ready pull request by another author, not asked for. */
+  /** The link of the pull request by another author, not asked for. */
   pr: string;
 }
 

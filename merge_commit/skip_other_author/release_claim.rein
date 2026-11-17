@@ -1,5 +1,5 @@
 interface Input {
-  /** The link of the ready pull request by another author, not asked for. */
+  /** The link of the pull request by another author, not asked for. */
   pr: string;
   /** Is the skip note on the pull request, for its current head? */
   posted: boolean;
@@ -15,15 +15,15 @@ export default async function releaseClaim({ pr, posted }: Input) {
     posted.`);
 
   if (!released) {
-    return `Return: skipped ${pr}: ready, author is another person, but its
+    return `Return: skipped ${pr}: author is another person, but its
     claim could not be released.`;
   }
 
   if (!posted) {
-    return `Return: skipped ${pr}: ready, author is another person. Its skip
+    return `Return: skipped ${pr}: author is another person. Its skip
     note could not be posted. Say so in your result.`;
   }
 
-  return `Return: skipped ${pr}: ready, author is another person; merge is
+  return `Return: skipped ${pr}: author is another person; merge is
   theirs unless the user asks.`;
 }

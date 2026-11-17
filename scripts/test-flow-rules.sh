@@ -384,12 +384,12 @@ expect "a PR by another author that the user asked to merge reaches the merge" \
 # A skipped PR posts one skip note per head, then releases the claim.
 S=merge_commit/skip_other_author
 expect "a skip with its note posted releases the claim" \
-  'ready, author is another' --entry $S \
+  'author is another' --entry $S \
   --answer $S.noted=true --answer $S/release_claim.released=true
 expect "a skip with no note posts one first" \
   "\"key\":\"$S/post_note.posted\"" --entry $S --answer $S.noted=false
 never "a noted skip posts no second note" \
-  "\"key\":\"$S/post_note.posted\"" 'ready, author is another' --entry $S \
+  "\"key\":\"$S/post_note.posted\"" 'author is another' --entry $S \
   --answer $S.noted=true --answer $S/release_claim.released=true
 expect "a skip whose claim is not released says so" 'could not be released' \
   --entry $S --answer $S.noted=true --answer $S/release_claim.released=false

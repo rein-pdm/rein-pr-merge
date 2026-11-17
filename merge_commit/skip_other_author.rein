@@ -1,10 +1,10 @@
 interface Input {
-  /** The link of the ready pull request by another author, not asked for. */
+  /** The link of the pull request by another author, not asked for. */
   pr: string;
 }
 
 /**
- * A ready pull request by another author, that the user did not ask to
+ * A pull request by another author, that the user did not ask to
  * merge, is skipped. It is never merged. Post one skip note for its head,
  * then release the claim.
  */
