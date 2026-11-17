@@ -1,0 +1,18 @@
+interface Input {
+  /** The link of the ready pull request by another author, not asked for. */
+  pr: string;
+}
+
+/**
+ * Post the skip note for the current head of a pull request by another
+ * author, then release the claim.
+ */
+export default async function postNote({ pr }: Input) {
+  /** Did you post the skip note on the pull request, for its head? */
+  const posted: boolean = await request(`Run gh pr view ${pr} --json
+    headRefOid,author. Post a comment on ${pr}: 🤖 Skipped at <that full head
+    sha>: author is another person (<that author login>). Answer yes if you
+    posted it.`);
+
+  return @../skip_other_author/release_claim(pr=pr, posted=posted);
+}

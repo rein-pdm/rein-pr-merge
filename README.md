@@ -29,12 +29,12 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   - A repository that tracks work in GitHub issues gets one follow-up issue per pull request.
   - With no tracker, the owner is asked where the points go, or whether to merge without them. The ask is posted on the pull request with its head sha, and an owner answer counts only on that head.
   - A stale answer, on an older head or before a later review, counts for nothing. The run asks again.
-- A draft is never merged. Its review loop is done when this runs, so the program asks one typed question: does the draft still have an owner-level item?
+- A pull request by another GitHub account is never marked ready, commented on (except one skip note per head and the claim release), or merged, unless the user asked for that merge. The author gate runs first, in `merge_commit.rein`, before any other step acts on the pull request. `scripts/own-pr.sh` prints `true` only when the PR author is the account the agent acts as, and prints `false` on any other case, including an error. Otherwise the program asks one typed question: did the user, in this session, ask to merge this exact pull request? Without an ask, it posts one 🤖 `Skipped at` note on its current head (`merge_commit/skip_other_author.rein`), releases its claim, and returns `skipped`.
+- A draft is never merged. Its review loop is done when this runs, so the program asks one typed question: does the draft still have an owner-level item? This check runs in `merge_commit/draft_or_merge.rein`, after the author gate.
   - An owner-level item is a product decision still open, a user-visible behavior the owner has not decided, or a known risk the owner must accept. It means product direction, cost, security, a promise to customers, or a team-wide process. An item already tracked in a ticket does not count.
   - With an owner-level item, the owner is asked to mark the draft ready (`merge_commit/ask_owner_ready.rein`). That path never marks a draft ready.
   - With none, the program marks it ready for review (`merge_commit/make_ready.rein`). It requests reviewers: CODEOWNERS for the changed paths first, else the reviewers of the repository's recent merged pull requests. A personal repository with no other collaborator gets none. It posts a note, then releases its claim. It never merges in that run: the next run sees a ready pull request and merges it.
 - A ready pull request that waits for another change to land never merges. The program asks one typed question: does the PR wait on another PR or change, such as `merge after core-api#2937`? If yes, it posts one 🤖 `Waiting for` note on its current head, releases its claim, and returns `waiting` (`merge_commit/merge/wait_for_merge.rein`). A draft still gets its ready mark first, since only the merge waits. The question is one agent answer, and a wrong `no` lets the merge run; the same class of risk as the other typed answers.
-- A ready pull request by another GitHub account never merges unless the user explicitly asked for that merge. The program asks whether the author is the account it acts as. If not, it asks whether the user asked, in this session, to merge that exact pull request. With no ask, it releases its claim and returns `skipped` (`merge_commit/merge.rein`). Each answer is one agent answer, the same class of risk as the other typed answers.
 - A ready pull request merges only at the head commit that passed its checks. `scripts/merge-gated.sh` pins the merge to that commit, so GitHub refuses it if the head moved (`merge_commit/merge/merge_checked.rein`).
 - After a merge, the local copies are updated. An installed tool changes only with a new release, and only by its documented release install (`merge_commit/merge/after_merge.rein`).
 
@@ -45,7 +45,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 
 ## Requirements
 
-The agent needs the GitHub CLI (`gh`), logged in. `scripts/has-ci.sh` decides whether the repository runs CI.
+The agent needs the GitHub CLI (`gh`), logged in. `scripts/has-ci.sh` decides whether the repository runs CI. `scripts/own-pr.sh` decides whether the PR author is the account the agent acts as. It fails closed: any error prints `false`.
 
 ## Develop
 

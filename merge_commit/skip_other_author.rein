@@ -1,0 +1,23 @@
+interface Input {
+  /** The link of the ready pull request by another author, not asked for. */
+  pr: string;
+}
+
+/**
+ * A ready pull request by another author, that the user did not ask to
+ * merge, is skipped. It is never merged. Post one skip note for its head,
+ * then release the claim.
+ */
+export default async function skipOtherAuthor({ pr }: Input) {
+  /** Is a note of this skip already on the pull request for its head? */
+  const noted: boolean = await request(`Answer yes only if a comment of your
+    account on ${pr} starts with 🤖 Skipped at, and names the full head sha
+    that ${pr} has now (run gh pr view ${pr} --json headRefOid). Otherwise
+    answer no.`);
+
+  if (noted) {
+    return @./skip_other_author/release_claim(pr=pr, posted=true);
+  }
+
+  return @./skip_other_author/post_note(pr=pr);
+}
