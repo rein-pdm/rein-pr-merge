@@ -1,5 +1,5 @@
 #!/bin/sh
-# Flip the merge_after guard in a copy of merge_commit/merge.rein, then check that
+# Flip the merge_after guard in a copy of merge_commit/merge/merge_checked.rein, then check that
 # the walk fails. A walk that still passes does not guard the merge.
 cd "$(dirname "$0")/.." || exit 1
 root=$(pwd)
@@ -7,9 +7,9 @@ tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 cp -R "$root/." "$tmp/" || exit 1
 sed 's/if (merge_after) {/if (!merge_after) {/' \
-  "$root/merge_commit/merge.rein" > "$tmp/merge_commit/merge.rein"
-if cmp -s "$root/merge_commit/merge.rein" "$tmp/merge_commit/merge.rein"; then
-  echo "sabotage did not apply: the guard text is not in merge_commit/merge.rein"
+  "$root/merge_commit/merge/merge_checked.rein" > "$tmp/merge_commit/merge/merge_checked.rein"
+if cmp -s "$root/merge_commit/merge/merge_checked.rein" "$tmp/merge_commit/merge/merge_checked.rein"; then
+  echo "sabotage did not apply: the guard text is not in merge_commit/merge/merge_checked.rein"
   exit 1
 fi
 if (cd "$tmp" && sh scripts/test-flow-rules.sh) |

@@ -7,7 +7,7 @@ It is the merge part of [rein-pr-handling](https://github.com/tupe12334/rein-pr-
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-pr-merge#v0.6.0
+rein install -g github:tupe12334/rein-pr-merge#v0.7.0
 ```
 
 ## Use
@@ -34,6 +34,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   - With an owner-level item, the owner is asked to mark the draft ready (`merge_commit/ask_owner_ready.rein`). That path never marks a draft ready.
   - With none, the program marks it ready for review (`merge_commit/make_ready.rein`). It requests reviewers: CODEOWNERS for the changed paths first, else the reviewers of the repository's recent merged pull requests. A personal repository with no other collaborator gets none. It posts a note, then releases its claim. It never merges in that run: the next run sees a ready pull request and merges it.
 - A ready pull request that waits for another change to land never merges. The program asks one typed question: does the PR wait on another PR or change, such as `merge after core-api#2937`? If yes, it posts one 🤖 `Waiting for` note on its current head, releases its claim, and returns `waiting` (`merge_commit/merge/wait_for_merge.rein`). A draft still gets its ready mark first, since only the merge waits. The question is one agent answer, and a wrong `no` lets the merge run; the same class of risk as the other typed answers.
+- A ready pull request by another GitHub account never merges unless the user explicitly asked for that merge. The program asks whether the author is the account it acts as. If not, it asks whether the user asked, in this session, to merge that exact pull request. With no ask, it releases its claim and returns `skipped` (`merge_commit/merge.rein`). Each answer is one agent answer, the same class of risk as the other typed answers.
 - A ready pull request merges only at the head commit that passed its checks. `scripts/merge-gated.sh` pins the merge to that commit, so GitHub refuses it if the head moved (`merge_commit/merge.rein`).
 - After a merge, the local copies are updated. An installed tool changes only with a new release, and only by its documented release install (`merge_commit/merge/after_merge.rein`).
 
@@ -48,7 +49,7 @@ The agent needs the GitHub CLI (`gh`), logged in. `scripts/has-ci.sh` decides wh
 
 ## Develop
 
-Run `git config core.hooksPath .githooks` once. Pushes then run `rein check .` and `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end. `scripts/sabotage-owner-must-know.sh`, `scripts/sabotage-stacked-criterion.sh` and `scripts/sabotage-merge-after.sh` each remove one guarded branch from a copy and check that a walk fails.
+Run `git config core.hooksPath .githooks` once. Pushes then run `rein check .` and `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end. `scripts/sabotage-owner-must-know.sh`, `scripts/sabotage-stacked-criterion.sh`, `scripts/sabotage-merge-after.sh` and `scripts/sabotage-author-gate.sh` each remove one guarded branch from a copy and check that a walk fails.
 
 ## License
 

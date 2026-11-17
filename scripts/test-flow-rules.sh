@@ -43,8 +43,8 @@ expect "the merge points each child at the default branch" \
   --answer 'main.text={"stale":false}' \
   --answer "$NOT_ASKED" \
   --answer "$GH" --answer track_points/github_issue.tracked=true \
-  --answer merge_commit.draft=false --answer merge_commit/merge.merge_after=false \
-  --answer "merge_commit/merge.checked={\"sha\":\"$SHA\"}"
+  --answer merge_commit.draft=false --answer merge_commit/merge.own_pr=true --answer merge_commit/merge/merge_checked.merge_after=false \
+  --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}"
 
 # Open review points go to the PR's tracker. Only a repo that tracks its
 # work in GitHub issues gets one follow-up issue per PR, not one per point.
@@ -244,8 +244,8 @@ path_never "make_ready never merges in the same run, at any step" \
   'merge-gated.sh' \
   $R "$R.draft=true" "$NO_OWNER" "$MR.readied=true" "$MR.noted=true" \
   "$MR.released=true"
-expect "a non-draft goes to merge" '"key":"merge_commit/merge.checked"' \
-  --entry $R --answer $R.draft=false --answer $R/merge.merge_after=false
+expect "a non-draft goes to merge" '"key":"merge_commit/merge/merge_checked.checked"' \
+  --entry $R --answer $R.draft=false --answer $R/merge.own_pr=true --answer $R/merge/merge_checked.merge_after=false
 both "the draft posts its ask before it releases the claim" \
   "\"key\":\"$R/ask_owner_ready.released\"" 'post a comment, 🤖 Released by' \
   --entry $R/ask_owner_ready --answer $R/ask_owner_ready.asked=true
@@ -254,8 +254,8 @@ expect "a draft whose ask is not posted ends skipped, no owner question" \
   --answer $R/ask_owner_ready.asked=false
 expect "a non-draft after the owner's mark merges at the checked sha" \
   "$SHA. It merges only" --entry $R --answer $R.draft=false \
-  --answer $R/merge.merge_after=false \
-  --answer "$R/merge.checked={\"sha\":\"$SHA\"}"
+  --answer $R/merge.own_pr=true --answer $R/merge/merge_checked.merge_after=false \
+  --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}"
 expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
   --entry main --answer main.stacked_on_parent=false \
   --answer 'main.text={"stale":false}' --answer "$NOT_ASKED" \
@@ -298,7 +298,7 @@ esac
 
 # new_release: a merge asks whether it made a release, then the install
 # step follows only that answer.
-M=merge_commit/merge
+M=merge_commit/merge/merge_checked
 MERGED="$M.result={\"merged\":true,\"reason\":\"merged\"}"
 expect "a merge asks whether it made a new release" \
   "\"key\":\"$M.new_release\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
@@ -319,22 +319,22 @@ expect "no new release changes no installed tool" \
 expect "a draft still gets marked ready" \
   '"key":"merge_commit/make_ready.readied"' --entry merge_commit \
   --answer merge_commit.draft=true --answer merge_commit.owner_must_know=false
-never "an entry at the merge step asks merge_after first" \
-  '"key":"merge_commit/merge.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
-  --entry merge_commit/merge --answer merge_commit/merge.merge_after=true
+never "an own PR asks merge_after before the checked sha" \
+  '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
+  --entry merge_commit/merge --answer merge_commit/merge.own_pr=true --answer merge_commit/merge/merge_checked.merge_after=true
 never "a ready PR with a merge order never reaches the merge" \
-  '"key":"merge_commit/merge.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
+  '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
   --entry merge_commit --answer merge_commit.draft=false \
-  --answer merge_commit/merge.merge_after=true
+  --answer merge_commit/merge.own_pr=true --answer merge_commit/merge/merge_checked.merge_after=true
 never "a merge order never reaches the merge on the main path" \
-  '"key":"merge_commit/merge.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
+  '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
   --entry main --answer main.stacked_on_parent=false \
   --answer 'main.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$GH" --answer track_points/github_issue.tracked=true \
-  --answer merge_commit.draft=false --answer merge_commit/merge.merge_after=true
+  --answer merge_commit.draft=false --answer merge_commit/merge.own_pr=true --answer merge_commit/merge/merge_checked.merge_after=true
 expect "no merge order goes on to the merge" \
-  '"key":"merge_commit/merge.checked"' --entry merge_commit \
-  --answer merge_commit.draft=false --answer merge_commit/merge.merge_after=false
+  '"key":"merge_commit/merge/merge_checked.checked"' --entry merge_commit \
+  --answer merge_commit.draft=false --answer merge_commit/merge.own_pr=true --answer merge_commit/merge/merge_checked.merge_after=false
 # The wait posts one note per head, then releases the claim.
 W=merge_commit/merge/wait_for_merge
 never "a noted wait posts no second note" \
@@ -346,5 +346,23 @@ expect "a wait with no note posts one first" \
   "\"key\":\"$W/post_note.posted\"" --entry $W --answer $W.noted=false
 expect "a wait whose claim is not released says so" 'could not be released' \
   --entry $W --answer $W.noted=true --answer $W/release_claim.released=false
+
+# author gate: merge only your own account's PR, or one the user asked to merge.
+# Another author's PR that the user did not ask about is skipped, never merged.
+G=merge_commit/merge
+expect "an own PR reaches the merge" '"key":"merge_commit/merge/merge_checked.checked"' \
+  --entry $G --answer $G.own_pr=true --answer $G/merge_checked.merge_after=false
+never "an own PR is never asked whether the user asked" \
+  '"key":"merge_commit/merge.merge_asked"' '"key":"merge_commit/merge/merge_checked.merge_after"' \
+  --entry $G --answer $G.own_pr=true
+never "a PR by another author never reaches the merge unless asked" \
+  '"key":"merge_commit/merge/merge_checked.checked"' 'ready, author is another' \
+  --entry $G --answer $G.own_pr=false --answer $G.merge_asked=false
+expect "a PR by another author that is not asked for is skipped" \
+  'ready, author is another' --entry $G \
+  --answer $G.own_pr=false --answer $G.merge_asked=false
+expect "a PR by another author that the user asked to merge reaches the merge" \
+  '"key":"merge_commit/merge/merge_checked.checked"' --entry $G \
+  --answer $G.own_pr=false --answer $G.merge_asked=true --answer $G/merge_checked.merge_after=false
 
 exit $fail
