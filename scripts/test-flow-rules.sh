@@ -25,7 +25,7 @@ expect() {
   esac
 }
 # A stacked pull request never merges into its parent branch.
-expect "stacked waits for the parent" 'ready, waits for the parent' \
+expect "stacked waits for the parent" 'skipped PR: waits for the parent' \
   --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=true
 # A child of a parent already merged is pointed at the default branch now.
 expect "a merged parent points the child at the default branch now" \

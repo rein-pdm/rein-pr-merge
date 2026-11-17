@@ -22,7 +22,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 
 ## Flow
 
-- A stacked pull request, whose base branch is the head branch of another open pull request, or of a merged one that is not the default branch, is never merged into its parent branch. It is skipped as ready, and waits for the parent.
+- A stacked pull request, whose base branch is the head branch of another open pull request, or of a merged one that is not the default branch, is never merged into its parent branch. It is skipped, and waits for the parent.
 - The title and body are fixed first when they do not match the final diff (`edit_pr_text.rein`).
 - Each open review point is tracked in the pull request's tracker (`track_points.rein`):
   - A Jira-linked pull request uses its Jira ticket, never a GitHub issue.
