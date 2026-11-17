@@ -19,6 +19,15 @@ interface MergeResult {
  * Delegate the merge of the checked commit, then update the copies.
  */
 export default async function merge({ pr }: Input) {
+  /** Does the PR wait for a change that has not landed? */
+  const merge_after: boolean = await request(`Answer yes only if the body or a
+    comment of ${pr} names a change that must land before it merges, such as
+    "merge after core-api#2937". Answer no when it has merged. Read only.`);
+
+  if (merge_after) {
+    return @./merge/wait_for_merge(pr=pr);
+  }
+
   /** The commit to merge. */
   const checked: Checked = await request(`Name the head commit of ${pr}
     that passed its checks: its CI checks, or, in a repository with no CI,

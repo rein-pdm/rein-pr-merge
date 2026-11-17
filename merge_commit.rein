@@ -6,7 +6,8 @@ interface Input {
 /**
  * A draft never merges. A draft with an owner-level item waits for its
  * owner. A draft with none is marked ready for review, and the next run
- * merges it.
+ * merges it. A ready pull request that waits for another change to land
+ * waits too: it never merges.
  */
 export default async function mergeCommit({ pr }: Input) {
   /** Is the pull request still a draft? */

@@ -43,7 +43,7 @@ expect "the merge points each child at the default branch" \
   --answer 'main.text={"stale":false}' \
   --answer "$NOT_ASKED" \
   --answer "$GH" --answer track_points/github_issue.tracked=true \
-  --answer merge_commit.draft=false \
+  --answer merge_commit.draft=false --answer merge_commit/merge.merge_after=false \
   --answer "merge_commit/merge.checked={\"sha\":\"$SHA\"}"
 
 # Open review points go to the PR's tracker. Only a repo that tracks its
@@ -245,7 +245,7 @@ path_never "make_ready never merges in the same run, at any step" \
   $R "$R.draft=true" "$NO_OWNER" "$MR.readied=true" "$MR.noted=true" \
   "$MR.released=true"
 expect "a non-draft goes to merge" '"key":"merge_commit/merge.checked"' \
-  --entry $R --answer $R.draft=false
+  --entry $R --answer $R.draft=false --answer $R/merge.merge_after=false
 both "the draft posts its ask before it releases the claim" \
   "\"key\":\"$R/ask_owner_ready.released\"" 'post a comment, 🤖 Released by' \
   --entry $R/ask_owner_ready --answer $R/ask_owner_ready.asked=true
@@ -254,6 +254,7 @@ expect "a draft whose ask is not posted ends skipped, no owner question" \
   --answer $R/ask_owner_ready.asked=false
 expect "a non-draft after the owner's mark merges at the checked sha" \
   "$SHA. It merges only" --entry $R --answer $R.draft=false \
+  --answer $R/merge.merge_after=false \
   --answer "$R/merge.checked={\"sha\":\"$SHA\"}"
 expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
   --entry main --answer main.stacked_on_parent=false \
@@ -301,14 +302,49 @@ M=merge_commit/merge
 MERGED="$M.result={\"merged\":true,\"reason\":\"merged\"}"
 expect "a merge asks whether it made a new release" \
   "\"key\":\"$M.new_release\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
-  --answer "$MERGED"
+  --answer "$MERGED" --answer "$M.merge_after=false"
 expect "a new release goes to the documented release install" \
   'Use only the release install' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$MERGED" \
+  --answer "$M.merge_after=false" \
   --answer "$M.new_release=true"
 expect "no new release changes no installed tool" \
   'Change no installed program or tool' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$MERGED" \
+  --answer "$M.merge_after=false" \
   --answer "$M.new_release=false"
+
+# merge_after: a ready PR that waits for another change never merges. A
+# draft still gets marked ready, since only the merge waits.
+expect "a draft still gets marked ready" \
+  '"key":"merge_commit/make_ready.readied"' --entry merge_commit \
+  --answer merge_commit.draft=true --answer merge_commit.owner_must_know=false
+never "an entry at the merge step asks merge_after first" \
+  '"key":"merge_commit/merge.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
+  --entry merge_commit/merge --answer merge_commit/merge.merge_after=true
+never "a ready PR with a merge order never reaches the merge" \
+  '"key":"merge_commit/merge.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
+  --entry merge_commit --answer merge_commit.draft=false \
+  --answer merge_commit/merge.merge_after=true
+never "a merge order never reaches the merge on the main path" \
+  '"key":"merge_commit/merge.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
+  --entry main --answer main.stacked_on_parent=false \
+  --answer 'main.text={"stale":false}' --answer "$NOT_ASKED" \
+  --answer "$GH" --answer track_points/github_issue.tracked=true \
+  --answer merge_commit.draft=false --answer merge_commit/merge.merge_after=true
+expect "no merge order goes on to the merge" \
+  '"key":"merge_commit/merge.checked"' --entry merge_commit \
+  --answer merge_commit.draft=false --answer merge_commit/merge.merge_after=false
+# The wait posts one note per head, then releases the claim.
+W=merge_commit/merge/wait_for_merge
+never "a noted wait posts no second note" \
+  "$W/post_note.posted" 'waiting for' --entry $W \
+  --answer $W.noted=true --answer $W/release_claim.released=true
+expect "a wait with its note posted releases the claim" 'waiting for' \
+  --entry $W --answer $W.noted=true --answer $W/release_claim.released=true
+expect "a wait with no note posts one first" \
+  "\"key\":\"$W/post_note.posted\"" --entry $W --answer $W.noted=false
+expect "a wait whose claim is not released says so" 'could not be released' \
+  --entry $W --answer $W.noted=true --answer $W/release_claim.released=false
 
 exit $fail
