@@ -26,32 +26,32 @@ expect() {
 }
 # A stacked pull request never merges into its parent branch.
 expect "stacked waits for the parent" 'ready, waits for the parent' \
-  --entry main --answer main.stacked_on_parent=true
+  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=true
 # A child of a parent already merged is pointed at the default branch now.
 expect "a merged parent points the child at the default branch now" \
-  'If the parent is merged already, point' --entry main \
-  --answer main.stacked_on_parent=true
-expect "not stacked checks the PR text first" '"key":"main.text"' \
-  --entry main --answer main.stacked_on_parent=false
+  'If the parent is merged already, point' --entry main --answer main.own_pr=true \
+  --answer main/prepare.stacked_on_parent=true
+expect "not stacked checks the PR text first" '"key":"main/prepare.text"' \
+  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false
 expect "matching PR text goes on to the tracker question" \
   '"key":"track_points.tracker"' \
-  --entry main --answer main.stacked_on_parent=false \
-  --answer 'main.text={"stale":false}' --answer "$NOT_ASKED"
+  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED"
 expect "the merge points each child at the default branch" \
-  'at the default branch, so that the delete' --entry main \
-  --answer main.stacked_on_parent=false \
-  --answer 'main.text={"stale":false}' \
+  'at the default branch, so that the delete' --entry main --answer main.own_pr=true \
+  --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":false}' \
   --answer "$NOT_ASKED" \
   --answer "$GH" --answer track_points/github_issue.tracked=true \
-  --answer merge_commit.draft=false --answer merge_commit/merge.merge_after=false \
-  --answer "merge_commit/merge.checked={\"sha\":\"$SHA\"}"
+  --answer merge_commit.draft=false --answer merge_commit/merge/merge_checked.merge_after=false \
+  --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}"
 
 # Open review points go to the PR's tracker. Only a repo that tracks its
 # work in GitHub issues gets one follow-up issue per PR, not one per point.
 expect "open points go to one follow-up issue" \
   'in one follow-up issue, never one issue per point' \
-  --entry main --answer main.stacked_on_parent=false \
-  --answer 'main.text={"stale":false}' --answer "$NOT_ASKED" \
+  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$GH"
 # A review point about the PR's own title or body is fixed on the PR with
 # gh pr edit, never tracked as an issue: after the merge the text is history.
@@ -106,12 +106,12 @@ path_step() {
   rein step --root . --json --input pr=PR --entry $entry "$@"
 }
 never "a stale PR text is edited before the merge" 'open one' \
-  'gh pr edit' --entry main --answer main.stacked_on_parent=false \
-  --answer 'main.text={"stale":true}'
+  'gh pr edit' --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":true}'
 expect "an edited PR text goes on to track points" \
   '"key":"track_points.tracker"' \
-  --entry main --answer main.stacked_on_parent=false \
-  --answer 'main.text={"stale":true}' \
+  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":true}' \
   --answer edit_pr_text.edited=true --answer "$NOT_ASKED"
 
 # An installed tool changes only with a new release, never from a path.
@@ -202,22 +202,24 @@ expect "no tracker with no open point goes on to the draft check" \
 R=merge_commit
 OWNER="$R.owner_must_know=true"
 NO_OWNER="$R.owner_must_know=false"
+DRAFT_YES="$R.draft=true"
+DRAFT_NO="$R.draft=false"
 MR=$R/make_ready
 expect "a draft with an owner-level item asks the owner" \
-  'ready for the owner to mark ready' --entry $R --answer $R.draft=true \
+  'ready for the owner to mark ready' --entry $R --answer "$DRAFT_YES" \
   --answer "$OWNER" \
   --answer $R/ask_owner_ready.asked=true \
   --answer $R/ask_owner_ready.released=true
 path_never "the owner-level ask never marks a draft ready, at any step" \
   'gh pr ready' \
-  $R "$R.draft=true" "$OWNER" "$R/ask_owner_ready.asked=true" \
+  $R "$DRAFT_YES" "$OWNER" "$R/ask_owner_ready.asked=true" \
   "$R/ask_owner_ready.released=true"
 expect "a draft ask ends as asked" 'Return: asked PR:' --entry $R \
-  --answer $R.draft=true --answer "$OWNER" \
+  --answer "$DRAFT_YES" --answer "$OWNER" \
   --answer $R/ask_owner_ready.asked=true \
   --answer $R/ask_owner_ready.released=true
 never "a draft never merges in the same run" 'It merges only' \
-  'ready for the owner to mark ready' --entry $R --answer $R.draft=true \
+  'ready for the owner to mark ready' --entry $R --answer "$DRAFT_YES" \
   --answer "$OWNER" \
   --answer $R/ask_owner_ready.asked=true \
   --answer $R/ask_owner_ready.released=true
@@ -225,27 +227,33 @@ never "a draft never merges in the same run" 'It merges only' \
 # ready, requests its reviewers, posts the ready note, then releases the claim.
 # It returns readied and never merges in the same run.
 expect "a draft with no owner-level item goes to make_ready" \
-  'Run gh pr ready PR' --entry $R --answer $R.draft=true \
-  --answer "$NO_OWNER"
+  'Run gh pr ready PR' --entry $R --answer "$DRAFT_YES" --answer "$NO_OWNER"
 expect "make_ready requests reviewers from CODEOWNERS first" 'CODEOWNERS' \
-  --entry $R --answer $R.draft=true --answer "$NO_OWNER" \
+  --entry $R --answer "$DRAFT_YES" --answer "$NO_OWNER" \
   --answer $MR.readied=true
 expect "make_ready posts the ready note after the reviewers" \
   '"key":"merge_commit/make_ready.noted"' --entry $R \
-  --answer $R.draft=true --answer "$NO_OWNER" --answer $MR.readied=true
+  --answer "$DRAFT_YES" --answer "$NO_OWNER" --answer $MR.readied=true
 expect "make_ready releases the claim, then returns readied" \
-  'Return: readied PR:' --entry $R --answer $R.draft=true \
+  'Return: readied PR:' --entry $R --answer "$DRAFT_YES" \
   --answer "$NO_OWNER" --answer $MR.readied=true \
   --answer $MR.noted=true --answer $MR.released=true
 expect "make_ready that cannot mark the draft ready ends skipped" \
-  'it could not be marked' --entry $R --answer $R.draft=true \
+  'it could not be marked' --entry $R --answer "$DRAFT_YES" \
   --answer "$NO_OWNER" --answer $MR.readied=false
 path_never "make_ready never merges in the same run, at any step" \
   'merge-gated.sh' \
-  $R "$R.draft=true" "$NO_OWNER" "$MR.readied=true" "$MR.noted=true" \
+  $R "$DRAFT_YES" "$NO_OWNER" "$MR.readied=true" "$MR.noted=true" \
   "$MR.released=true"
-expect "a non-draft goes to merge" '"key":"merge_commit/merge.checked"' \
-  --entry $R --answer $R.draft=false --answer $R/merge.merge_after=false
+# A draft by another author that the user did not ask to merge never reaches
+# the draft check, so make_ready never marks it ready.
+path_never "another author's draft not asked never reaches make_ready" \
+  'gh pr ready' \
+  main "main.own_pr=false" "main.merge_asked=false" "$DRAFT_YES" \
+  "$NO_OWNER" "$MR.readied=true"
+expect "a non-draft goes to merge" '"key":"merge_commit/merge/merge_checked.checked"' \
+  --entry $R --answer "$DRAFT_NO" \
+  --answer $R/merge/merge_checked.merge_after=false
 both "the draft posts its ask before it releases the claim" \
   "\"key\":\"$R/ask_owner_ready.released\"" 'post a comment, 🤖 Released by' \
   --entry $R/ask_owner_ready --answer $R/ask_owner_ready.asked=true
@@ -253,12 +261,13 @@ expect "a draft whose ask is not posted ends skipped, no owner question" \
   'could not be posted' --entry $R/ask_owner_ready \
   --answer $R/ask_owner_ready.asked=false
 expect "a non-draft after the owner's mark merges at the checked sha" \
-  "$SHA. It merges only" --entry $R --answer $R.draft=false \
-  --answer $R/merge.merge_after=false \
-  --answer "$R/merge.checked={\"sha\":\"$SHA\"}"
+  "$SHA. It merges only" --entry $R \
+  --answer "$DRAFT_NO" \
+  --answer $R/merge/merge_checked.merge_after=false \
+  --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}"
 expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
-  --entry main --answer main.stacked_on_parent=false \
-  --answer 'main.text={"stale":false}' --answer "$NOT_ASKED" \
+  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$T={\"jira_linked\":true,\"jira_key\":\"PR-1\",\
 \"github_issues\":false}" \
   --answer track_points/jira.tracked=true
@@ -278,7 +287,7 @@ expect "a draft not yet asked goes on to track its points" \
 # default branch. scripts/sabotage-stacked-criterion.sh removes each clause.
 # Only the instruction field counts: the response description is the code
 # comment, and the agent does not read it as its task.
-instr=$(rein step --root . --json --input pr=PR --entry main |
+instr=$(rein step --root . --json --input pr=PR --entry main/prepare |
   sed 's/.*"instruction":"\([^"]*\)".*/\1/')
 case $instr in
   *"head branch of another pull request that is"*)
@@ -298,7 +307,7 @@ esac
 
 # new_release: a merge asks whether it made a release, then the install
 # step follows only that answer.
-M=merge_commit/merge
+M=merge_commit/merge/merge_checked
 MERGED="$M.result={\"merged\":true,\"reason\":\"merged\"}"
 expect "a merge asks whether it made a new release" \
   "\"key\":\"$M.new_release\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
@@ -319,22 +328,21 @@ expect "no new release changes no installed tool" \
 expect "a draft still gets marked ready" \
   '"key":"merge_commit/make_ready.readied"' --entry merge_commit \
   --answer merge_commit.draft=true --answer merge_commit.owner_must_know=false
-never "an entry at the merge step asks merge_after first" \
-  '"key":"merge_commit/merge.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
-  --entry merge_commit/merge --answer merge_commit/merge.merge_after=true
 never "a ready PR with a merge order never reaches the merge" \
-  '"key":"merge_commit/merge.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
+  '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
   --entry merge_commit --answer merge_commit.draft=false \
-  --answer merge_commit/merge.merge_after=true
+  --answer merge_commit/merge/merge_checked.merge_after=true
 never "a merge order never reaches the merge on the main path" \
-  '"key":"merge_commit/merge.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
-  --entry main --answer main.stacked_on_parent=false \
-  --answer 'main.text={"stale":false}' --answer "$NOT_ASKED" \
+  '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
+  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$GH" --answer track_points/github_issue.tracked=true \
-  --answer merge_commit.draft=false --answer merge_commit/merge.merge_after=true
+  --answer merge_commit.draft=false \
+  --answer merge_commit/merge/merge_checked.merge_after=true
 expect "no merge order goes on to the merge" \
-  '"key":"merge_commit/merge.checked"' --entry merge_commit \
-  --answer merge_commit.draft=false --answer merge_commit/merge.merge_after=false
+  '"key":"merge_commit/merge/merge_checked.checked"' --entry merge_commit \
+  --answer merge_commit.draft=false \
+  --answer merge_commit/merge/merge_checked.merge_after=false
 # The wait posts one note per head, then releases the claim.
 W=merge_commit/merge/wait_for_merge
 never "a noted wait posts no second note" \
@@ -346,5 +354,49 @@ expect "a wait with no note posts one first" \
   "\"key\":\"$W/post_note.posted\"" --entry $W --answer $W.noted=false
 expect "a wait whose claim is not released says so" 'could not be released' \
   --entry $W --answer $W.noted=true --answer $W/release_claim.released=false
+
+# author gate: main.rein runs it first. Only your own account's PR, or one the
+# user asked to merge, goes on. Another author's PR is skipped with one note.
+expect "an own PR reaches the merge" \
+  '"key":"merge_commit/merge/merge_checked.checked"' --entry main \
+  --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
+  --answer "$GH" --answer track_points/github_issue.tracked=true \
+  --answer merge_commit.draft=false \
+  --answer merge_commit/merge/merge_checked.merge_after=false
+never "an own PR is never asked whether the user asked" \
+  '"key":"main.merge_asked"' '"key":"main/prepare.stacked_on_parent"' \
+  --entry main --answer main.own_pr=true
+expect "a PR by another author is first asked whether the user asked" \
+  '"key":"main.merge_asked"' --entry main --answer main.own_pr=false
+never "a PR by another author never reaches the merge unless asked" \
+  '"key":"merge_commit/merge/merge_checked.checked"' \
+  '"key":"merge_commit/skip_other_author.noted"' \
+  --entry main --answer main.own_pr=false --answer main.merge_asked=false
+expect "a PR by another author that the user asked to merge reaches the merge" \
+  '"key":"merge_commit/merge/merge_checked.checked"' --entry main \
+  --answer main.own_pr=false --answer main.merge_asked=true \
+  --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
+  --answer "$GH" --answer track_points/github_issue.tracked=true \
+  --answer merge_commit.draft=false \
+  --answer merge_commit/merge/merge_checked.merge_after=false
+# A skipped PR posts one skip note per head, then releases the claim.
+S=merge_commit/skip_other_author
+expect "a skip with its note posted releases the claim" \
+  'author is another' --entry $S \
+  --answer $S.noted=true --answer $S/release_claim.released=true
+expect "a skip with no note posts one first" \
+  "\"key\":\"$S/post_note.posted\"" --entry $S --answer $S.noted=false
+never "a noted skip posts no second note" \
+  "\"key\":\"$S/post_note.posted\"" 'author is another' --entry $S \
+  --answer $S.noted=true --answer $S/release_claim.released=true
+expect "a skip whose claim is not released says so" 'could not be released' \
+  --entry $S --answer $S.noted=true --answer $S/release_claim.released=false
+# own-pr.sh fails closed: a URL that is not a pull request prints false.
+case $(sh scripts/own-pr.sh https://example.invalid/x) in
+  false) echo "ok   own-pr.sh prints false for a url that is not a pull request" ;;
+  *) echo "FAIL own-pr.sh prints false for a url that is not a pull request"; fail=1 ;;
+esac
 
 exit $fail

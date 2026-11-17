@@ -1,13 +1,12 @@
 interface Input {
-  /** The link of the pull request to merge. */
+  /** The link of the pull request that passed the author gate in main.rein. */
   pr: string;
 }
 
 /**
  * A draft never merges. A draft with an owner-level item waits for its
  * owner. A draft with none is marked ready for review, and the next run
- * merges it. A ready pull request that waits for another change to land
- * waits too: it never merges.
+ * merges it. A ready pull request goes on to the merge check.
  */
 export default async function mergeCommit({ pr }: Input) {
   /** Is the pull request still a draft? */
@@ -31,5 +30,5 @@ export default async function mergeCommit({ pr }: Input) {
     return @./merge_commit/make_ready(pr=pr);
   }
 
-  return @./merge_commit/merge(pr=pr);
+  return @./merge_commit/merge/merge_checked(pr=pr);
 }
