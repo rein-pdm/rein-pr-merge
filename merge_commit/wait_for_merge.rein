@@ -1,0 +1,22 @@
+interface Input {
+  /** The link of the ready pull request that waits for a merge order. */
+  pr: string;
+}
+
+/**
+ * A ready pull request waits for another change to merge first. It never
+ * merges here. Post one note for its head, then release the claim.
+ */
+export default async function waitForMerge({ pr }: Input) {
+  /** Is a note of this wait already on the pull request for its head? */
+  const noted: boolean = await request(`Answer yes only if a comment of your
+    account on ${pr} starts with 🤖 Waiting for, and names the full head sha
+    that ${pr} has now (run gh pr view ${pr} --json headRefOid). Otherwise
+    answer no.`);
+
+  if (noted) {
+    return @./wait_for_merge/release_claim(pr=pr, posted=true);
+  }
+
+  return @./wait_for_merge/post_note(pr=pr);
+}

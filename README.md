@@ -7,7 +7,7 @@ It is the merge part of [rein-pr-handling](https://github.com/tupe12334/rein-pr-
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-pr-merge#v0.5.0
+rein install -g github:tupe12334/rein-pr-merge#v0.6.0
 ```
 
 ## Use
@@ -33,6 +33,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   - An owner-level item is a product decision still open, a user-visible behavior the owner has not decided, or a known risk the owner must accept. It means product direction, cost, security, a promise to customers, or a team-wide process. An item already tracked in a ticket does not count.
   - With an owner-level item, the owner is asked to mark the draft ready (`merge_commit/ask_owner_ready.rein`). That path never marks a draft ready.
   - With none, the program marks it ready for review (`merge_commit/make_ready.rein`). It requests reviewers: CODEOWNERS for the changed paths first, else the reviewers of the repository's recent merged pull requests. A personal repository with no other collaborator gets none. It posts a note, then releases its claim. It never merges in that run: the next run sees a ready pull request and merges it.
+- A ready pull request that waits for another change to land never merges. The program asks one typed question: does the PR wait on another PR or change, such as `merge after core-api#2937`? If yes, it posts one 🤖 `Waiting for` note on its current head, releases its claim, and returns `waiting` (`merge_commit/wait_for_merge.rein`). A draft still gets its ready mark first, since only the merge waits. The question is one agent answer, and a wrong `no` lets the merge run; the same class of risk as the other typed answers.
 - A ready pull request merges only at the head commit that passed its checks. `scripts/merge-gated.sh` pins the merge to that commit, so GitHub refuses it if the head moved (`merge_commit/merge.rein`).
 - After a merge, the local copies are updated. An installed tool changes only with a new release, and only by its documented release install (`merge_commit/merge/after_merge.rein`).
 
