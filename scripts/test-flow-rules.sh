@@ -316,9 +316,12 @@ expect "no new release changes no installed tool" \
 
 # merge_after: a ready PR that waits for another change never merges. A
 # draft still gets marked ready, since only the merge waits.
-expect "a draft with a merge order still gets marked ready" \
+expect "a draft still gets marked ready" \
   '"key":"merge_commit/make_ready.readied"' --entry merge_commit \
   --answer merge_commit.draft=true --answer merge_commit.owner_must_know=false
+never "an entry at the merge step asks merge_after first" \
+  '"key":"merge_commit/merge.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
+  --entry merge_commit/merge --answer merge_commit/merge.merge_after=true
 never "a ready PR with a merge order never reaches the merge" \
   '"key":"merge_commit/merge.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
   --entry merge_commit --answer merge_commit.draft=false \
@@ -334,6 +337,9 @@ expect "no merge order goes on to the merge" \
   --answer merge_commit.draft=false --answer merge_commit/merge.merge_after=false
 # The wait posts one note per head, then releases the claim.
 W=merge_commit/merge/wait_for_merge
+never "a noted wait posts no second note" \
+  "$W/post_note.posted" 'waiting for' --entry $W \
+  --answer $W.noted=true --answer $W/release_claim.released=true
 expect "a wait with its note posted releases the claim" 'waiting for' \
   --entry $W --answer $W.noted=true --answer $W/release_claim.released=true
 expect "a wait with no note posts one first" \
