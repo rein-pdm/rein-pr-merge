@@ -14,6 +14,11 @@ ask() {
 }
 # The owner was not yet asked on this head: track_points answers first.
 NOT_ASKED=$(ask false false false false false)
+# The freeze answers of the merge_commit step: the base branch target, and a
+# freeze that holds (CF_ON) or does not (CF_OFF).
+CF_TARGET="merge_commit.target={\"repo\":\"owner/repo\",\"branch\":\"main\"}"
+CF_OFF="merge_commit.freeze={\"frozen\":false,\"reason\":\"none\",\"until\":\"none\"}"
+CF_ON="merge_commit.freeze={\"frozen\":true,\"reason\":\"release freeze\",\"until\":\"2026-11-20T18:00:00Z\"}"
 # expect <name> <text the output must hold> <rein step arguments...>
 expect() {
   name=$1 want=$2
@@ -43,7 +48,7 @@ expect "the merge points each child at the default branch" \
   --answer 'main/prepare.text={"stale":false}' \
   --answer "$NOT_ASKED" \
   --answer "$GH" --answer track_points/github_issue.tracked=true \
-  --answer merge_commit.draft=false --answer merge_commit/merge/merge_checked.merge_after=false \
+  --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false \
   --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}"
 
 # Open review points go to the PR's tracker. Only a repo that tracks its
@@ -253,7 +258,7 @@ path_never "another author's draft not asked never reaches make_ready" \
   "$NO_OWNER" "$MR.readied=true"
 expect "a non-draft goes to merge" '"key":"merge_commit/merge/merge_checked.checked"' \
   --entry $R --answer "$DRAFT_NO" \
-  --answer $R/merge/merge_checked.merge_after=false
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false
 both "the draft posts its ask before it releases the claim" \
   "\"key\":\"$R/ask_owner_ready.released\"" 'post a comment, 🤖 Released by' \
   --entry $R/ask_owner_ready --answer $R/ask_owner_ready.asked=true
@@ -263,7 +268,7 @@ expect "a draft whose ask is not posted ends skipped, no owner question" \
 expect "a non-draft after the owner's mark merges at the checked sha" \
   "$SHA. It merges only" --entry $R \
   --answer "$DRAFT_NO" \
-  --answer $R/merge/merge_checked.merge_after=false \
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false \
   --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}"
 expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
   --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
@@ -331,18 +336,18 @@ expect "a draft still gets marked ready" \
 never "a ready PR with a merge order never reaches the merge" \
   '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
   --entry merge_commit --answer merge_commit.draft=false \
-  --answer merge_commit/merge/merge_checked.merge_after=true
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=true
 never "a merge order never reaches the merge on the main path" \
   '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
   --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$GH" --answer track_points/github_issue.tracked=true \
   --answer merge_commit.draft=false \
-  --answer merge_commit/merge/merge_checked.merge_after=true
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=true
 expect "no merge order goes on to the merge" \
   '"key":"merge_commit/merge/merge_checked.checked"' --entry merge_commit \
   --answer merge_commit.draft=false \
-  --answer merge_commit/merge/merge_checked.merge_after=false
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 # The wait posts one note per head, then releases the claim.
 W=merge_commit/merge/wait_for_merge
 never "a noted wait posts no second note" \
@@ -363,7 +368,7 @@ expect "an own PR reaches the merge" \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$GH" --answer track_points/github_issue.tracked=true \
   --answer merge_commit.draft=false \
-  --answer merge_commit/merge/merge_checked.merge_after=false
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 never "an own PR is never asked whether the user asked" \
   '"key":"main.merge_asked"' '"key":"main/prepare.stacked_on_parent"' \
   --entry main --answer main.own_pr=true
@@ -380,7 +385,7 @@ expect "a PR by another author that the user asked to merge reaches the merge" \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$GH" --answer track_points/github_issue.tracked=true \
   --answer merge_commit.draft=false \
-  --answer merge_commit/merge/merge_checked.merge_after=false
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 # A skipped PR posts one skip note per head, then releases the claim.
 S=merge_commit/skip_other_author
 expect "a skip with its note posted releases the claim" \
@@ -399,4 +404,51 @@ case $(sh scripts/own-pr.sh https://example.invalid/x) in
   *) echo "FAIL own-pr.sh prints false for a url that is not a pull request"; fail=1 ;;
 esac
 
+# Code freeze: a ready PR whose base branch is under a code freeze is held
+# before the merge. The check runs after the draft check and before the
+# merge order check. The hold posts one note, then releases the claim.
+CF_HOLD=merge_commit/hold_for_freeze
+expect "the freeze check reads the repo and base branch first" \
+  '"key":"merge_commit.target"' --entry merge_commit \
+  --answer merge_commit.draft=false
+expect "the freeze check calls code-freeze for the base branch" \
+  'merge_commit.freeze>@code-freeze/main.own' --entry merge_commit \
+  --answer merge_commit.draft=false --answer "$CF_TARGET"
+expect "a freeze in force holds the merge with its reason and end" \
+  'Merge held: code freeze (' --entry merge_commit \
+  --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_ON"
+never "a held merge never reaches the merge order check" \
+  '"key":"merge_commit/merge/merge_checked.merge_after"' 'Merge held: code freeze (' --entry merge_commit \
+  --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_ON"
+expect "a freeze not in force goes on to the merge order check" \
+  '"key":"merge_commit/merge/merge_checked.merge_after"' --entry merge_commit \
+  --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_OFF"
+expect "the hold note names the reason and the end, or no end known" \
+  'until 2026-11-20T18:00:00Z). When until is' --entry $CF_HOLD \
+  --input reason=release-freeze --input until=2026-11-20T18:00:00Z
+expect "a posted hold note goes on to release the claim" \
+  '"key":"merge_commit/hold_for_freeze/release_claim.released"' \
+  --entry $CF_HOLD --input reason=release-freeze \
+  --input until=2026-11-20T18:00:00Z --answer $CF_HOLD.posted=true
+expect "a hold ends waiting: code freeze, and says it did not merge" \
+  'Return: waiting: code freeze for PR' --entry $CF_HOLD \
+  --input reason=release-freeze --input until=2026-11-20T18:00:00Z \
+  --answer $CF_HOLD.posted=true --answer $CF_HOLD/release_claim.released=true
+expect "a hold whose note is not posted says so" 'could not be posted' \
+  --entry $CF_HOLD --input reason=release-freeze \
+  --input until=2026-11-20T18:00:00Z --answer $CF_HOLD.posted=false \
+  --answer $CF_HOLD/release_claim.released=true
+expect "a hold whose claim is not released says so" 'could not be released' \
+  --entry $CF_HOLD --input reason=release-freeze \
+  --input until=2026-11-20T18:00:00Z --answer $CF_HOLD.posted=true \
+  --answer $CF_HOLD/release_claim.released=false
+path_never "a held merge never runs the merge script, at any step" \
+  'merge-gated.sh' merge_commit "$CF_TARGET" "$CF_ON" \
+  "$CF_HOLD.posted=true" "$CF_HOLD/release_claim.released=true"
+# The code-freeze peer dependency is declared at any version.
+if grep -q '"code-freeze": "\*"' package.json; then
+  echo "ok   code-freeze is a peer dependency at any version"
+else
+  echo "FAIL code-freeze is a peer dependency at any version"; fail=1
+fi
 exit $fail

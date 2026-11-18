@@ -3,10 +3,27 @@ interface Input {
   pr: string;
 }
 
+interface Target {
+  /** The owner and repo of the pull request, such as owner/repo. */
+  repo: string;
+  /** The base branch of the pull request, which the merge lands on. */
+  branch: string;
+}
+
+interface Freeze {
+  /** Is a code freeze in force on the base branch now? */
+  frozen: boolean;
+  /** Why the freeze holds, in a few words, or none. */
+  reason: string;
+  /** When the freeze ends, as an ISO time, or none when not known. */
+  until: string;
+}
+
 /**
  * A draft never merges. A draft with an owner-level item waits for its
  * owner. A draft with none is marked ready for review, and the next run
- * merges it. A ready pull request goes on to the merge check.
+ * merges it. A ready pull request is held while a code freeze covers its
+ * base branch. Otherwise it goes on to the merge check.
  */
 export default async function mergeCommit({ pr }: Input) {
   /** Is the pull request still a draft? */
@@ -28,6 +45,20 @@ export default async function mergeCommit({ pr }: Input) {
     }
 
     return @./merge_commit/make_ready(pr=pr);
+  }
+
+  /** The repo and base branch that the merge would land on. */
+  const target: Target = await request(`Read the repo and base branch of
+    ${pr}: gh pr view ${pr} --json baseRefName,url. Answer repo: the owner/repo
+    part of its link. Answer branch: the base branch name. Change nothing.`);
+
+  /** Is a code freeze in force on that base branch now? */
+  const freeze: Freeze = await @code-freeze/main(repo=target.repo,
+    branch=target.branch);
+
+  if (freeze.frozen) {
+    return @./merge_commit/hold_for_freeze(pr=pr, reason=freeze.reason,
+      until=freeze.until);
   }
 
   return @./merge_commit/merge/merge_checked(pr=pr);
