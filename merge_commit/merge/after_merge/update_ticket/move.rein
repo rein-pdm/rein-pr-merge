@@ -1,0 +1,56 @@
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+  /** The Jira key of the pull request, such as ABC-123. */
+  key: string;
+}
+
+interface Transition {
+  /** Does a transition of the ticket mean that its code is merged, in this
+   * team's own workflow? False when none clearly does. */
+  fits: boolean;
+  /** The id of that transition, or `-`. */
+  id: string;
+  /** The name of that transition, or `-`. */
+  name: string;
+}
+
+interface Moved {
+  /** Did the ticket move to the status that means its code is merged? */
+  moved: boolean;
+  /** The status the ticket has now. */
+  status: string;
+}
+
+/**
+ * Run the transition of the ticket that means its code is merged, then
+ * comment the merge on the ticket. Never guess a transition.
+ */
+export default async function move({ pr, key }: Input) {
+  /** Which transition of the ticket means that its code is merged? */
+  const transition: Transition = await request(`List the transitions of
+    ${key} with the Atlassian tools, with each name and its target status.
+    Pick the one that means the code is merged, in this team's workflow:
+    for example one that leads to Ready for QA or Done after a merge. Read
+    the names; never guess. Set fits to false when none clearly means that.
+    Change nothing.`);
+
+  if (!transition.fits) {
+    return `Post one comment on ${key}, with the Atlassian tools: 🤖 ${pr}
+    merged, but no transition of ${key} means code merged.
+    Return: no fitting transition. Answer moved false and status with the
+    current status of ${key}.`;
+  }
+
+  /** Did the transition run, and is the ticket in its new status? */
+  const moved: Moved = await request(`Run the transition with id
+    ${transition.id}, named "${transition.name}", on ${key}, with the
+    Atlassian tools. Then read the status of ${key}. Set moved to true only
+    when ${key} now has the status that this transition leads to. Set status
+    to that status name. Run no other transition.`);
+
+  return `Post one comment on ${key}, with the Atlassian tools: 🤖 ${pr}
+  merged as <the full merge commit sha of ${pr}, from gh pr view ${pr} --json
+  mergeCommit>. Answer moved with the value you set in the step before, and
+  status ${moved.status}.`;
+}

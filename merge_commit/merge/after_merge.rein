@@ -7,10 +7,21 @@ interface Input {
   new_release: boolean;
 }
 
+interface Moved {
+  /** Did the Jira ticket move to the status that means its code is merged? */
+  moved: boolean;
+  /** The status the ticket has now. */
+  status: string;
+}
+
 /**
- * Bring every local copy up to date after a merge.
+ * Move the Jira ticket of the merged pull request, then bring every local
+ * copy up to date after a merge.
  */
-export default function afterMerge({ pr, new_release }: Input) {
+export default async function afterMerge({ pr, new_release }: Input) {
+  /** Did the Jira ticket of the merged pull request move? */
+  const ticket: Moved = await @./after_merge/update_ticket(pr=pr);
+
   if (new_release) {
     return `The pull request ${pr} is merged, with a new release. Update the
     local copies of the repository. In each local clone or worktree that has
@@ -24,7 +35,8 @@ export default function afterMerge({ pr, new_release }: Input) {
     install from a checkout path. If the project documents no release
     install, change no installed tool, and say so. Then release your claim
     on ${pr}: post a comment, 🤖 Released by <your session id or name>.
-    Return: merged ${pr}. Add the installed version, and each copy you did
+    Return: merged ${pr}. Ticket status: ${ticket.status}. Add the installed
+    version, and each copy you did
     not update, with its path and why, or say that none was left out.`;
   }
 
@@ -37,6 +49,7 @@ export default function afterMerge({ pr, new_release }: Input) {
   at the merged commit. Change no installed program or tool: this merge
   made no new release, and a tool is never installed from a checkout
   path. Then release your claim on ${pr}: post a comment, 🤖 Released by
-  <your session id or name>. Return: merged ${pr}. Add each copy you did
-  not update, with its path and why, or say that none was left out.`;
+  <your session id or name>. Return: merged ${pr}. Ticket status:
+  ${ticket.status}. Add each copy you did not update, with its path and
+  why, or say that none was left out.`;
 }

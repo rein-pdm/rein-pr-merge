@@ -121,12 +121,38 @@ expect "an edited PR text goes on to track points" \
 
 # An installed tool changes only with a new release, never from a path.
 A=merge_commit/merge/after_merge
+# The ticket step answers first: no Jira key, so the ticket does not move.
+TK="$A.ticket={\"moved\":false,\"status\":\"-\"}"
 expect "no release changes no installed tool" \
   'Change no installed program or tool' --entry "$A" \
-  --answer "$A.new_release=false"
+  --answer "$A.new_release=false" --answer "$TK"
 expect "release installs by the documented release install" \
   'Use only the release install' --entry "$A" \
-  --answer "$A.new_release=true"
+  --answer "$A.new_release=true" --answer "$TK"
+# Ticket walks: no key skips; a key with a fitting transition moves; an
+# open sibling PR does not move; no fitting transition comments and stops.
+U=merge_commit/merge/after_merge/update_ticket
+MOVE=$U/move
+expect "no key skips the ticket: no ticket" 'Return: no ticket' \
+  --entry $U --answer "$U.key={\"found\":false,\"key\":\"-\"}"
+expect "a key with a fitting transition moves the ticket" \
+  'merged as' --entry $U \
+  --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
+  --answer "$U.open={\"open\":false,\"links\":\"-\"}" \
+  --answer "$MOVE.transition={\"fits\":true,\"id\":\"31\",\"name\":\"Ready for QA\"}" \
+  --answer "$MOVE.moved={\"moved\":true,\"status\":\"Ready for QA\"}"
+expect "an open sibling PR does not move the ticket" \
+  'Do not move ABC-1' --entry $U \
+  --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
+  --answer "$U.open={\"open\":true,\"links\":\"https://x/1\"}"
+never "an open sibling PR posts no merged comment" 'merged as' \
+  'Do not move ABC-1' --entry $U \
+  --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
+  --answer "$U.open={\"open\":true,\"links\":\"https://x/1\"}"
+expect "no fitting transition comments and stops" 'no fitting transition' \
+  --entry $U --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
+  --answer "$U.open={\"open\":false,\"links\":\"-\"}" \
+  --answer "$MOVE.transition={\"fits\":false,\"id\":\"-\",\"name\":\"-\"}"
 expect "post rule: merge PR text replies" "$RULE" \
   --entry edit_pr_text
 expect "post rule: no open point comment" "$RULE" \
@@ -321,12 +347,12 @@ expect "a new release goes to the documented release install" \
   'Use only the release install' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$MERGED" \
   --answer "$M.merge_after=false" \
-  --answer "$M.new_release=true"
+  --answer "$M.new_release=true" --answer "$TK"
 expect "no new release changes no installed tool" \
   'Change no installed program or tool' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$MERGED" \
   --answer "$M.merge_after=false" \
-  --answer "$M.new_release=false"
+  --answer "$M.new_release=false" --answer "$TK"
 
 # merge_after: a ready PR that waits for another change never merges. A
 # draft still gets marked ready, since only the merge waits.

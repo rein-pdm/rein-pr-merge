@@ -1,0 +1,56 @@
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+}
+
+interface Key {
+  /** Is a Jira key, such as ABC-123, in the branch name, title or body of
+   * the pull request? */
+  found: boolean;
+  /** That Jira key, or `-`. */
+  key: string;
+}
+
+interface Open {
+  /** Is another pull request still open for this key, or for a sub-task of
+   * it? */
+  open: boolean;
+  /** The links of those open pull requests, comma-separated, or `-`. */
+  links: string;
+}
+
+/**
+ * Move the Jira ticket of a merged pull request to the status that means its
+ * code is merged. Move only that ticket, and only when no other pull request
+ * linked to it is still open. With no Jira key, the step is skipped.
+ */
+export default async function updateTicket({ pr }: Input) {
+  /** Is there a Jira key in the branch name, title or body of the PR? */
+  const key: Key = await request(`Read the branch name, title and body of
+    ${pr}. Find a Jira key, such as ABC-123. Set found to true only when one
+    is there, and key to it. Otherwise set found to false and key to -.
+    Change nothing.`);
+
+  if (!key.found) {
+    return `Return: no ticket. Answer moved false and status -. Change
+    nothing.`;
+  }
+
+  /** Is another pull request still open for this key or for a sub-task? */
+  const open: Open = await request(`Find the open pull requests, other than
+    ${pr}, linked to ${key.key}: a title, body or branch name that names
+    ${key.key}, or the key of one of its sub-tasks. Use gh search prs with
+    --state open, and read the sub-tasks of ${key.key} with the Atlassian
+    tools. Set open to true only when one is found, and links to their
+    links, comma-separated, or -. Change nothing else.`);
+
+  if (open.open) {
+    return `Do not move ${key.key}: it is not moved while pull requests are
+    still open: ${open.links}. Post one comment on ${key.key}, with the
+    Atlassian tools: 🤖 Not moved after ${pr} merged. Still open:
+    ${open.links}. Answer moved false and status with the current status of
+    ${key.key}.`;
+  }
+
+  return @./update_ticket/move(pr=pr, key=key.key);
+}
