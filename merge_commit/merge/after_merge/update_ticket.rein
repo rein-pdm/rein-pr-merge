@@ -25,13 +25,14 @@ interface Open {
  * linked to it is still open. With no Jira key, the step is skipped.
  */
 export default async function updateTicket({ pr }: Input) {
-  /** Is there a Jira key in the branch name, title or body of the PR? */
+  /** Is there a Jira key? Order: branch name first, then title, then body. */
   const key: Key = await request(`Read the branch name, title and body of
     ${pr}. Find Jira keys, such as ABC-123. Take the first level that has any
     key: the branch name, else the title, else the body. Set found to true only
     when that level has exactly one distinct key, and key to it. With several
     distinct keys at that level, or none in all three, set found to false and
-    key to -. Change nothing.`);
+    key to -. When the branch name has one key and the title has one different
+    key, set found to false and key to -. Change nothing.`);
 
   if (!key.found) {
     return `Return: no ticket. Answer moved false and status -. Change
