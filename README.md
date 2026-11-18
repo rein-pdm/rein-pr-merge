@@ -37,6 +37,11 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 - A ready pull request whose base branch is under a code freeze never merges. The program reads the repo and base branch, then calls the `code-freeze` program (`merge_commit.rein`). When a freeze is in force, it posts one 🤖 `Merge held: code freeze (<reason>, until <end>)` note on the pull request, releases its claim, and returns `waiting: code freeze` (`merge_commit/hold_for_freeze.rein`). The freeze rules live in `code-freeze`, a peer program.
 - A ready pull request that waits for another change to land never merges. The program asks one typed question: does the PR wait on another PR or change, such as `merge after core-api#2937`? If yes, it posts one 🤖 `Waiting for` note on its current head, releases its claim, and returns `waiting` (`merge_commit/merge/wait_for_merge.rein`). A draft still gets its ready mark first, since only the merge waits. The question is one agent answer, and a wrong `no` lets the merge run; the same class of risk as the other typed answers.
 - A ready pull request merges only at the head commit that passed its checks. `scripts/merge-gated.sh` pins the merge to that commit, so GitHub refuses it if the head moved (`merge_commit/merge/merge_checked.rein`).
+- After a merge, the Jira ticket of the pull request moves to the status that means its code is merged (`merge_commit/merge/after_merge/update_ticket.rein`):
+  - With no Jira key in the branch, title or body, the step is skipped: `no ticket`.
+  - A ticket with another open pull request for its key, or for one of its sub-tasks, does not move. The step comments which pull requests are still open.
+  - Otherwise it finds the transition that means code merged, in the team's own workflow (`update_ticket/move.rein`). It never guesses: with none, it comments and returns `no fitting transition`.
+  - It runs the transition, then comments `🤖 <pull request> merged as <sha>.` on the ticket. It returns the ticket's status, and whether it moved.
 - After a merge, the local copies are updated. An installed tool changes only with a new release, and only by its documented release install (`merge_commit/merge/after_merge.rein`).
 
 ## Results
@@ -47,7 +52,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 
 ## Requirements
 
-The agent needs the GitHub CLI (`gh`), logged in. The `code-freeze` program is a peer dependency (`rein install -g github:tupe12334/rein-code-freeze#v0.1.0`). `scripts/has-ci.sh` decides whether the repository runs CI. `scripts/own-pr.sh` decides whether the PR author is the account the agent acts as. It fails closed: any error prints `false`.
+The agent needs the GitHub CLI (`gh`), logged in, and the Atlassian tools for a Jira-linked pull request (the ticket step). The `code-freeze` program is a peer dependency (`rein install -g github:tupe12334/rein-code-freeze#v0.1.0`). `scripts/has-ci.sh` decides whether the repository runs CI. `scripts/own-pr.sh` decides whether the PR author is the account the agent acts as. It fails closed: any error prints `false`.
 
 ## Develop
 
