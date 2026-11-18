@@ -1,0 +1,28 @@
+interface Input {
+  /** The link of the ready pull request that a code freeze holds. */
+  pr: string;
+  /** Is the hold note on the pull request, for its current head? */
+  posted: boolean;
+}
+
+/**
+ * Release the claim on a pull request that a code freeze holds. Never merges.
+ */
+export default async function releaseClaim({ pr, posted }: Input) {
+  /** Did you release the claim on the pull request? */
+  const released: boolean = await request(`Release your claim on ${pr}: post
+    a comment, 🤖 Released by <your session id or name>. Answer yes if it is
+    posted.`);
+
+  if (!released) {
+    return `Return: waiting: code freeze for ${pr}, but its claim
+    could not be released.`;
+  }
+
+  if (!posted) {
+    return `Return: waiting: code freeze for ${pr}. Its hold note
+    could not be posted. Say so in your result.`;
+  }
+
+  return `Return: waiting: code freeze for ${pr}. It did not merge.`;
+}
