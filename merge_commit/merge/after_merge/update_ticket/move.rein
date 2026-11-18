@@ -30,10 +30,10 @@ export default async function move({ pr, key }: Input) {
   /** Which transition of the ticket means that its code is merged? */
   const transition: Transition = await request(`List the transitions of
     ${key} with the Atlassian tools, with each name and its target status.
-    Pick the one that means the code is merged, in this team's workflow:
-    for example one that leads to Ready for QA or Done after a merge. Read
-    the names; never guess. Set fits to false when none clearly means that.
-    Change nothing.`);
+    Pick the transition whose name or target status clearly means the code
+    is merged, in this team's workflow. Read the names; never guess. If two
+    or more could fit, or none clearly does, set fits to false. If an
+    Atlassian call fails, set fits to false. Change nothing.`);
 
   if (!transition.fits) {
     return `Post one comment on ${key}, with the Atlassian tools: 🤖 ${pr}

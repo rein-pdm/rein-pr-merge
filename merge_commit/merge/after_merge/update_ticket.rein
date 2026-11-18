@@ -27,8 +27,9 @@ interface Open {
 export default async function updateTicket({ pr }: Input) {
   /** Is there a Jira key in the branch name, title or body of the PR? */
   const key: Key = await request(`Read the branch name, title and body of
-    ${pr}. Find a Jira key, such as ABC-123. Set found to true only when one
-    is there, and key to it. Otherwise set found to false and key to -.
+    ${pr}. Find a Jira key, such as ABC-123. Set found to true only when
+    exactly one distinct key appears in all of them together, and key to it.
+    With several distinct keys, or none, set found to false and key to -.
     Change nothing.`);
 
   if (!key.found) {
@@ -41,8 +42,9 @@ export default async function updateTicket({ pr }: Input) {
     ${pr}, linked to ${key.key}: a title, body or branch name that names
     ${key.key}, or the key of one of its sub-tasks. Use gh search prs with
     --state open, and read the sub-tasks of ${key.key} with the Atlassian
-    tools. Set open to true only when one is found, and links to their
-    links, comma-separated, or -. Change nothing else.`);
+    tools. Set open to true when one is found, and links to their links,
+    comma-separated, or -. If any search or read fails, set open to true and
+    links to -. Change nothing else.`);
 
   if (open.open) {
     return `Do not move ${key.key}: it is not moved while pull requests are
