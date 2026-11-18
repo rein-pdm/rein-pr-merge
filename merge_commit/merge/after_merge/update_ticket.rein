@@ -4,8 +4,10 @@ interface Input {
 }
 
 interface Key {
-  /** Is a Jira key, such as ABC-123, in the branch name, title or body of
-   * the pull request? */
+  /** Is a Jira key, such as ABC-123, found in the pull request? The branch
+   * name is read first, then the title, then the body: the first level that
+   * has any key decides. A branch key with another key in the title makes
+   * it false. */
   found: boolean;
   /** That Jira key, or `-`. */
   key: string;
@@ -25,12 +27,14 @@ interface Open {
  * linked to it is still open. With no Jira key, the step is skipped.
  */
 export default async function updateTicket({ pr }: Input) {
-  /** Is there a Jira key in the branch name, title or body of the PR? */
+  /** Is there a Jira key? Order: branch name first, then title, then body. */
   const key: Key = await request(`Read the branch name, title and body of
-    ${pr}. Find a Jira key, such as ABC-123. Set found to true only when
-    exactly one distinct key appears in all of them together, and key to it.
-    With several distinct keys, or none, set found to false and key to -.
-    Change nothing.`);
+    ${pr}. Find Jira keys, such as ABC-123. Take the first level that has any
+    key: the branch name, else the title, else the body. Set found to true only
+    when that level has exactly one distinct key, and key to it. With several
+    distinct keys at that level, or none in all three, set found to false and
+    key to -. When the branch name has one key and the title has any key other
+    than that key, set found to false and key to -. Change nothing.`);
 
   if (!key.found) {
     return `Return: no ticket. Answer moved false and status -. Change
