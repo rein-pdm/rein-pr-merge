@@ -1,3 +1,6 @@
+import { mergeCommit } from "../merge_commit";
+import { askOwner } from "./no_tracker/ask_owner";
+
 interface Input {
   /** The link of the pull request to merge, with no Jira ticket, in a
    * repository that does not track its work in GitHub issues. */
@@ -24,7 +27,7 @@ export default async function noTracker({ pr }: Input) {
     open. Start each post with 🤖.`);
 
   if (none_open) {
-    return @../merge_commit(pr=pr);
+    return mergeCommit(pr=pr);
   }
 
   /** The open review points, one line each, to show the owner. */
@@ -32,5 +35,5 @@ export default async function noTracker({ pr }: Input) {
     List each review point that is not closed, one line per point: its file,
     its line, and its link. Open no issue and post no comment.`);
 
-  return @./no_tracker/ask_owner(pr=pr, open_points=open_points.lines);
+  return askOwner(pr=pr, open_points=open_points.lines);
 }

@@ -1,3 +1,6 @@
+import { prepare } from "./main/prepare";
+import { skipOtherAuthor } from "./merge_commit/skip_other_author";
+
 interface Input {
   /** The link of the pull request to merge. */
   pr: string;
@@ -16,7 +19,7 @@ export default async function mergeNow({ pr }: Input) {
     true.`);
 
   if (own_pr) {
-    return @./main/prepare(pr=pr);
+    return prepare(pr=pr);
   }
 
   /** Did the user explicitly ask to merge this exact PR? */
@@ -27,8 +30,8 @@ export default async function mergeNow({ pr }: Input) {
     count.`);
 
   if (merge_asked) {
-    return @./main/prepare(pr=pr);
+    return prepare(pr=pr);
   }
 
-  return @./merge_commit/skip_other_author(pr=pr);
+  return skipOtherAuthor(pr=pr);
 }

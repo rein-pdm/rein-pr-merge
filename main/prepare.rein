@@ -1,3 +1,6 @@
+import { editPrText } from "../edit_pr_text";
+import { trackPoints } from "../track_points";
+
 interface Input {
   /** The link of the pull request to merge. */
   pr: string;
@@ -41,8 +44,8 @@ export default async function prepare({ pr }: Input) {
     what it does, each stacked on line, and the Checks section.`);
 
   if (text.stale) {
-    return @../edit_pr_text(pr=pr);
+    return editPrText(pr=pr);
   }
 
-  return @../track_points(pr=pr);
+  return trackPoints(pr=pr);
 }

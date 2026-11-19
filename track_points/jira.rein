@@ -1,3 +1,5 @@
+import { mergeCommit } from "../merge_commit";
+
 interface Input {
   /** The link of the pull request to merge, linked to a Jira ticket. */
   pr: string;
@@ -30,5 +32,5 @@ export default async function jira({ pr, key }: Input) {
     not merge.`;
   }
 
-  return @../merge_commit(pr=pr);
+  return mergeCommit(pr=pr);
 }

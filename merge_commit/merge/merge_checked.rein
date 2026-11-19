@@ -1,3 +1,6 @@
+import { waitForMerge } from "./wait_for_merge";
+import { afterMerge } from "./after_merge";
+
 interface Input {
   /** The link of the ready pull request to merge, not a draft. */
   pr: string;
@@ -26,7 +29,7 @@ export default async function mergeChecked({ pr }: Input) {
     "merge after core-api#2937". Answer no when it has merged. Read only.`);
 
   if (merge_after) {
-    return @./wait_for_merge(pr=pr);
+    return waitForMerge(pr=pr);
   }
 
   /** The commit to merge. */
@@ -52,7 +55,7 @@ export default async function mergeChecked({ pr }: Input) {
       merge of ${pr} made a new release, such as a new version tag. A merge
       alone is not a release.`);
 
-    return @./after_merge(pr=pr, new_release=new_release);
+    return afterMerge(pr=pr, new_release=new_release);
   }
 
   return `Release your claim on ${pr}: post a comment, 🤖 Released by

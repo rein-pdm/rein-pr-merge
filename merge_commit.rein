@@ -1,3 +1,9 @@
+import { askOwnerReady } from "./merge_commit/ask_owner_ready";
+import { makeReady } from "./merge_commit/make_ready";
+import { main } from "code-freeze";
+import { holdForFreeze } from "./merge_commit/hold_for_freeze";
+import { mergeChecked } from "./merge_commit/merge/merge_checked";
+
 interface Input {
   /** The link of the pull request that passed the author gate in main.rein. */
   pr: string;
@@ -41,10 +47,10 @@ export default async function mergeCommit({ pr }: Input) {
       loop is done and no owner-level item is open.`);
 
     if (owner_must_know) {
-      return @./merge_commit/ask_owner_ready(pr=pr);
+      return askOwnerReady(pr=pr);
     }
 
-    return @./merge_commit/make_ready(pr=pr);
+    return makeReady(pr=pr);
   }
 
   /** The repo and base branch that the merge would land on. */
@@ -53,13 +59,13 @@ export default async function mergeCommit({ pr }: Input) {
     part of its link. Answer branch: the base branch name. Change nothing.`);
 
   /** Is a code freeze in force on that base branch now? */
-  const freeze: Freeze = await @code-freeze/main(repo=target.repo,
+  const freeze: Freeze = await main(repo=target.repo,
     branch=target.branch);
 
   if (freeze.frozen) {
-    return @./merge_commit/hold_for_freeze(pr=pr, reason=freeze.reason,
+    return holdForFreeze(pr=pr, reason=freeze.reason,
       until=freeze.until);
   }
 
-  return @./merge_commit/merge/merge_checked(pr=pr);
+  return mergeChecked(pr=pr);
 }
