@@ -1,3 +1,6 @@
+import { releaseClaim } from "./skip_other_author/release_claim";
+import { postNote } from "./skip_other_author/post_note";
+
 interface Input {
   /** The link of the pull request by another author, not asked for. */
   pr: string;
@@ -16,8 +19,8 @@ export default async function skipOtherAuthor({ pr }: Input) {
     answer no.`);
 
   if (noted) {
-    return @./skip_other_author/release_claim(pr=pr, posted=true);
+    return releaseClaim(pr=pr, posted=true);
   }
 
-  return @./skip_other_author/post_note(pr=pr);
+  return postNote(pr=pr);
 }

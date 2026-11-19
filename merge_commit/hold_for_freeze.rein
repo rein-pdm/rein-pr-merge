@@ -1,3 +1,5 @@
+import { releaseClaim } from "./hold_for_freeze/release_claim";
+
 interface Input {
   /** The link of the ready pull request that a code freeze holds. */
   pr: string;
@@ -17,5 +19,5 @@ export default async function holdForFreeze({ pr, reason, until }: Input) {
     🤖 Merge held: code freeze (${reason}, until ${until}). When until is
     none, write no end known in its place. Answer yes if you posted it.`);
 
-  return @./hold_for_freeze/release_claim(pr=pr, posted=posted);
+  return releaseClaim(pr=pr, posted=posted);
 }

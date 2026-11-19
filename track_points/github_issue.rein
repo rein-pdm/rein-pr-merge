@@ -1,3 +1,5 @@
+import { mergeCommit } from "../merge_commit";
+
 interface Input {
   /** The link of the pull request to merge, in a repository that tracks its
    * work in GitHub issues. */
@@ -29,5 +31,5 @@ export default async function githubIssue({ pr }: Input) {
     did not merge.`;
   }
 
-  return @../merge_commit(pr=pr);
+  return mergeCommit(pr=pr);
 }

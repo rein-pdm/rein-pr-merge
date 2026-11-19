@@ -1,3 +1,5 @@
+import { updateTicket } from "./after_merge/update_ticket";
+
 interface Input {
   /** The link of the merged pull request. */
   pr: string;
@@ -20,7 +22,7 @@ interface Moved {
  */
 export default async function afterMerge({ pr, new_release }: Input) {
   /** Did the Jira ticket of the merged pull request move? */
-  const ticket: Moved = await @./after_merge/update_ticket(pr=pr);
+  const ticket: Moved = await updateTicket(pr=pr);
 
   if (new_release) {
     return `The pull request ${pr} is merged, with a new release. Update the

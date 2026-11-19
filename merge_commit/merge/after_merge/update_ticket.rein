@@ -1,3 +1,5 @@
+import { move } from "./update_ticket/move";
+
 interface Input {
   /** The link of the merged pull request. */
   pr: string;
@@ -58,5 +60,5 @@ export default async function updateTicket({ pr }: Input) {
     ${key.key}.`;
   }
 
-  return @./update_ticket/move(pr=pr, key=key.key);
+  return move(pr=pr, key=key.key);
 }

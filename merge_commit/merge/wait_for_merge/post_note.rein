@@ -1,3 +1,5 @@
+import { releaseClaim } from "../wait_for_merge/release_claim";
+
 interface Input {
   /** The link of the ready pull request that waits for a merge order. */
   pr: string;
@@ -15,5 +17,5 @@ export default async function postNote({ pr }: Input) {
     ${pr}: 🤖 Waiting for <that dependency> to merge, at head <that full
     sha>. Answer yes if you posted it.`);
 
-  return @../wait_for_merge/release_claim(pr=pr, posted=posted);
+  return releaseClaim(pr=pr, posted=posted);
 }

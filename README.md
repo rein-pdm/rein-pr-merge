@@ -7,7 +7,7 @@ It is the merge part of [rein-pr-handling](https://github.com/tupe12334/rein-pr-
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-pr-merge#v0.9.1
+rein install -g github:tupe12334/rein-pr-merge#v0.10.0
 ```
 
 ## Use
@@ -15,7 +15,9 @@ rein install -g github:tupe12334/rein-pr-merge#v0.9.1
 Hand-off from pr-handling:
 
 ```text
-@pr-merge/main(pr=<pull request link>)
+import { main } from "pr-merge";
+
+main(pr=<pull request link>)
 ```
 
 A hand-off carries only string inputs, so the program asks the stacked question itself.

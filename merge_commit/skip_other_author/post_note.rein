@@ -1,3 +1,5 @@
+import { releaseClaim } from "../skip_other_author/release_claim";
+
 interface Input {
   /** The link of the pull request by another author, not asked for. */
   pr: string;
@@ -14,5 +16,5 @@ export default async function postNote({ pr }: Input) {
     sha>: author is another person (<that author login>). Answer yes if you
     posted it.`);
 
-  return @../skip_other_author/release_claim(pr=pr, posted=posted);
+  return releaseClaim(pr=pr, posted=posted);
 }
