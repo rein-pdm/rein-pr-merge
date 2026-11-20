@@ -1,0 +1,54 @@
+import { jira } from "../jira";
+
+interface Input {
+  /** The link of the pull request to merge, with no Jira key in it. */
+  pr: string;
+  /** The Jira project to create the ticket in, such as GD. */
+  project: string;
+}
+
+interface Existing {
+  /** Is there already an open Jira ticket of this project for the pull
+   * request, titled Review follow-ups for <owner>/<repo>#<number>? */
+  found: boolean;
+  /** Its key, such as GD-12345, or -. */
+  key: string;
+}
+
+interface Created {
+  /** Was the new Jira ticket created? */
+  created: boolean;
+  /** Its key, such as GD-12345, or -. */
+  key: string;
+}
+
+/**
+ * Track the open review points of a pull request with no Jira key on one
+ * Jira ticket of its project, created for the pull request when none exists.
+ * Never a GitHub issue, then merge.
+ */
+export default async function createTicket({ pr, project }: Input) {
+  /** Is there already a ticket for the pull request in this project? */
+  const existing: Existing = await request(`Search Jira in project
+    ${project} with the Atlassian tools, for an open ticket titled Review
+    follow-ups for <owner>/<repo>#<number> of ${pr}. found is yes only when
+    one exists. key is its key, or -.`);
+
+  if (existing.found) {
+    return jira(pr=pr, key=existing.key);
+  }
+
+  /** Create one Jira ticket for the pull request in this project. */
+  const created: Created = await request(`Create one Jira ticket in project
+    ${project} with the Atlassian tools: title Review follow-ups for
+    <owner>/<repo>#<number> of ${pr}, type Task, and the link ${pr} in its
+    description. created is yes only when the ticket exists. key is its key.`);
+
+  if (!created.created) {
+    return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,
+    🤖 Released by <your session id or name>. Return: skipped ${pr}: no Jira
+    ticket could be created in ${project}, so it did not merge.`;
+  }
+
+  return jira(pr=pr, key=created.key);
+}
