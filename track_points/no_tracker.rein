@@ -1,24 +1,26 @@
 import { mergeCommit } from "../merge_commit";
-import { askOwner } from "./no_tracker/ask_owner";
+import { listPoints } from "./no_tracker/list_points";
 
 interface Input {
   /** The link of the pull request to merge, with no Jira ticket, in a
-   * repository that does not track its work in GitHub issues. */
+   * repository without GitHub issues. */
   pr: string;
 }
 
 interface OpenPoints {
+  /** Is there at least one open review point? */
+  any: boolean;
   /** One line per open review point: its file, its line and its link. */
   lines: string;
 }
 
 /**
- * With no tracker, merge only when no review point is open. Otherwise ask
- * the owner where the open points are tracked, or whether to merge. Open no
- * issue.
+ * With no tracker, merge only when no review point is open. Otherwise list
+ * the open points in one comment on the pull request, then stop. Open no
+ * issue, and never ask the owner where the points go.
  */
 export default async function noTracker({ pr }: Input) {
-  /** Is every review point fixed in the pull request, so none is open? */
+  /** Is every review point fixed, so none is open? */
   const none_open: boolean = await request(`Read every review on ${pr}.
     Answer yes only if no review point is open: each one that is not about
     the title or body of ${pr} is closed. A point is closed when it is fixed
@@ -30,10 +32,17 @@ export default async function noTracker({ pr }: Input) {
     return mergeCommit(pr=pr);
   }
 
-  /** The open review points, one line each, to show the owner. */
+  /** The open review points, to list on the pull request. */
   const open_points: OpenPoints = await request(`Read every review on ${pr}.
-    List each review point that is not closed, one line per point: its file,
-    its line, and its link. Open no issue and post no comment.`);
+    List each review point that is not closed. any is yes only when lines
+    holds a point. lines has one line per point: its file, its line, and its
+    link. Open no issue and post no comment.`);
 
-  return askOwner(pr=pr, open_points=open_points.lines);
+  if (!open_points.any) {
+    return `Release your claim on ${pr}: post a comment, 🤖 Released by <your
+    session id or name>. Return: skipped ${pr}: its open review points
+    could not be read.`;
+  }
+
+  return listPoints(pr=pr, lines=open_points.lines);
 }
