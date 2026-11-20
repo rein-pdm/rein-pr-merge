@@ -1,0 +1,32 @@
+import { mergeCommit } from "../merge_commit";
+
+interface Input {
+  /** The link of the pull request, with a merge-without-tracking comment. */
+  pr: string;
+  /** The full head sha that the owner's comment names, or none. */
+  named_sha: string;
+}
+
+interface Same {
+  /** Did the test below exit 0: the named sha equals the current head sha? */
+  same_head: boolean;
+}
+
+/**
+ * Merge without tracking only when the owner's comment names the current
+ * head sha. An older named sha merges nothing, and the run stops.
+ */
+export default async function sameHead({ pr, named_sha }: Input) {
+  /** Does the named sha equal the current head sha of the pull request? */
+  const same: Same = await request(`Run this one bash command and answer yes
+    only if it exits 0: [ "${named_sha}" = "$(gh pr view ${pr} --json
+    headRefOid --jq .headRefOid)" ] && [ "${named_sha}" != none ]
+    Post nothing.`);
+
+  if (same.same_head) {
+    return mergeCommit(pr=pr);
+  }
+
+  return `Return: skipped ${pr}: the owner's merge-without-tracking comment
+  names an older head, so it does not count. Nothing merged.`;
+}
