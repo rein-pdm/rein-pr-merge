@@ -1,4 +1,5 @@
 import { jira } from "../jira";
+import { skipProject } from "./skip";
 
 interface Input {
   /** The link of the pull request to merge, with no Jira key in it. */
@@ -43,15 +44,11 @@ export default async function createTicket({ pr, project }: Input) {
     key, or -. known is yes only when key is a Jira ticket key, not -.`);
 
   if (!existing.searched) {
-    return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,
-    🤖 Released by <your session id or name>. Return: skipped ${pr}: the Jira
-    search failed, so no ticket was created.`;
+    return skipProject(pr=pr, reason=`the Jira search failed, no ticket made`);
   }
 
   if (existing.found && !existing.known) {
-    return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,
-    🤖 Released by <your session id or name>. Return: skipped ${pr}: the Jira
-    ticket of ${project} has no key.`;
+    return skipProject(pr=pr, reason=`the Jira ticket has no key`);
   }
 
   if (existing.found) {
@@ -65,10 +62,12 @@ export default async function createTicket({ pr, project }: Input) {
     description. created is yes only when the ticket exists. key is its key.
     known is yes only when key is a Jira ticket key, not -.`);
 
-  if (!created.created || !created.known) {
-    return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,
-    🤖 Released by <your session id or name>. Return: skipped ${pr}: no Jira
-    ticket could be created in ${project}, so it did not merge.`;
+  if (!created.created) {
+    return skipProject(pr=pr, reason=`no Jira ticket could be created`);
+  }
+
+  if (!created.known) {
+    return skipProject(pr=pr, reason=`a Jira ticket exists, its key unread`);
   }
 
   return jira(pr=pr, key=created.key);

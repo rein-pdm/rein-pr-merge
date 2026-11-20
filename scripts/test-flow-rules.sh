@@ -430,11 +430,11 @@ expect "a found ticket with no key ends skipped, not handed to jira" \
   'has no key' --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$FOUND_NOKEY"
 expect "a created ticket with no key ends skipped, not handed to jira" \
-  'ticket could be created' --entry track_points \
+  'its key unread' --entry track_points \
   --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_GD" \
   --answer "$NONE_EXIST" --answer "$CREATED_NOKEY"
 never "a created ticket with no key never reaches the Jira link" \
-  'on the Jira ticket -' 'ticket could be created' \
+  'on the Jira ticket -' 'its key unread' \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
   --answer "$HIST_GD" --answer "$NONE_EXIST" --answer "$CREATED_NOKEY"
 
