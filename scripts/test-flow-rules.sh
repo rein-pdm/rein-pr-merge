@@ -455,6 +455,16 @@ expect "the history prompt excludes UTF-8 and HTTP-2 tokens" 'Exclude tokens suc
 expect "a missing CONTRIBUTING (404) is absent content, not an error" \
   'absent content' --entry track_points/project --answer "$HIST_NONE"
 
+# A key named only in passing in the README (a changelog line, an example, one
+# ticket link) is not a Jira project: the repo still goes to its GitHub issues.
+README_PASS="$P.readme={\"read\":true,\"names_jira\":false,\"key\":\"GD\",\"known\":true}"
+expect "a README key named in passing goes to the GitHub issues check" \
+  '"key":"track_points/project.tracker"' --entry track_points \
+  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_NONE" \
+  --answer "$README_PASS"
+expect "the README rule says a passing key is no" 'A key in passing' \
+  --entry track_points/project --answer "$HIST_NONE"
+
 # The stacked criterion is in the request text the agent reads: a base that
 # is the head of another OPEN pull request, or of a MERGED one that is not the
 # default branch. scripts/sabotage-stacked-criterion.sh removes each clause.

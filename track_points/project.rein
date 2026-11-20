@@ -27,7 +27,11 @@ interface Readme {
   /** Did each gh api read print content, or report 404 for a file that is
    * absent (CONTRIBUTING often is)? A read that fails any other way is no. */
   read: boolean;
-  /** Does the README or CONTRIBUTING name a Jira project? */
+  /** Do they state that the project's work or issues are tracked in Jira?
+   * Yes only for a line such as "Issues are tracked in Jira project GD", a
+   * Jira board or project link, or a step that asks for a Jira key in branch
+   * names or titles. A key in passing (a changelog line, an example, one
+   * ticket link) is no. A 404 for a missing file is absent content. */
   names_jira: boolean;
   /** That Jira project key, such as GD, or -. */
   key: string;
@@ -62,10 +66,9 @@ export default async function project({ pr }: Input) {
     return createTicket(pr=pr, project=history.key);
   }
 
-  /** Does the README or CONTRIBUTING of the repo name a Jira project? */
+  /** Do the README or CONTRIBUTING of the repo track work in Jira? */
   const readme: Readme = await request(`Read the README and CONTRIBUTING of
-    the repo of ${pr} with gh api, decode each, and fill each field. A 404 for
-    a missing file is absent content, not an error.`);
+    ${pr} with gh api, decode each, and fill each field.`);
 
   if (!readme.read) {
     return skipProject(pr=pr, reason=`its README could not be read`);
@@ -75,7 +78,7 @@ export default async function project({ pr }: Input) {
     return createTicket(pr=pr, project=readme.key);
   }
 
-  /** Does the repository of the pull request have GitHub issues on? */
+  /** Does the repo have GitHub issues on? */
   const tracker: Tracker = await request(`Run
     gh api repos/<owner>/<repo> --jq .has_issues and fill each field.`);
 
