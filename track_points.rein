@@ -43,9 +43,9 @@ export default async function trackPoints({ pr }: Input) {
   const owner: Owner = await request(`Read the comments, reviews and head of
     ${pr}: gh pr view ${pr} --json comments,reviews,headRefOid,commits. The
     owner is gh api user --jq .login. An owner comment has that author, a body
-    that starts with neither 🤖 nor 🧭, and is posted after the latest review
-    and the last commit. ready_asked: a draft with a 🤖 Asked owner to mark it
-    ready comment at its head sha.`);
+    that starts with neither 🤖 nor 🧭, names the full head sha, and is posted
+    after the latest review. ready_asked: a draft with a 🤖 Asked owner to mark
+    it ready comment at its head sha.`);
 
   if (owner.merge_untracked) {
     return mergeCommit(pr=pr);
