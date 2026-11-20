@@ -13,7 +13,8 @@ export default async function listPoints({ pr, lines }: Input) {
   /** Is the list of open points on the pull request, in one comment? */
   const listed: boolean = await request(`Run gh pr view ${pr} --json
     headRefOid. Unless a 🤖 comment on ${pr} already starts with
-    🤖 Open review points, not tracked at head <that full sha>, post one
+    🤖 Open review points, not tracked at head <that full sha>, and lists
+    exactly the points below, post one
     comment that starts with that text, then one line per point below.
     Post nothing and answer no if no point is below:
     ${lines}
