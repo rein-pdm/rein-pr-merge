@@ -7,7 +7,7 @@ T=track_points.tracker
 GH="$T={\"jira_linked\":false,\"jira_key\":\"none\",\"github_issues\":true,\"checked\":true}"
 # owner <ready_asked> <merge_untracked>: the typed answer of track_points.owner.
 owner() {
-  printf 'track_points.owner={"ready_asked":%s,"merge_untracked":%s,"named_sha":"%s"}' "$1" "$2" "${3:-none}"
+  printf 'track_points.owner={"ready_asked":%s,"merge_untracked":%s}' "$1" "$2"
 }
 # No draft ask and no owner merge order: track_points reads the tracker first.
 NOT_ASKED=$(owner false false)
@@ -205,16 +205,8 @@ expect "a failed claim release on the list path ends skipped" \
   'could not be released' --entry $NT --answer $NT.none_open=false \
   --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" --answer $NT/list_points.listed=true \
   --answer $NT/list_points.released=false
-expect "a stale named sha does not merge without tracking" \
-  'names an older head, so it does not count' --entry track_points \
-  --answer "$(owner false true 1111111111111111111111111111111111111111)" \
-  --answer 'track_points/same_head.same={"same_head":false}'
-expect "a named sha equal to the head merges without tracking" \
-  '"key":"merge_commit.draft"' --entry track_points \
-  --answer "$(owner false true 1111111111111111111111111111111111111111)" \
-  --answer 'track_points/same_head.same={"same_head":true}'
 expect "an owner merge order wins over a draft ask" \
-  '"key":"merge_commit.draft"' --entry track_points --answer "$(owner true true 1111111111111111111111111111111111111111)" --answer 'track_points/same_head.same={"same_head":true}'
+  '"key":"merge_commit.draft"' --entry track_points --answer "$(owner true true)"
 expect "a Jira-linked PR with an unreadable issues setting still goes to Jira" \
   'on the Jira ticket PR-1' --entry track_points --answer "$(owner false false)" \
   --answer "$T={\"jira_linked\":true,\"jira_key\":\"PR-1\",\"github_issues\":false,\"checked\":false}"
@@ -239,7 +231,7 @@ both "the owner's comment is by the owner login, not a bot post" \
   'owner comment has that author' 'starts with neither 🤖 nor 🧭' --entry $TP
 expect "an owner's merge without tracking goes on to the draft check" \
   '"key":"merge_commit.draft"' --entry $TP \
-  --answer "$(owner false true 1111111111111111111111111111111111111111)" --answer 'track_points/same_head.same={"same_head":true}'
+  --answer "$(owner false true)"
 expect "no owner merge order goes on to the tracker read" \
   "\"key\":\"$TP.tracker\"" --entry $TP \
   --answer "$(owner false false)"
