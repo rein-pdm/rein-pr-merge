@@ -1,0 +1,15 @@
+interface Input {
+  /** The link of the pull request, which is not merged. */
+  pr: string;
+  /** Why the pull request is skipped, as a short phrase. */
+  reason: string;
+}
+
+/**
+ * Release the claim of the pull request and skip it without a merge. Its
+ * points are not tracked, so the run ends here.
+ */
+export default function skipProject({ pr, reason }: Input) {
+  return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,
+    🤖 Released by <your session id or name>. Return: skipped ${pr}: ${reason}.`;
+}

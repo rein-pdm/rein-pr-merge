@@ -1,24 +1,23 @@
 import { mergeCommit } from "./merge_commit";
 import { jira } from "./track_points/jira";
-import { githubIssue } from "./track_points/github_issue";
-import { noTracker } from "./track_points/no_tracker";
+import { project } from "./track_points/project";
 
 interface Input {
   /** The link of the pull request to merge. */
   pr: string;
 }
 
-interface Tracker {
+interface Own {
   /** Is the pull request linked to a Jira ticket: a Jira key, such as
    * ABC-123, in its branch name, title, or body? */
   jira_linked: boolean;
-  /** That Jira key, or none. */
+  /** That Jira key, or -. */
   jira_key: string;
-  /** Does the repository of the pull request have GitHub issues on: does
-   * gh api repos/<owner>/<repo> --jq .has_issues print exactly true? */
-  github_issues: boolean;
-  /** Did the gh api call print true or false, with no error? */
-  checked: boolean;
+  /** Is jira_key a Jira ticket key, not -? An uppercase key of 2 to 10
+   * letters, a dash and digits counts, only as a ticket reference: a branch
+   * prefix, a title prefix such as ABC-123:, or a Jira URL. Exclude tokens
+   * such as UTF-8 or HTTP-2. */
+  known: boolean;
 }
 
 interface Owner {
@@ -33,10 +32,9 @@ interface Owner {
 
 /**
  * Track each open review point in the pull request's own tracker, then
- * merge. A Jira-linked pull request uses its Jira ticket, never a GitHub
- * issue. A repository with GitHub issues on gets one follow-up issue for the
- * pull request. Any other repository tracks no point: it merges only when no
- * review point is open. The owner is never asked where to track the points.
+ * merge. A pull request with its own Jira key uses that Jira ticket. Any
+ * other pull request takes its tracker from its repository: a Jira project,
+ * GitHub issues, or none. The owner is never asked where to track the points.
  */
 export default async function trackPoints({ pr }: Input) {
   /** The owner's comments on the pull request, and any draft ask. */
@@ -56,25 +54,14 @@ export default async function trackPoints({ pr }: Input) {
     Post no tracker comment. Release your claim on ${pr}: 🤖 Released by <you>.`;
   }
 
-  /** Where does the work of the pull request get tracked? */
-  const tracker: Tracker = await request(`Read the branch name, title and
-    body of ${pr}: jira_linked is yes only when a Jira key, such as ABC-123,
-    is in them. Run gh pr view ${pr} --json url --jq .url, then gh api
-    repos/<owner>/<repo> --jq .has_issues: github_issues is yes only when it
-    prints exactly true; checked only when it printed true or false.`);
+  /** Does the pull request itself carry a Jira key? */
+  const own: Own = await request(`Read the branch name, title and body of
+    ${pr}: jira_linked is yes only when a Jira key is in them. Fill known and
+    jira_key as their fields say.`);
 
-  if (tracker.jira_linked) {
-    return jira(pr=pr, key=tracker.jira_key);
+  if (own.jira_linked && own.known) {
+    return jira(pr=pr, key=own.jira_key);
   }
 
-  if (!tracker.checked) {
-    return `Release your claim on ${pr}, 🤖 Released by <your session id or
-    name>. Return: skipped ${pr}: GitHub issues setting unreadable.`;
-  }
-
-  if (tracker.github_issues) {
-    return githubIssue(pr=pr);
-  }
-
-  return noTracker(pr=pr);
+  return project(pr=pr);
 }

@@ -27,9 +27,11 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 - A stacked pull request, whose base branch is the head branch of another open pull request, or of a merged one that is not the default branch, is never merged into its parent branch. It is skipped, and waits for the parent.
 - The title and body are fixed first when they do not match the final diff (`edit_pr_text.rein`).
 - Each open review point is tracked in the pull request's tracker (`track_points.rein`):
-  - A Jira-linked pull request uses its Jira ticket, never a GitHub issue.
-  - A repository with GitHub issues on (`gh api repos/<owner>/<repo> --jq .has_issues` prints `true`) gets one follow-up issue per pull request, titled `Review follow-ups for #<n>`.
-  - Any other repository tracks no point, and the owner is never asked where the points go. The pull request merges only when no review point is open. Otherwise the program posts one 🤖 comment listing the open points, releases its claim, and stops with `skipped`.
+  - A pull request with its own Jira key (branch name, title or body) uses that Jira ticket, never a GitHub issue. No repository read is needed for it.
+  - Otherwise the repository decides its tracker (`track_points/project.rein`), in this order:
+    - A Jira project: three of its last 10 merged pull requests (`gh pr list --state merged -L 10`) carry a key of one project, or its README or CONTRIBUTING says its work or issues are tracked in Jira: a Jira project line, a Jira board or project link, or a step that asks for a Jira key in branch names or titles. A key named in passing does not count. The program then searches that Jira project for a ticket titled `Review follow-ups for <owner>/<repo>#<n>`. It takes the points on that ticket, or creates the ticket first, with the pull request linked in its description. It never opens a GitHub issue for the points. A ticket that cannot be created skips the pull request, which does not merge.
+    - Else GitHub issues on (`gh api repos/<owner>/<repo> --jq .has_issues` prints `true`): one follow-up issue per pull request, titled `Review follow-ups for #<n>` (`track_points/project/github_issue.rein`).
+  - Any other repository tracks no point (`track_points/project/no_tracker.rein`), and the owner is never asked where the points go. The pull request merges only when no review point is open. Otherwise the program posts one 🤖 comment listing the open points, releases its claim, and stops with `skipped`.
   - An owner's comment that says to merge without tracking the points still merges the pull request. The comment counts only when it is by the owner, names the full head sha of the pull request, and is posted after the latest review.
   - Owner answers posted before this change on an open pull request are not read, and an owner comment without the head sha does not count. The program no longer asks where to track points, so an in-flight pull request needs a new owner comment to merge without tracking.
 - A pull request by another GitHub account is never marked ready, commented on (except one skip note per head and the claim release), or merged, unless the user asked for that merge. The author gate runs first, in `main.rein`, before any other step acts on the pull request. `scripts/own-pr.sh` prints `true` only when the PR author is the account the agent acts as, and prints `false` on any other case, including an error. Otherwise the program asks one typed question: did the user, in this session, ask to merge this exact pull request? Without an ask, it posts one 🤖 `Skipped at` note on its current head (`merge_commit/skip_other_author.rein`), releases its claim, and returns `skipped`.
@@ -55,7 +57,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 
 ## Requirements
 
-The agent needs the GitHub CLI (`gh`), logged in, and the Atlassian tools for a Jira-linked pull request (the ticket step). The `code-freeze` program is a peer dependency (`rein install -g github:tupe12334/rein-code-freeze#v0.1.0`). `scripts/has-ci.sh` decides whether the repository runs CI. `scripts/own-pr.sh` decides whether the PR author is the account the agent acts as. It fails closed: any error prints `false`.
+The agent needs the GitHub CLI (`gh`), logged in, and the Atlassian tools for a Jira-linked pull request, or for a repository that works in Jira (the tracker and ticket steps). The `code-freeze` program is a peer dependency (`rein install -g github:tupe12334/rein-code-freeze#v0.1.0`). `scripts/has-ci.sh` decides whether the repository runs CI. `scripts/own-pr.sh` decides whether the PR author is the account the agent acts as. It fails closed: any error prints `false`.
 
 ## Develop
 

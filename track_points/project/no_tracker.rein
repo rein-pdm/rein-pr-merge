@@ -1,4 +1,4 @@
-import { mergeCommit } from "../merge_commit";
+import { mergeCommit } from "../../merge_commit";
 import { listPoints } from "./no_tracker/list_points";
 
 interface Input {
