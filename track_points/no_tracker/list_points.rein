@@ -14,7 +14,8 @@ export default async function listPoints({ pr, lines }: Input) {
   const listed: boolean = await request(`Run gh pr view ${pr} --json
     headRefOid. Unless a 🤖 comment on ${pr} already starts with
     🤖 Open review points, not tracked at head <that full sha>, post one
-    comment that starts with that text, then one line per point:
+    comment that starts with that text, then one line per point below.
+    Post nothing and answer no if no point is below:
     ${lines}
     Answer yes if the comment is posted or already there.`);
 

@@ -41,11 +41,11 @@ interface Owner {
 export default async function trackPoints({ pr }: Input) {
   /** The owner's comments on the pull request, and any draft ask. */
   const owner: Owner = await request(`Read the comments, reviews and head of
-    ${pr} with gh pr view ${pr} --json comments,reviews,headRefOid,commits. The
+    ${pr}: gh pr view ${pr} --json comments,reviews,headRefOid,commits. The
     owner is gh api user --jq .login. An owner comment has that author, a body
     that starts with neither 🤖 nor 🧭, and is posted after the latest review
-    and after the last commit. ready_asked is yes only when ${pr} is a draft
-    with a 🤖 Asked owner to mark it ready comment at its current head sha.`);
+    and the last commit. ready_asked: a draft with a 🤖 Asked owner to mark it
+    ready comment at its head sha.`);
 
   if (owner.merge_untracked) {
     return mergeCommit(pr=pr);
@@ -53,8 +53,7 @@ export default async function trackPoints({ pr }: Input) {
 
   if (owner.ready_asked) {
     return `Return: skipped ${pr}: the owner was asked to mark it ready.
-    Release your claim on ${pr}, 🤖 Released by <your session id or name>.
-    Post no tracker comment.`;
+    Post no tracker comment. Release your claim on ${pr}: 🤖 Released by <you>.`;
   }
 
   /** Where does the work of the pull request get tracked? */
@@ -62,14 +61,15 @@ export default async function trackPoints({ pr }: Input) {
     body of ${pr}: jira_linked is yes only when a Jira key, such as ABC-123,
     is in them. Run gh pr view ${pr} --json url --jq .url, then gh api
     repos/<owner>/<repo> --jq .has_issues: github_issues is yes only when it
-    prints exactly true, and checked only when it printed true or false.`);
+    prints exactly true; checked only when it printed true or false.`);
 
   if (tracker.jira_linked) {
     return jira(pr=pr, key=tracker.jira_key);
   }
 
   if (!tracker.checked) {
-    return `Return: skipped ${pr}: its GitHub issues setting is unreadable.`;
+    return `Release your claim on ${pr}, 🤖 Released by <your session id or
+    name>. Return: skipped ${pr}: GitHub issues setting unreadable.`;
   }
 
   if (tracker.github_issues) {
