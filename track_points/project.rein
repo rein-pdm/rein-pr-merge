@@ -1,6 +1,7 @@
 import { createTicket } from "./project/create_ticket";
 import { githubIssue } from "./project/github_issue";
 import { noTracker } from "./project/no_tracker";
+import { skipProject } from "./project/skip";
 
 interface Input {
   /** The link of the pull request to merge, with no Jira key in it. */
@@ -8,19 +9,29 @@ interface Input {
 }
 
 interface History {
-  /** The Jira project that most of the last 10 merged pull requests use,
-   * such as GD, or -. */
+  /** Did the gh pr list call print a list, with no error? */
+  searched: boolean;
+  /** The Jira project that most of the last 10 merged pull requests use:
+   * an uppercase key of 2 to 10 letters, a dash and digits, such as GD, or -.
+   * It counts only as a ticket reference: a branch prefix, a title prefix
+   * such as GD-123:, or a Jira URL. Exclude tokens such as UTF-8 or HTTP-2. */
   key: string;
+  /** Is key a Jira project key, not -? */
+  known: boolean;
   /** How many of those pull requests carry a key of that project: none,
    * one_or_two, or three_or_more. */
   count: "none" | "one_or_two" | "three_or_more";
 }
 
 interface Readme {
-  /** Does the README or CONTRIBUTING of the repository name a Jira project? */
+  /** Did both gh api reads print content, with no error? */
+  read: boolean;
+  /** Does the README or CONTRIBUTING name a Jira project? */
   names_jira: boolean;
   /** That Jira project key, such as GD, or -. */
   key: string;
+  /** Is key a Jira project key, not -? */
+  known: boolean;
 }
 
 interface Tracker {
@@ -35,39 +46,39 @@ interface Tracker {
  * its recent merged pull requests or its README name a Jira project: then one
  * Jira ticket is created for the pull request. Otherwise a repository with
  * GitHub issues on gets one follow-up issue, and any other tracks no point.
+ * A read that failed never routes the points: the pull request is skipped.
  */
 export default async function project({ pr }: Input) {
-  /** Which Jira project do the last 10 merged pull requests of the repo use? */
+  /** Which Jira project do the last 10 merged pull requests use? */
   const history: History = await request(`Run gh pr list -R <owner>/<repo>
-    --state merged -L 10 --json title,headRefName,body. Find each Jira key,
-    such as GD-12345, in its branch name, title or body. key is the project
-    that most of them use, or -. count is none, one_or_two, or three_or_more:
-    how many of them carry a key of that project.`);
+    --state merged -L 10 --json title,headRefName,body and fill each field.`);
 
-  if (history.count === "three_or_more") {
+  if (!history.searched) {
+    return skipProject(pr=pr, reason=`its history could not be read`);
+  }
+
+  if (history.count === "three_or_more" && history.known) {
     return createTicket(pr=pr, project=history.key);
   }
 
   /** Does the README or CONTRIBUTING of the repo name a Jira project? */
   const readme: Readme = await request(`Read the README and CONTRIBUTING of
-    the repo of ${pr}: gh api repos/<owner>/<repo>/readme --jq .content, and
-    gh api repos/<owner>/<repo>/contents/CONTRIBUTING.md --jq .content, then
-    decode each. names_jira is yes only when one names a Jira project. key is
-    that project key, such as GD, or -.`);
+    the repo of ${pr} with gh api, decode both, and fill each field.`);
 
-  if (readme.names_jira) {
+  if (!readme.read) {
+    return skipProject(pr=pr, reason=`its README could not be read`);
+  }
+
+  if (readme.names_jira && readme.known) {
     return createTicket(pr=pr, project=readme.key);
   }
 
   /** Does the repository of the pull request have GitHub issues on? */
   const tracker: Tracker = await request(`Run
-    gh api repos/<owner>/<repo> --jq .has_issues. github_issues is yes only
-    when it prints exactly true. checked is yes only when it printed true or
-    false.`);
+    gh api repos/<owner>/<repo> --jq .has_issues and fill each field.`);
 
   if (!tracker.checked) {
-    return `Release your claim on ${pr}, 🤖 Released by <your session id or
-    name>. Return: skipped ${pr}: GitHub issues setting unreadable.`;
+    return skipProject(pr=pr, reason=`GitHub issues setting unreadable`);
   }
 
   if (tracker.github_issues) {

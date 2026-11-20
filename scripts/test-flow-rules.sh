@@ -9,8 +9,8 @@ SHA=0123456789abcdef0123456789abcdef01234567
 T=track_points.own
 OWN_NONE="$T={\"jira_linked\":false,\"jira_key\":\"-\"}"
 OWN_JIRA="$T={\"jira_linked\":true,\"jira_key\":\"PR-1\"}"
-HIST_NONE="track_points/project.history={\"key\":\"-\",\"count\":\"none\"}"
-README_NONE="track_points/project.readme={\"names_jira\":false,\"key\":\"-\"}"
+HIST_NONE="track_points/project.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
+README_NONE="track_points/project.readme={\"read\":true,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
 ISSUES_ON="track_points/project.tracker={\"github_issues\":true,\"checked\":true}"
 NO_ISSUES="track_points/project.tracker={\"github_issues\":false,\"checked\":true}"
 UNREADABLE="track_points/project.tracker={\"github_issues\":false,\"checked\":false}"
@@ -339,13 +339,13 @@ expect "a draft not yet asked goes on to track its points" \
 # the README, name a Jira project: that project gets one Jira ticket.
 P=track_points/project
 TICKET=$P/create_ticket.existing
-HIST_GD="$P.history={\"key\":\"GD\",\"count\":\"three_or_more\"}"
-HIST_TWO="$P.history={\"key\":\"GD\",\"count\":\"one_or_two\"}"
-README_GD="$P.readme={\"names_jira\":true,\"key\":\"GD\"}"
-EXISTS="$TICKET={\"found\":true,\"key\":\"GD-9\"}"
-NONE_EXIST="$TICKET={\"found\":false,\"key\":\"-\"}"
-CREATED="$P/create_ticket.created={\"created\":true,\"key\":\"GD-10\"}"
-NOT_CREATED="$P/create_ticket.created={\"created\":false,\"key\":\"-\"}"
+HIST_GD="$P.history={\"searched\":true,\"known\":true,\"key\":\"GD\",\"count\":\"three_or_more\"}"
+HIST_TWO="$P.history={\"searched\":true,\"known\":true,\"key\":\"GD\",\"count\":\"one_or_two\"}"
+README_GD="$P.readme={\"read\":true,\"names_jira\":true,\"key\":\"GD\",\"known\":true}"
+EXISTS="$TICKET={\"searched\":true,\"found\":true,\"key\":\"GD-9\",\"known\":true}"
+NONE_EXIST="$TICKET={\"searched\":true,\"found\":false,\"key\":\"-\",\"known\":false}"
+CREATED="$P/create_ticket.created={\"created\":true,\"key\":\"GD-10\",\"known\":true}"
+NOT_CREATED="$P/create_ticket.created={\"created\":false,\"key\":\"-\",\"known\":false}"
 never "a PR key reads no project history" '"key":"track_points/project.history"' \
   'on the Jira ticket PR-1' --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_JIRA"
@@ -391,6 +391,52 @@ never "a created ticket never opens a GitHub issue" 'one follow-up issue' \
 path_never "the ticket path never opens a GitHub issue, at any step" \
   'one follow-up issue' track_points "$NOT_ASKED" "$OWN_NONE" "$HIST_GD" \
   "$NONE_EXIST" "$CREATED" "track_points/jira.tracked=true"
+
+# Failed reads and missing keys never route a pull request to a tracker: each
+# ends skipped and not merged, and the walk never reaches the next route.
+UNSEARCHED_HIST="$P.history={\"searched\":false,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
+UNREAD_README="$P.readme={\"read\":false,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
+NOKEY_HIST="$P.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"three_or_more\"}"
+UNSEARCHED="$TICKET={\"searched\":false,\"found\":false,\"key\":\"-\",\"known\":false}"
+FOUND_NOKEY="$TICKET={\"searched\":true,\"found\":true,\"key\":\"-\",\"known\":false}"
+CREATED_NOKEY="$P/create_ticket.created={\"created\":true,\"key\":\"-\",\"known\":false}"
+expect "a failed merged-PR history read ends skipped, no route" \
+  'its history could not be read' --entry track_points --answer "$NOT_ASKED" \
+  --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST"
+never "a failed history read never reads the README or opens a ticket" \
+  '"key":"track_points/project.readme"' 'its history could not be read' \
+  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --answer "$UNSEARCHED_HIST"
+expect "a failed README read ends skipped, no route" \
+  'its README could not be read' --entry track_points \
+  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_NONE" \
+  --answer "$UNREAD_README"
+never "a failed README read never reaches the issues check" \
+  '"key":"track_points/project.tracker"' 'could not be read' \
+  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --answer "$HIST_NONE" --answer "$UNREAD_README"
+never "a history key of - never opens a ticket, it falls through to the README" \
+  "\"key\":\"$TICKET\"" '"key":"track_points/project.readme"' \
+  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --answer "$NOKEY_HIST"
+expect "a failed Jira search ends skipped, no ticket is created" \
+  'search failed' --entry track_points --answer "$NOT_ASKED" \
+  --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$UNSEARCHED"
+never "a failed Jira search never asks for a new ticket" \
+  'Create one Jira ticket in project' 'search failed' \
+  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --answer "$HIST_GD" --answer "$UNSEARCHED"
+expect "a found ticket with no key ends skipped, not handed to jira" \
+  'has no key' --entry track_points --answer "$NOT_ASKED" \
+  --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$FOUND_NOKEY"
+expect "a created ticket with no key ends skipped, not handed to jira" \
+  'ticket could be created' --entry track_points \
+  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_GD" \
+  --answer "$NONE_EXIST" --answer "$CREATED_NOKEY"
+never "a created ticket with no key never reaches the Jira link" \
+  'on the Jira ticket -' 'ticket could be created' \
+  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --answer "$HIST_GD" --answer "$NONE_EXIST" --answer "$CREATED_NOKEY"
 
 # The stacked criterion is in the request text the agent reads: a base that
 # is the head of another OPEN pull request, or of a MERGED one that is not the
