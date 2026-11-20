@@ -17,6 +17,8 @@ interface Tracker {
   /** Does the repository of the pull request have GitHub issues on: does
    * gh api repos/<owner>/<repo> --jq .has_issues print exactly true? */
   github_issues: boolean;
+  /** Did the gh api call print true or false, with no error? */
+  checked: boolean;
 }
 
 interface Owner {
@@ -38,32 +40,33 @@ interface Owner {
  */
 export default async function trackPoints({ pr }: Input) {
   /** The owner's comments on the pull request, and any draft ask. */
-  const owner: Owner = await request(`Read the comments of ${pr} and its
-    head: gh pr view ${pr} --json comments,reviews,headRefOid. The owner is
-    the login of gh api user --jq .login. The owner's comment is a comment
-    in comments that meets all of these: its author is that login, its body
-    starts with neither 🤖 nor 🧭, and it was posted after the latest review.
-    No review or reply is an owner comment. ready_asked is yes only when ${pr}
-    is a draft with a 🤖 Asked owner to mark it ready comment at its current
-    head sha.`);
-
-  if (owner.ready_asked) {
-    return `Release your claim on ${pr}: post a comment, 🤖 Released by <your
-    session id or name>. Return: skipped ${pr}: the owner was asked to mark it
-    ready on its current head. Post no tracker comment.`;
-  }
+  const owner: Owner = await request(`Read the comments and head of ${pr}
+    with gh pr view ${pr} --json comments,reviews,headRefOid. The owner is
+    gh api user --jq .login. An owner comment has that author, a body that
+    starts with neither 🤖 nor 🧭, and is posted after the latest review.
+    ready_asked is yes only when ${pr} is a draft with a 🤖 Asked owner to
+    mark it ready comment at its current head sha.`);
 
   if (owner.merge_untracked) {
     return mergeCommit(pr=pr);
   }
 
+  if (owner.ready_asked) {
+    return `Return: skipped ${pr}: the owner was asked to mark it ready.
+    Release your claim on ${pr}, 🤖 Released by <your session id or name>.
+    Post no tracker comment.`;
+  }
+
   /** Where does the work of the pull request get tracked? */
   const tracker: Tracker = await request(`Read the branch name, title and
-    body of ${pr}. Find a Jira key, such as ABC-123, in them: jira_linked is
-    yes only when one is found. Run gh pr view ${pr} --json url --jq .url,
-    then gh api repos/<owner>/<repo> --jq .has_issues, with owner and repo
-    from that url: github_issues is yes only when it prints exactly true.
-    Read no comment on ${pr}, and no README.`);
+    body of ${pr}: jira_linked is yes only when a Jira key, such as ABC-123,
+    is in them. Run gh pr view ${pr} --json url --jq .url, then gh api
+    repos/<owner>/<repo> --jq .has_issues: github_issues is yes only when it
+    prints exactly true, and checked only when it printed true or false.`);
+
+  if (!tracker.checked) {
+    return `Return: skipped ${pr}: its GitHub issues setting is unreadable.`;
+  }
 
   if (tracker.jira_linked) {
     return jira(pr=pr, key=tracker.jira_key);

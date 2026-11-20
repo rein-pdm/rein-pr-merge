@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.." || exit 1
 fail=0
 SHA=0123456789abcdef0123456789abcdef01234567
 T=track_points.tracker
-GH="$T={\"jira_linked\":false,\"jira_key\":\"none\",\"github_issues\":true}"
+GH="$T={\"jira_linked\":false,\"jira_key\":\"none\",\"github_issues\":true,\"checked\":true}"
 # owner <ready_asked> <merge_untracked>: the typed answer of track_points.owner.
 owner() {
   printf 'track_points.owner={"ready_asked":%s,"merge_untracked":%s}' "$1" "$2"
@@ -164,10 +164,10 @@ never "a Jira-linked PR defers to Jira, not a GitHub issue" \
   'one follow-up issue' 'on the Jira ticket PR-1' \
   --entry track_points --answer "$NOT_ASKED" \
   --answer "$T={\"jira_linked\":true,\"jira_key\":\"PR-1\",\
-\"github_issues\":true}"
+\"github_issues\":true,\"checked\":true}"
 NT=track_points/no_tracker
 NO_TRACKER="$T={\"jira_linked\":false,\"jira_key\":\"none\",\
-\"github_issues\":false}"
+\"github_issues\":false,\"checked\":true}"
 # The tracker read checks the repository's GitHub issues with gh api.
 expect "the tracker read checks has_issues with gh api" \
   'gh api repos/<owner>/<repo> --jq .has_issues' --entry track_points \
@@ -177,40 +177,55 @@ expect "issues off with no Jira goes to the no-tracker check" \
   "\"key\":\"$NT.none_open\"" --entry track_points --answer "$NOT_ASKED" \
   --answer "$NO_TRACKER"
 never "no tracker with an open point opens no issue, asks no owner" \
-  'Asked owner where to track' 'Release your claim on PR' \
+  'Asked owner where to track' 'it has open review points, and' \
   --entry track_points --answer "$NOT_ASKED" \
   --answer "$NO_TRACKER" --answer $NT.none_open=false \
-  --answer "$NT.open_points={\"lines\":\"- L\"}" \
-  --answer $NT.listed=true
+  --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
+  --answer $NT/list_points.listed=true \
+  --answer $NT/list_points.released=true
 never "no path asks the owner where to track the points" \
-  'Where should these points be tracked' 'Release your claim on PR' \
+  'Where should these points be tracked' 'it has open review points, and' \
   --entry track_points --answer "$NOT_ASKED" \
   --answer "$NO_TRACKER" --answer $NT.none_open=false \
-  --answer "$NT.open_points={\"lines\":\"- L\"}" \
-  --answer $NT.listed=true
+  --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
+  --answer $NT/list_points.listed=true \
+  --answer $NT/list_points.released=true
 expect "open points are listed on the PR in one comment" \
   'Open review points, not tracked' --entry $NT \
-  --answer $NT.none_open=false --answer "$NT.open_points={\"lines\":\"- L\"}"
+  --answer $NT.none_open=false --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}"
 expect "a listed set of open points ends skipped, claim released" \
   'it has open review points, and' --entry $NT \
-  --answer $NT.none_open=false --answer "$NT.open_points={\"lines\":\"- L\"}" \
-  --answer $NT.listed=true
+  --answer $NT.none_open=false --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
+  --answer $NT/list_points.listed=true \
+  --answer $NT/list_points.released=true
+expect "empty open points end skipped" 'could not be read' \
+  --entry $NT --answer $NT.none_open=false \
+  --answer "$NT.open_points={\"any\":false,\"lines\":\"-\"}"
+expect "a failed claim release on the list path ends skipped" \
+  'could not be released' --entry $NT --answer $NT.none_open=false \
+  --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" --answer $NT/list_points.listed=true \
+  --answer $NT/list_points.released=false
+expect "an owner merge order wins over a draft ask" \
+  '"key":"merge_commit.draft"' --entry track_points --answer "$(owner true true)"
+expect "an unreadable GitHub issues setting ends skipped" \
+  'GitHub issues setting' --entry track_points --answer "$(owner false false)" \
+  --answer "$T={\"jira_linked\":false,\"jira_key\":\"none\",\"github_issues\":false,\"checked\":false}"
 expect "open points not listed end skipped" 'could not be listed' \
   --entry $NT --answer $NT.none_open=false \
-  --answer "$NT.open_points={\"lines\":\"- L\"}" --answer $NT.listed=false
+  --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" --answer $NT/list_points.listed=false
 path_never "the no-tracker list never runs the merge, at any step" \
   'merge-gated.sh' \
-  "$NT" "$NT.none_open=false" "$NT.open_points={\"lines\":\"- L\"}" \
-  "$NT.listed=true"
+  "$NT" "$NT.none_open=false" "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
+  "$NT/list_points.listed=true" "$NT/list_points.released=true"
 path_never "the no-tracker list never marks a PR ready, at any step" \
   'gh pr ready' \
-  "$NT" "$NT.none_open=false" "$NT.open_points={\"lines\":\"- L\"}" \
-  "$NT.listed=true"
+  "$NT" "$NT.none_open=false" "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
+  "$NT/list_points.listed=true" "$NT/list_points.released=true"
 # The owner's comment counts only when its author is the owner login, not a
 # bot post, and it comes after the latest review. The walks check each route.
 TP=track_points
 both "the owner's comment is by the owner login, not a bot post" \
-  'its author is that login' 'starts with neither 🤖 nor 🧭' --entry $TP
+  'owner comment has that author' 'starts with neither 🤖 nor 🧭' --entry $TP
 expect "an owner's merge without tracking goes on to the draft check" \
   '"key":"merge_commit.draft"' --entry $TP \
   --answer "$(owner false true)"
@@ -221,7 +236,7 @@ expect "no tracker with no open point goes on to the draft check" \
   '"key":"merge_commit.draft"' \
   --entry track_points --answer "$NOT_ASKED" \
   --answer "$T={\"jira_linked\":false,\"jira_key\":\"none\",\
-\"github_issues\":false}" \
+\"github_issues\":false,\"checked\":true}" \
   --answer track_points/no_tracker.none_open=true
 
 # A draft with an owner-level item waits for the owner. The ask posts its
@@ -298,7 +313,7 @@ expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
   --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$T={\"jira_linked\":true,\"jira_key\":\"PR-1\",\
-\"github_issues\":false}" \
+\"github_issues\":false,\"checked\":true}" \
   --answer track_points/jira.tracked=true
 
 # A draft already asked on its current head ends quietly: no tracker comment
