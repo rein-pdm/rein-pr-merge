@@ -207,6 +207,9 @@ expect "a failed claim release on the list path ends skipped" \
   --answer $NT/list_points.released=false
 expect "an owner merge order wins over a draft ask" \
   '"key":"merge_commit.draft"' --entry track_points --answer "$(owner true true)"
+expect "a Jira-linked PR with an unreadable issues setting still goes to Jira" \
+  'on the Jira ticket PR-1' --entry track_points --answer "$(owner false false)" \
+  --answer "$T={\"jira_linked\":true,\"jira_key\":\"PR-1\",\"github_issues\":false,\"checked\":false}"
 expect "an unreadable GitHub issues setting ends skipped" \
   'GitHub issues setting' --entry track_points --answer "$(owner false false)" \
   --answer "$T={\"jira_linked\":false,\"jira_key\":\"none\",\"github_issues\":false,\"checked\":false}"

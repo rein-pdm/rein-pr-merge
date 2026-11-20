@@ -40,12 +40,12 @@ interface Owner {
  */
 export default async function trackPoints({ pr }: Input) {
   /** The owner's comments on the pull request, and any draft ask. */
-  const owner: Owner = await request(`Read the comments and head of ${pr}
-    with gh pr view ${pr} --json comments,reviews,headRefOid. The owner is
-    gh api user --jq .login. An owner comment has that author, a body that
-    starts with neither 🤖 nor 🧭, and is posted after the latest review.
-    ready_asked is yes only when ${pr} is a draft with a 🤖 Asked owner to
-    mark it ready comment at its current head sha.`);
+  const owner: Owner = await request(`Read the comments, reviews and head of
+    ${pr} with gh pr view ${pr} --json comments,reviews,headRefOid,commits. The
+    owner is gh api user --jq .login. An owner comment has that author, a body
+    that starts with neither 🤖 nor 🧭, and is posted after the latest review
+    and after the last commit. ready_asked is yes only when ${pr} is a draft
+    with a 🤖 Asked owner to mark it ready comment at its current head sha.`);
 
   if (owner.merge_untracked) {
     return mergeCommit(pr=pr);
@@ -64,12 +64,12 @@ export default async function trackPoints({ pr }: Input) {
     repos/<owner>/<repo> --jq .has_issues: github_issues is yes only when it
     prints exactly true, and checked only when it printed true or false.`);
 
-  if (!tracker.checked) {
-    return `Return: skipped ${pr}: its GitHub issues setting is unreadable.`;
-  }
-
   if (tracker.jira_linked) {
     return jira(pr=pr, key=tracker.jira_key);
+  }
+
+  if (!tracker.checked) {
+    return `Return: skipped ${pr}: its GitHub issues setting is unreadable.`;
   }
 
   if (tracker.github_issues) {
