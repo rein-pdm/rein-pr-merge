@@ -5,15 +5,12 @@ fail=0
 SHA=0123456789abcdef0123456789abcdef01234567
 T=track_points.tracker
 GH="$T={\"jira_linked\":false,\"jira_key\":\"none\",\"github_issues\":true}"
-# ask <current> <answered> <merge_untracked> <jira> <issues> [ready_asked]:
-# the typed answer of track_points.ask. The owner's Jira key is ABC-9.
-ask() {
-  printf 'track_points.ask={"ready_asked":%s,' "${6:-false}"
-  printf '"current":%s,"answered":%s,"merge_untracked":%s,' "$1" "$2" "$3"
-  printf '"jira":%s,"jira_key":"ABC-9","issues":%s}' "$4" "$5"
+# owner <ready_asked> <merge_untracked>: the typed answer of track_points.owner.
+owner() {
+  printf 'track_points.owner={"ready_asked":%s,"merge_untracked":%s}' "$1" "$2"
 }
-# The owner was not yet asked on this head: track_points answers first.
-NOT_ASKED=$(ask false false false false false)
+# No draft ask and no owner merge order: track_points reads the tracker first.
+NOT_ASKED=$(owner false false)
 # The freeze answers of the merge_commit step: the base branch target, and a
 # freeze that holds (CF_ON) or does not (CF_OFF).
 CF_TARGET="merge_commit.target={\"repo\":\"owner/repo\",\"branch\":\"main\"}"
@@ -171,54 +168,55 @@ never "a Jira-linked PR defers to Jira, not a GitHub issue" \
 NT=track_points/no_tracker
 NO_TRACKER="$T={\"jira_linked\":false,\"jira_key\":\"none\",\
 \"github_issues\":false}"
-never "no tracker with an open point opens no issue, asks the owner" \
-  'one follow-up issue' 'Where should these points be tracked' \
+# The tracker read checks the repository's GitHub issues with gh api.
+expect "the tracker read checks has_issues with gh api" \
+  'gh api repos/<owner>/<repo> --jq .has_issues' --entry track_points \
+  --answer "$NOT_ASKED"
+# Issues off and no Jira: the no-tracker check runs, and no owner is asked.
+expect "issues off with no Jira goes to the no-tracker check" \
+  "\"key\":\"$NT.none_open\"" --entry track_points --answer "$NOT_ASKED" \
+  --answer "$NO_TRACKER"
+never "no tracker with an open point opens no issue, asks no owner" \
+  'Asked owner where to track' 'Release your claim on PR' \
   --entry track_points --answer "$NOT_ASKED" \
   --answer "$NO_TRACKER" --answer $NT.none_open=false \
   --answer "$NT.open_points={\"lines\":\"- L\"}" \
-  --answer $NT/ask_owner.asked=true --answer $NT/ask_owner.released=true
-# The ask is posted on the PR with its head sha, then the claim is released,
-# then the owner is asked. The marker lets track_points.ask skip a re-ask.
-both "no tracker posts its ask with the head sha first" \
-  "\"key\":\"$NT/ask_owner.asked\"" \
-  'Asked owner where to track the\nopen points at head' \
-  --entry $NT/ask_owner --input open_points=L
-both "no tracker releases the claim before it asks the owner" \
-  "\"key\":\"$NT/ask_owner.released\"" 'post a comment, 🤖 Released by' \
-  --entry $NT/ask_owner --input open_points=L --answer $NT/ask_owner.asked=true
-expect "no tracker whose ask is not posted ends skipped" 'could not be posted' \
-  --entry $NT/ask_owner --input open_points=L --answer $NT/ask_owner.asked=false
-expect "no tracker ends as asked" 'Return: asked PR:' \
-  --entry $NT/ask_owner --input open_points=L \
-  --answer $NT/ask_owner.asked=true --answer $NT/ask_owner.released=true
-path_never "the no-tracker ask never marks a PR ready, at any step" \
+  --answer $NT.listed=true
+never "no path asks the owner where to track the points" \
+  'Where should these points be tracked' 'Release your claim on PR' \
+  --entry track_points --answer "$NOT_ASKED" \
+  --answer "$NO_TRACKER" --answer $NT.none_open=false \
+  --answer "$NT.open_points={\"lines\":\"- L\"}" \
+  --answer $NT.listed=true
+expect "open points are listed on the PR in one comment" \
+  'Open review points, not tracked' --entry $NT \
+  --answer $NT.none_open=false --answer "$NT.open_points={\"lines\":\"- L\"}"
+expect "a listed set of open points ends skipped, claim released" \
+  'it has open review points, and' --entry $NT \
+  --answer $NT.none_open=false --answer "$NT.open_points={\"lines\":\"- L\"}" \
+  --answer $NT.listed=true
+expect "open points not listed end skipped" 'could not be listed' \
+  --entry $NT --answer $NT.none_open=false \
+  --answer "$NT.open_points={\"lines\":\"- L\"}" --answer $NT.listed=false
+path_never "the no-tracker list never runs the merge, at any step" \
+  'merge-gated.sh' \
+  "$NT" "$NT.none_open=false" "$NT.open_points={\"lines\":\"- L\"}" \
+  "$NT.listed=true"
+path_never "the no-tracker list never marks a PR ready, at any step" \
   'gh pr ready' \
-  "$NT/ask_owner --input open_points=L" "$NT/ask_owner.asked=true" \
-  "$NT/ask_owner.released=true"
-# The owner's answer counts only when it answers the latest ask on the
-# current head: by the gh api user login, not starting with 🤖, posted after
-# the ask. The rule is in the typed ask request; the walks check each route.
+  "$NT" "$NT.none_open=false" "$NT.open_points={\"lines\":\"- L\"}" \
+  "$NT.listed=true"
+# The owner's comment counts only when its author is the owner login, not a
+# bot post, and it comes after the latest review. The walks check each route.
 TP=track_points
-both "the owner's answer is by the owner login, not a bot post" \
+both "the owner's comment is by the owner login, not a bot post" \
   'its author is that login' 'starts with neither 🤖 nor 🧭' --entry $TP
-expect "an owner answer after the ask reaches the tracker read" \
-  "\"key\":\"$TP.tracker\"" --entry $TP \
-  --answer "$(ask true true false false false)"
-expect "the owner's merge without tracking goes on to the draft check" \
+expect "an owner's merge without tracking goes on to the draft check" \
   '"key":"merge_commit.draft"' --entry $TP \
-  --answer "$(ask true true true false false)"
-expect "the owner's Jira key goes to the Jira ticket" \
-  'on the Jira ticket ABC-9' --entry $TP \
-  --answer "$(ask true true false true false)" --answer "$NO_TRACKER"
-expect "a non-owner answer leaves the ask skipped" \
-  'on its current head and has not answered' --entry $TP \
-  --answer "$(ask true false false false false)"
-# An answer to an ask on an older head counts for nothing: no merge, no
-# tracker from it. The run asks again on the new head.
-never "a stale ask (older head or later review) does not count" \
-  'merge_commit' \
-  "\"key\":\"$NT.none_open\"" --entry $TP \
-  --answer "$(ask false true true true true)" --answer "$NO_TRACKER"
+  --answer "$(owner false true)"
+expect "no owner merge order goes on to the tracker read" \
+  "\"key\":\"$TP.tracker\"" --entry $TP \
+  --answer "$(owner false false)"
 expect "no tracker with no open point goes on to the draft check" \
   '"key":"merge_commit.draft"' \
   --entry track_points --answer "$NOT_ASKED" \
@@ -304,12 +302,12 @@ expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
   --answer track_points/jira.tracked=true
 
 # A draft already asked on its current head ends quietly: no tracker comment
-# again, no second question. An owner's answer lets the run go on.
+# again, and no second question.
 never "an asked draft tracks no point again" 'Track them all' \
   'Post no tracker comment.' --entry $TP \
-  --answer "$(ask false false false false false true)"
-expect "the tracker ask reads only its own marker" \
-  'Asked owner where to track comment' --entry $TP
+  --answer "$(owner true false)"
+expect "the owner read looks for the draft ask marker" \
+  'Asked owner to mark it' --entry $TP
 expect "a draft not yet asked goes on to track its points" \
   "\"key\":\"$TP.tracker\"" --entry $TP --answer "$NOT_ASKED"
 

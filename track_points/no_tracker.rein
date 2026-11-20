@@ -1,9 +1,8 @@
 import { mergeCommit } from "../merge_commit";
-import { askOwner } from "./no_tracker/ask_owner";
 
 interface Input {
   /** The link of the pull request to merge, with no Jira ticket, in a
-   * repository that does not track its work in GitHub issues. */
+   * repository without GitHub issues. */
   pr: string;
 }
 
@@ -13,9 +12,9 @@ interface OpenPoints {
 }
 
 /**
- * With no tracker, merge only when no review point is open. Otherwise ask
- * the owner where the open points are tracked, or whether to merge. Open no
- * issue.
+ * With no tracker, merge only when no review point is open. Otherwise list
+ * the open points in one comment on the pull request, then stop. Open no
+ * issue, and never ask the owner where the points go.
  */
 export default async function noTracker({ pr }: Input) {
   /** Is every review point fixed in the pull request, so none is open? */
@@ -30,10 +29,27 @@ export default async function noTracker({ pr }: Input) {
     return mergeCommit(pr=pr);
   }
 
-  /** The open review points, one line each, to show the owner. */
+  /** The open review points, one line each, to list on the pull request. */
   const open_points: OpenPoints = await request(`Read every review on ${pr}.
     List each review point that is not closed, one line per point: its file,
     its line, and its link. Open no issue and post no comment.`);
 
-  return askOwner(pr=pr, open_points=open_points.lines);
+  /** Is the list of open points on the pull request, in one comment? */
+  const listed: boolean = await request(`Unless a 🤖 comment on ${pr} already
+    lists these open points, post one comment on ${pr}. Start it with 🤖
+    Open review points, not tracked: this repository has no GitHub issues.
+    Then one line per point:
+    ${open_points.lines}
+    Answer yes if the comment is posted or already there.`);
+
+  if (!listed) {
+    return `Release your claim on ${pr}: post a comment, 🤖 Released by <your
+    session id or name>. Return: skipped ${pr}: its open review points
+    could not be listed.`;
+  }
+
+  return `Release your claim on ${pr}: post a comment, 🤖 Released by <your
+  session id or name>. Return: skipped ${pr}: it has open review points, and
+  its repository has no GitHub issues to track them in. They are listed on
+  the pull request.`;
 }
