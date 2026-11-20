@@ -11,8 +11,9 @@ interface Input {
 interface Existing {
   /** Did the Jira search run, with no error? */
   searched: boolean;
-  /** Is there already an open Jira ticket of this project for the pull
-   * request, titled Review follow-ups for <owner>/<repo>#<number>? */
+  /** Is there already an open Jira ticket of this project whose title is
+   * exactly Review follow-ups for <owner>/<repo>#<number> of this pull
+   * request? A fuzzy match on another number does not count. */
   found: boolean;
   /** Its key, such as GD-12345, or -. */
   key: string;
@@ -40,8 +41,9 @@ export default async function createTicket({ pr, project }: Input) {
   const existing: Existing = await request(`Search Jira in project
     ${project} with the Atlassian tools, for an open ticket titled Review
     follow-ups for <owner>/<repo>#<number> of ${pr}. searched is yes only when
-    the search ran with no error. found is yes only when one exists. key is its
-    key, or -. known is yes only when key is a Jira ticket key, not -.`);
+    the search ran with no error. found is yes only when a ticket title matches
+    exactly, number included: #1 never matches #12. key is its key, or -.
+    known is yes only when key is a Jira ticket key, not -.`);
 
   if (!existing.searched) {
     return skipProject(pr=pr, reason=`the Jira search failed, no ticket made`);
