@@ -7,8 +7,8 @@ SHA=0123456789abcdef0123456789abcdef01234567
 # repo with no Jira project in its history or README, with GitHub issues on,
 # takes the four answers of the no-key route together.
 T=track_points.own
-OWN_NONE="$T={\"jira_linked\":false,\"jira_key\":\"-\"}"
-OWN_JIRA="$T={\"jira_linked\":true,\"jira_key\":\"PR-1\"}"
+OWN_NONE="$T={\"jira_linked\":false,\"jira_key\":\"-\",\"known\":false}"
+OWN_JIRA="$T={\"jira_linked\":true,\"jira_key\":\"PR-1\",\"known\":true}"
 HIST_NONE="track_points/project.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
 README_NONE="track_points/project.readme={\"read\":true,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
 ISSUES_ON="track_points/project.tracker={\"github_issues\":true,\"checked\":true}"
@@ -437,6 +437,23 @@ never "a created ticket with no key never reaches the Jira link" \
   'on the Jira ticket -' 'ticket could be created' \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
   --answer "$HIST_GD" --answer "$NONE_EXIST" --answer "$CREATED_NOKEY"
+
+# The own-PR key and the README reads follow the same rules: a token that is no
+# key, or a key of -, never reaches jira, and a missing CONTRIBUTING (404) is
+# absent content, not a failed read.
+expect "a jira_linked token that is no key goes on to the project route" \
+  '"key":"track_points/project.history"' --entry track_points \
+  --answer "$NOT_ASKED" \
+  --answer "$T={\"jira_linked\":true,\"jira_key\":\"-\",\"known\":false}"
+never "a jira_linked key of - never reaches the Jira link" 'on the Jira ticket -' \
+  'track_points/project.history' --entry track_points --answer "$NOT_ASKED" \
+  --answer "$T={\"jira_linked\":true,\"jira_key\":\"-\",\"known\":false}"
+expect "the own-key prompt excludes UTF-8 and HTTP-2 tokens" 'Exclude tokens such as UTF-8' \
+  --entry track_points --answer "$NOT_ASKED"
+expect "the history prompt excludes UTF-8 and HTTP-2 tokens" 'Exclude tokens such as UTF-8' \
+  --entry track_points/project
+expect "a missing CONTRIBUTING (404) is absent content, not an error" \
+  'absent content' --entry track_points/project --answer "$HIST_NONE"
 
 # The stacked criterion is in the request text the agent reads: a base that
 # is the head of another OPEN pull request, or of a MERGED one that is not the

@@ -13,6 +13,11 @@ interface Own {
   jira_linked: boolean;
   /** That Jira key, or -. */
   jira_key: string;
+  /** Is jira_key a Jira ticket key, not -? An uppercase key of 2 to 10
+   * letters, a dash and digits counts, only as a ticket reference: a branch
+   * prefix, a title prefix such as ABC-123:, or a Jira URL. Exclude tokens
+   * such as UTF-8 or HTTP-2. */
+  known: boolean;
 }
 
 interface Owner {
@@ -51,10 +56,10 @@ export default async function trackPoints({ pr }: Input) {
 
   /** Does the pull request itself carry a Jira key? */
   const own: Own = await request(`Read the branch name, title and body of
-    ${pr}: jira_linked is yes only when a Jira key, such as ABC-123, is in
-    them. jira_key is that key, or -.`);
+    ${pr}: jira_linked is yes only when a Jira key is in them. Fill known and
+    jira_key as their fields say.`);
 
-  if (own.jira_linked) {
+  if (own.jira_linked && own.known) {
     return jira(pr=pr, key=own.jira_key);
   }
 

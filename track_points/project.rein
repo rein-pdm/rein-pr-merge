@@ -24,7 +24,8 @@ interface History {
 }
 
 interface Readme {
-  /** Did both gh api reads print content, with no error? */
+  /** Did each gh api read print content, or report 404 for a file that is
+   * absent (CONTRIBUTING often is)? A read that fails any other way is no. */
   read: boolean;
   /** Does the README or CONTRIBUTING name a Jira project? */
   names_jira: boolean;
@@ -63,7 +64,8 @@ export default async function project({ pr }: Input) {
 
   /** Does the README or CONTRIBUTING of the repo name a Jira project? */
   const readme: Readme = await request(`Read the README and CONTRIBUTING of
-    the repo of ${pr} with gh api, decode both, and fill each field.`);
+    the repo of ${pr} with gh api, decode each, and fill each field. A 404 for
+    a missing file is absent content, not an error.`);
 
   if (!readme.read) {
     return skipProject(pr=pr, reason=`its README could not be read`);
