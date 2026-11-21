@@ -1,86 +1,67 @@
 import { mergeCommit } from "./merge_commit";
 import { jira } from "./track_points/jira";
-import { githubIssue } from "./track_points/github_issue";
-import { noTracker } from "./track_points/no_tracker";
+import { project } from "./track_points/project";
 
 interface Input {
   /** The link of the pull request to merge. */
   pr: string;
 }
 
-interface Tracker {
+interface Own {
   /** Is the pull request linked to a Jira ticket: a Jira key, such as
    * ABC-123, in its branch name, title, or body? */
   jira_linked: boolean;
-  /** That Jira key, or none. */
+  /** That Jira key, or -. */
   jira_key: string;
-  /** Does the repository of the pull request track its work in GitHub
-   * issues: issues are on, and its README or CONTRIBUTING names no other
-   * tracker? */
-  github_issues: boolean;
+  /** Is jira_key a Jira ticket key, not -? An uppercase key of 2 to 10
+   * letters, a dash and digits counts, only as a ticket reference: a branch
+   * prefix, a title prefix such as ABC-123:, or a Jira URL. Exclude tokens
+   * such as UTF-8 or HTTP-2. */
+  known: boolean;
 }
 
-interface OwnerAsk {
+interface Owner {
   /** Is the pull request a draft with a 🤖 Asked owner to mark it ready
    * comment at its current head sha? */
   ready_asked: boolean;
-  /** Is the latest 🤖 Asked owner where to track comment current: at the
-   * current head sha, and no review was posted after it? */
-  current: boolean;
-  /** Is there an owner's answer to that latest tracker ask? */
-  answered: boolean;
-  /** Does the owner's answer say to merge without tracking the points? */
+  /** Is there a comment whose author is that login, its body starts with
+   * neither 🤖 nor 🧭, and that says to merge without tracking the open
+   * points? It must be posted after the latest review. */
   merge_untracked: boolean;
-  /** Does the owner's answer name a Jira key for the open points? */
-  jira: boolean;
-  /** The Jira key that the owner's answer names, or none. */
-  jira_key: string;
-  /** Does the owner's answer say to track them in GitHub issues? */
-  issues: boolean;
 }
 
 /**
  * Track each open review point in the pull request's own tracker, then
- * merge. A Jira-linked pull request uses its Jira ticket, never a GitHub
- * issue. Only a repository that tracks its work in GitHub issues gets one
- * follow-up issue for the pull request. The owner's answer to a tracker
- * ask can name the tracker, or merge without tracking the asked points.
+ * merge. A pull request with its own Jira key uses that Jira ticket. Any
+ * other pull request takes its tracker from its repository: a Jira project,
+ * GitHub issues, or none. The owner is never asked where to track the points.
  */
 export default async function trackPoints({ pr }: Input) {
-  /** The asks to the owner on the pull request, and the owner's answer. */
-  const ask: OwnerAsk = await request(`Read the comments of ${pr} and its
-    head: gh pr view ${pr} --json comments,reviews,headRefOid. The owner is
-    the login of gh api user --jq .login. The owner's answer is a comment
-    in comments that meets all of these: its author is that login, its body
-    starts with neither 🤖 nor 🧭, and it was posted after the latest 🤖
-    Asked owner where to track comment. No review or reply is an answer.`);
+  /** The owner's comments on the pull request, and any draft ask. */
+  const owner: Owner = await request(`Read the comments, reviews and head of
+    ${pr}: gh pr view ${pr} --json comments,reviews,headRefOid,commits. The
+    owner is gh api user --jq .login. An owner comment has that author, a body
+    that starts with neither 🤖 nor 🧭, names the full head sha, and is posted
+    after the latest review. ready_asked: a draft with a 🤖 Asked owner to mark
+    it ready comment at its head sha.`);
 
-  if (ask.ready_asked || ask.current && !ask.answered) {
-    return `Release your claim on ${pr}: post a comment, 🤖 Released by <your
-    session id or name>. Return: skipped ${pr}: the owner was asked about it
-    on its current head and has not answered. Post no tracker comment.`;
-  }
-
-  if (ask.current && ask.answered && ask.merge_untracked) {
+  if (owner.merge_untracked) {
     return mergeCommit(pr=pr);
   }
 
-  if (ask.current && ask.answered && ask.jira) {
-    return jira(pr=pr, key=ask.jira_key);
+  if (owner.ready_asked) {
+    return `Return: skipped ${pr}: the owner was asked to mark it ready.
+    Post no tracker comment. Release your claim on ${pr}: 🤖 Released by <you>.`;
   }
 
-  /** Where does the work of the pull request get tracked? */
-  const tracker: Tracker = await request(`Read the branch name, title and
-    body of ${pr}, and the README and CONTRIBUTING of its repository. Read
-    no comment on ${pr}.`);
+  /** Does the pull request itself carry a Jira key? */
+  const own: Own = await request(`Read the branch name, title and body of
+    ${pr}: jira_linked is yes only when a Jira key is in them. Fill known and
+    jira_key as their fields say.`);
 
-  if (tracker.jira_linked) {
-    return jira(pr=pr, key=tracker.jira_key);
+  if (own.jira_linked && own.known) {
+    return jira(pr=pr, key=own.jira_key);
   }
 
-  if (tracker.github_issues || ask.current && ask.answered && ask.issues) {
-    return githubIssue(pr=pr);
-  }
-
-  return noTracker(pr=pr);
+  return project(pr=pr);
 }
