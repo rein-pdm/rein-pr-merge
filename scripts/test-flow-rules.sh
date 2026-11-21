@@ -49,13 +49,13 @@ expect "matching PR text goes on to the tracker question" \
   --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED"
 expect "the merge points each child at the default branch" \
-  'at the default branch, so that the delete' --entry main --answer main.own_pr=true \
+  'so that the delete does not close it' --entry main --answer main.own_pr=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' \
   --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer track_points/project/github_issue.tracked=true \
   --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false \
-  --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}"
+  --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
 
 # Open review points go to the PR's tracker. Only a repo that tracks its
 # work in GitHub issues gets one follow-up issue per PR, not one per point.
@@ -315,10 +315,10 @@ expect "a draft whose ask is not posted ends skipped, no owner question" \
   'could not be posted' --entry $R/ask_owner_ready \
   --answer $R/ask_owner_ready.asked=false
 expect "a non-draft after the owner's mark merges at the checked sha" \
-  "$SHA. It merges only" --entry $R \
+  "merge-gated.sh PR $SHA" --entry $R \
   --answer "$DRAFT_NO" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false \
-  --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}"
+  --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
 expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
   --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
@@ -491,20 +491,21 @@ esac
 # new_release: a merge asks whether it made a release, then the install
 # step follows only that answer.
 M=merge_commit/merge/merge_checked
-MERGED="$M.result={\"merged\":true,\"reason\":\"merged\"}"
+MO=$M/merge_once
+MERGED="$MO.result={\"merged\":true,\"reason\":\"merged\",\"refused\":false,\"evidence\":\"-\"}"
 expect "a merge asks whether it made a new release" \
-  "\"key\":\"$M.new_release\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
+  "\"key\":\"$MO.new_release\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false"
 expect "a new release goes to the documented release install" \
   'Use only the release install' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$MERGED" \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$MERGED" \
   --answer "$M.merge_after=false" \
-  --answer "$M.new_release=true" --answer "$TK"
+  --answer "$MO.new_release=true" --answer "$TK"
 expect "no new release changes no installed tool" \
   'Change no installed program or tool' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$MERGED" \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$MERGED" \
   --answer "$M.merge_after=false" \
-  --answer "$M.new_release=false" --answer "$TK"
+  --answer "$MO.new_release=false" --answer "$TK"
 
 # merge_after: a ready PR that waits for another change never merges. A
 # draft still gets marked ready, since only the merge waits.
@@ -629,4 +630,65 @@ if grep -q '"code-freeze": "\*"' package.json; then
 else
   echo "FAIL code-freeze is a peer dependency at any version"; fail=1
 fi
+# A refused merge is never retried: the claim is released, then the owner is
+# asked one question with the merge order. A GitHub refusal from the merge
+# script is not a permission refusal: it keeps the failure path.
+R="$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}"
+F="$MO.result={\"merged\":false,\"reason\":\"head moved\",\"refused\":false,\"evidence\":\"-\"}"
+NR="$MO/not_merged"
+expect "a refused merge releases the claim first" \
+  "\"key\":\"$NR.released\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$R" --answer "$M.merge_after=false"
+expect "a refused merge asks the owner for the merge order" \
+  'Ask the user: Merge #A then #B' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$R" \
+  --answer "$M.merge_after=false" --answer "$NR.released=true" \
+  --answer "$NR.question={\"line\":\"Merge #A then #B? Reply: merge A and B\"}"
+never "a refused merge is never retried" 'merge-gated.sh' \
+  'Ask the user: Merge #A then #B' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$R" \
+  --answer "$M.merge_after=false" --answer "$NR.released=true" \
+  --answer "$NR.question={\"line\":\"Merge #A then #B? Reply: merge A and B\"}"
+expect "a merge that failed without a refusal is skipped, not asked" \
+  'skipped PR: merge failed:' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$F" \
+  --answer "$M.merge_after=false"
+expect "the delegate keeps a GitHub refusal off the refusal path" \
+  'is not a permission' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
+
+# The merge delegate stops at a refusal: it never runs the merge again, nor
+# another merge command, and it quotes the refusal line.
+expect "the merge delegate forbids a retry after a refusal" \
+  'stop at once: do not run' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
+expect "the merge delegate forbids another merge command" \
+  'do not try another merge command' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
+expect "a refused merge puts the quoted line in the release comment" \
+  "Refused at $SHA: gh: permission denied" --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false" \
+  --answer "$R"
+
+# A head that was refused before, with its note on the PR, is never run again:
+# the walk stops before the merge delegate, and no merge command is named.
+RB=merge_commit/merge/merge_checked/merge_once.refused_before
+never "a refused head is never run again" 'merge-gated.sh' \
+  'refused before at' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
+  --answer "$RB=true"
+# A refusal whose note cannot be posted is not asked and not retried: no later
+# run could see it, so the run stops and says so.
+expect "a refusal whose note is not posted stops, does not ask" \
+  'Do not run this merge again' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
+  --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}" \
+  --answer "$MO/not_merged.released=false"
+never "a refusal whose note is not posted never asks the owner" 'Ask the user' \
+  'Do not run this merge again' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
+  --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}" \
+  --answer "$MO/not_merged.released=false"
 exit $fail
