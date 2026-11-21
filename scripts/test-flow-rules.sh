@@ -677,4 +677,18 @@ never "a refused head is never run again" 'merge-gated.sh' \
   'refused before at' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
   --answer "$RB=true"
+# A refusal whose note cannot be posted is not asked and not retried: no later
+# run could see it, so the run stops and says so.
+expect "a refusal whose note is not posted stops, does not ask" \
+  'Do not run this merge again' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
+  --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}" \
+  --answer "$MO/not_merged.released=false"
+never "a refusal whose note is not posted never asks the owner" 'Ask the user' \
+  'Do not run this merge again' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
+  --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}" \
+  --answer "$MO/not_merged.released=false"
 exit $fail

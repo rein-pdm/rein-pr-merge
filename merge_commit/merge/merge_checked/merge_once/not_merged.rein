@@ -34,11 +34,16 @@ export default async function notMerged({
     ${reason}.`;
   }
 
-  /** Did you release your claim on the pull request? The owner is asked
-   * either way: a refused merge is never retried. */
+  /** Was the refusal note posted: the claim released, with the refused line?
+   * Without the note, no later run can see the refusal, so it stops here. */
   const released: boolean = await request(`Release your claim on ${pr}: post
     a comment, 🤖 Released by <your session id or name>, with the line
     Refused at ${sha}: ${evidence}. Answer yes if it is posted.`);
+
+  if (!released) {
+    return `Return: refused ${pr} at ${sha}, and its note could not be
+    posted. Do not run this merge again. Say so to the owner.`;
+  }
 
   /** The owner question: the PRs that merge in order, and the exact order. */
   const question: Question = await request(`Name ${pr}, and each open pull
