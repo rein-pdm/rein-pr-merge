@@ -339,7 +339,7 @@ esac
 # new_release: a merge asks whether it made a release, then the install
 # step follows only that answer.
 M=merge_commit/merge/merge_checked
-MERGED="$M.result={\"merged\":true,\"reason\":\"merged\"}"
+MERGED="$M.result={\"merged\":true,\"reason\":\"merged\",\"refused\":false,\"evidence\":\"-\"}"
 expect "a merge asks whether it made a new release" \
   "\"key\":\"$M.new_release\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
   --answer "$MERGED" --answer "$M.merge_after=false"
@@ -477,4 +477,31 @@ if grep -q '"code-freeze": "\*"' package.json; then
 else
   echo "FAIL code-freeze is a peer dependency at any version"; fail=1
 fi
+# A refused merge is never retried: the claim is released, then the owner is
+# asked one question with the merge order. A GitHub refusal from the merge
+# script is not a permission refusal: it keeps the failure path.
+R="$M.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}"
+F="$M.result={\"merged\":false,\"reason\":\"head moved\",\"refused\":false,\"evidence\":\"-\"}"
+NR="$M/not_merged"
+expect "a refused merge releases the claim first" \
+  "\"key\":\"$NR.released\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
+  --answer "$R" --answer "$M.merge_after=false"
+expect "a refused merge asks the owner for the merge order" \
+  'Ask the user: Merge #A then #B' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$R" \
+  --answer "$M.merge_after=false" --answer "$NR.released=true" \
+  --answer "$NR.question={\"line\":\"Merge #A then #B? Reply: merge A and B\"}"
+never "a refused merge is never retried" 'merge-gated.sh' \
+  'Ask the user: Merge #A then #B' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$R" \
+  --answer "$M.merge_after=false" --answer "$NR.released=true" \
+  --answer "$NR.question={\"line\":\"Merge #A then #B? Reply: merge A and B\"}"
+expect "a merge that failed without a refusal is skipped, not asked" \
+  'skipped PR: merge failed:' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$F" \
+  --answer "$M.merge_after=false"
+expect "the delegate keeps a GitHub refusal off the refusal path" \
+  'is not a permission refusal' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false"
+
 exit $fail
