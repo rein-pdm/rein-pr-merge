@@ -24,6 +24,15 @@ interface MergeResult {
  * merged or the not merged end. A refused merge is never run again.
  */
 export default async function mergeOnce({ pr, sha }: Input) {
+  /** Was a merge of this head refused before, with its note on the PR? */
+  const refused_before: boolean = await request(`Answer yes only if a comment
+    of your account on ${pr} starts with 🤖 Released by, and has the line
+    Refused at ${sha}. Otherwise answer no.`);
+
+  if (refused_before) {
+    return `Return: skipped ${pr}: refused before at ${sha}. No retry.`;
+  }
+
   /** What happened when the subagent tried to merge the pull request? */
   const result: MergeResult = await request(
     delegate(model=`use haiku model`, task=`Merge the pull request ${pr}.
@@ -51,6 +60,6 @@ export default async function mergeOnce({ pr, sha }: Input) {
     return afterMerge(pr=pr, new_release=new_release);
   }
 
-  return notMerged(pr=pr, refused=result.refused, reason=result.reason,
-    evidence=result.evidence);
+  return notMerged(pr=pr, sha=sha, refused=result.refused,
+    reason=result.reason, evidence=result.evidence);
 }
