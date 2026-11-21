@@ -5,6 +5,8 @@ interface Input {
   refused: boolean;
   /** What happened, in a few words, such as the error. */
   reason: string;
+  /** The exact refusal line quoted from the merge output, or "-". */
+  evidence: string;
 }
 
 interface Question {
@@ -17,7 +19,12 @@ interface Question {
  * claim, then ask the owner one question with the merge order. Any other
  * merge that did not finish is skipped, with its reason.
  */
-export default async function notMerged({ pr, refused, reason }: Input) {
+export default async function notMerged({
+  pr,
+  refused,
+  reason,
+  evidence,
+}: Input) {
   if (!refused) {
     return `Release your claim on ${pr}: post a comment, 🤖 Released by
     <your session id or name>. Return: skipped ${pr}: merge failed:
@@ -27,8 +34,8 @@ export default async function notMerged({ pr, refused, reason }: Input) {
   /** Did you release your claim on the pull request? The owner is asked
    * either way: a refused merge is never retried. */
   const released: boolean = await request(`Release your claim on ${pr}: post
-    a comment, 🤖 Released by <your session id or name>. Answer yes if it is
-    posted.`);
+    a comment, 🤖 Released by <your session id or name>, with the line
+    Refused: ${evidence}. Answer yes if it is posted.`);
 
   /** The owner question: the PRs that merge in order, and the exact order. */
   const question: Question = await request(`Name ${pr}, and each open pull

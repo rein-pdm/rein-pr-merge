@@ -1,6 +1,5 @@
 import { waitForMerge } from "./wait_for_merge";
-import { afterMerge } from "./after_merge";
-import { notMerged } from "./merge_checked/not_merged";
+import { mergeOnce } from "./merge_checked/merge_once";
 
 interface Input {
   /** The link of the ready pull request to merge, not a draft. */
@@ -10,17 +9,6 @@ interface Input {
 interface Checked {
   /** The full sha of the head commit that passed its checks. */
   sha: string;
-}
-
-interface MergeResult {
-  /** Is the pull request merged on GitHub? */
-  merged: boolean;
-  /** What happened, in a few words, such as merged or the error. */
-  reason: string;
-  /** Did the permission layer refuse the merge command? */
-  refused: boolean;
-  /** The exact refusal line quoted from the output, or "-". */
-  evidence: string;
 }
 
 /**
@@ -38,32 +26,9 @@ export default async function mergeChecked({ pr }: Input) {
   }
 
   /** The commit to merge. */
-  const checked: Checked = await request(`Name the head commit of ${pr} that
-    passed its checks: its CI checks, or, in a repo with no CI, the local
-    checks you ran on it in this session.`);
-  /** What happened when the subagent tried to merge the pull request? */
-  const result: MergeResult = await request(
-    delegate(model=`use haiku model`, task=`Merge the pull request ${pr}.
-    In the folder where this program (pr-merge) is installed, not in the
-    pull request's repository, run scripts/merge-gated.sh ${pr}
-    ${checked.sha}. It merges only that commit, and GitHub refuses the merge
-    if the head moved. Check on GitHub that it is merged.
-    Keep its branch in the merge. When it is merged, point each open pull
-    request based on that branch at the default branch, so that the delete
-    does not close it. Then delete the branch. Answer if it merged, and why.
-    Answer refused=true only if the permission layer refused merge-gated.sh
-    or gh pr merge: quote that refusal line in evidence. Otherwise answer
-    refused=false, evidence "-". A GitHub refusal, such as "refused: the
-    head moved", is not a permission refusal.`),
-  );
-  if (result.merged) {
-    /** Did this merge make a new release of an installed program or tool? */
-    const new_release: boolean = await request(`Answer yes only if this
-      merge of ${pr} made a new release, such as a new version tag. A merge
-      alone is not a release.`);
+  const checked: Checked = await request(`Name the head commit of ${pr}
+    that passed its checks: its CI checks, or, in a repository with no CI,
+    the local checks that you ran on it in this session.`);
 
-    return afterMerge(pr=pr, new_release=new_release);
-  }
-
-  return notMerged(pr=pr, refused=result.refused, reason=result.reason);
+  return mergeOnce(pr=pr, sha=checked.sha);
 }

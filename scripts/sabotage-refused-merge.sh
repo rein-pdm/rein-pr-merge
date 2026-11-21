@@ -7,7 +7,7 @@ root=$(pwd)
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 cp -R "$root/." "$tmp/" || exit 1
-target=merge_commit/merge/merge_checked/not_merged.rein
+target=merge_commit/merge/merge_checked/merge_once/not_merged.rein
 sed 's/return askUser(question=question.line);/return `Return: skipped ${pr}.`;/' \
   "$root/$target" > "$tmp/$target" || exit 1
 if cmp -s "$root/$target" "$tmp/$target"; then

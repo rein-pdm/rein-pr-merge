@@ -1,0 +1,56 @@
+import { afterMerge } from "../after_merge";
+import { notMerged } from "./merge_once/not_merged";
+
+interface Input {
+  /** The link of the ready pull request to merge, not a draft. */
+  pr: string;
+  /** The full sha of the head commit that passed its checks. */
+  sha: string;
+}
+
+interface MergeResult {
+  /** Is the pull request merged on GitHub? */
+  merged: boolean;
+  /** What happened, in a few words, such as merged or the error. */
+  reason: string;
+  /** Did the permission layer refuse the merge command? */
+  refused: boolean;
+  /** The exact refusal line quoted from the output, or "-". */
+  evidence: string;
+}
+
+/**
+ * Run one merge of a pull request at its checked commit, then go to the
+ * merged or the not merged end. A refused merge is never run again.
+ */
+export default async function mergeOnce({ pr, sha }: Input) {
+  /** What happened when the subagent tried to merge the pull request? */
+  const result: MergeResult = await request(
+    delegate(model=`use haiku model`, task=`Merge the pull request ${pr}.
+    In the folder where this program (pr-merge) is installed, not in the
+    pull request's repository, run scripts/merge-gated.sh ${pr} ${sha}.
+    It merges only that commit, and GitHub refuses the merge if the head
+    moved. Check on GitHub that it is merged. Keep its branch in the merge.
+    When it is merged, point each open pull request based on that branch at
+    the default branch, so that the delete does not close it. Then delete
+    the branch. Answer if it merged, and why. If the permission layer
+    refuses scripts/merge-gated.sh or gh pr merge, stop at once: do not run
+    it again, do not try another merge command, flag, API call or tool, and
+    do not ask to change permissions. Answer refused=true with the quoted
+    refusal line in evidence. Otherwise answer refused=false, evidence "-".
+    A GitHub refusal, such as "refused: the head moved", is not a permission
+    refusal.`),
+  );
+
+  if (result.merged) {
+    /** Did this merge make a new release of an installed program or tool? */
+    const new_release: boolean = await request(`Answer yes only if this
+      merge of ${pr} made a new release, such as a new version tag. A merge
+      alone is not a release.`);
+
+    return afterMerge(pr=pr, new_release=new_release);
+  }
+
+  return notMerged(pr=pr, refused=result.refused, reason=result.reason,
+    evidence=result.evidence);
+}
