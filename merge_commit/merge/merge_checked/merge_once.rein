@@ -1,4 +1,5 @@
 import { afterMerge } from "../after_merge";
+import { deleteBranch } from "./merge_once/delete_branch";
 import { notMerged } from "./merge_once/not_merged";
 
 interface Input {
@@ -6,6 +7,11 @@ interface Input {
   pr: string;
   /** The full sha of the head commit that passed its checks. */
   sha: string;
+}
+
+interface Branch {
+  /** The first word the delete script printed: deleted, skipped or failed. */
+  outcome: "deleted" | "skipped" | "failed";
 }
 
 interface MergeResult {
@@ -40,9 +46,7 @@ export default async function mergeOnce({ pr, sha }: Input) {
     pull request's repository, run scripts/merge-gated.sh ${pr} ${sha}.
     It merges only that commit, and GitHub refuses the merge if the head
     moved. Check on GitHub that it is merged. Keep its branch in the merge.
-    When it is merged, point each open pull request based on that branch at
-    the default branch, so that the delete does not close it. Then delete
-    the branch. Answer if it merged, and why. If the permission layer
+    Answer if it merged, and why. If the permission layer
     refuses scripts/merge-gated.sh or gh pr merge, stop at once: do not run
     it again, do not try another merge command, flag, API call or tool, and
     do not ask to change permissions. Answer refused=true with the quoted
@@ -52,6 +56,8 @@ export default async function mergeOnce({ pr, sha }: Input) {
   );
 
   if (result.merged) {
+    /** What did the branch step answer: deleted, skipped or failed? */
+    const branch: Branch = await deleteBranch(pr=pr);
     /** Did this merge make a new release of an installed program or tool? */
     const new_release: boolean = await request(`Answer yes only if this
       merge of ${pr} made a new release, such as a new version tag. A merge
