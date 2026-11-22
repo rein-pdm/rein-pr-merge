@@ -48,8 +48,8 @@ expect "matching PR text goes on to the tracker question" \
   '"key":"track_points.own"' \
   --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED"
-expect "the merge points each child at the default branch" \
-  'so that the delete does not close it' --entry main --answer main.own_pr=true \
+expect "the merge keeps its branch for the delete step" \
+  'Keep its branch in the merge' --entry main --answer main.own_pr=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' \
   --answer "$NOT_ASKED" \
@@ -493,19 +493,39 @@ esac
 M=merge_commit/merge/merge_checked
 MO=$M/merge_once
 MERGED="$MO.result={\"merged\":true,\"reason\":\"merged\",\"refused\":false,\"evidence\":\"-\"}"
-expect "a merge asks whether it made a new release" \
-  "\"key\":\"$MO.new_release\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+# The branch step runs right after a merge, before the release question. Its
+# answer is recorded only, so every outcome goes on to the release question.
+DONE="$MO.branch>$MO/delete_branch.done={\"outcome\":\"deleted\"}"
+BR="$MO.branch={\"outcome\":\"deleted\"}"
+expect "a merge first runs the branch step" \
+  "\"key\":\"$MO.branch>$MO/delete_branch.done\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false"
+expect "the branch step names the script and its two lines" \
+  '$P/scripts/delete-merged-branch.sh' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false"
+expect "a refused permission on the branch step answers failed, no retry" \
+  'answer failed' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false"
+for outcome in deleted skipped failed; do
+  expect "a $outcome branch step still asks whether it made a new release" \
+    "\"key\":\"$MO.new_release\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+    --answer "$MERGED" --answer "$M.merge_after=false" \
+    --answer "$MO.branch>$MO/delete_branch.done={\"outcome\":\"$outcome\"}" \
+    --answer "$MO.branch={\"outcome\":\"$outcome\"}"
+done
 expect "a new release goes to the documented release install" \
   'Use only the release install' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$MERGED" \
-  --answer "$M.merge_after=false" \
+  --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$MO.new_release=true" --answer "$TK"
 expect "no new release changes no installed tool" \
   'Change no installed program or tool' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$MERGED" \
-  --answer "$M.merge_after=false" \
+  --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$MO.new_release=false" --answer "$TK"
+never "a merge that did not finish never reaches the branch step" 'delete_branch' 'merge failed:' \
+  --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MO.result={\"merged\":false,\"reason\":\"head moved\",\"refused\":false,\"evidence\":\"-\"}" --answer "$M.merge_after=false"
 
 # merge_after: a ready PR that waits for another change never merges. A
 # draft still gets marked ready, since only the merge waits.
