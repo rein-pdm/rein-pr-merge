@@ -28,6 +28,15 @@ if [[ "$merged" != true ]]; then
   exit 0
 fi
 
+# Only a PR merged into the default branch releases: a stacked PR merged into
+# its parent must never get the tag.
+base="$(gh api "repos/$repo/pulls/$number" --jq .base.ref)"
+default="$(gh api "repos/$repo" --jq .default_branch)"
+if [[ "$base" != "$default" ]]; then
+  echo "skipped: not merged into $default"
+  exit 0
+fi
+
 sha="$(gh api "repos/$repo/pulls/$number" --jq .merge_commit_sha)"
 if [[ -z "$sha" || "$sha" == null ]]; then
   echo "failed: no merge commit"
@@ -82,12 +91,9 @@ if ! gh api "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" \
 fi
 echo "tagged: $tag on $sha"
 
-if ! out="$(rein install -g "github:$repo#$tag" 2>&1)"; then
-  echo "failed: install $tag: $(tr '\n' ' ' <<<"$out")"
-  exit 1
-fi
-if grep -qi 'error' <<<"$out"; then
-  echo "failed: install $tag: $(tr '\n' ' ' <<<"$out")"
+# The install exit code decides. A failed install leaves the tag in place.
+if ! rein install -g "github:$repo#$tag" >/dev/null 2>&1; then
+  echo "failed: tag $tag created; install it by hand: rein install -g github:$repo#$tag"
   exit 1
 fi
 echo "installed: $tag"

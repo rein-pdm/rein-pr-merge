@@ -132,8 +132,8 @@ TK="$A.ticket={\"moved\":false,\"status\":\"-\"}"
 expect "no release changes no installed tool" \
   'Change no installed program or tool' --entry "$A" \
   --answer "$A.new_release=false" --answer "$TK"
-expect "release installs by the documented release install" \
-  'Use only the release install' --entry "$A" \
+expect "a new release is already installed by the release step" \
+  'The release step already installed this release' --entry "$A" \
   --answer "$A.new_release=true" --answer "$TK"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
 # open sibling PR does not move; no fitting transition comments and stops.
@@ -533,8 +533,12 @@ for rel in released skipped failed; do
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\"}" \
     --answer "$MO.release={\"outcome\":\"$rel\"}"
 done
-expect "a released program goes to the documented release install" \
-  'Use only the release install' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+expect "the release question answers yes only for released" \
+  'Answer yes only when the' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$RL_DONE" --answer "$RL"
+expect "a released program is already installed by the release step" \
+  'The release step already installed this release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$RL_DONE" --answer "$RL" --answer "$MO.new_release=true" --answer "$TK"
 for rel in skipped failed; do

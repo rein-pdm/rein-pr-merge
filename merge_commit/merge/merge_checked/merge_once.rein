@@ -67,9 +67,9 @@ export default async function mergeOnce({ pr, sha }: Input) {
     /** What did the release step answer: released, skipped or failed? */
     const release: Release = await releaseProgram(pr=pr);
     /** Did this merge make a new release of an installed program or tool? */
-    const new_release: boolean = await request(`Answer yes only if this
-      merge of ${pr} made a new release, such as a new version tag. A merge
-      alone is not a release. Released from the release step means yes.`);
+    const new_release: boolean = await request(`Answer yes only when the
+      release step before answered released. Answer no when it answered
+      skipped or failed. A merge alone is not a release.`);
     return afterMerge(pr=pr, new_release=new_release);
   }
 

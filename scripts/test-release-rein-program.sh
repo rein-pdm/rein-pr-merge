@@ -15,6 +15,8 @@ case "$*" in
     [ "$FAKE_MERGED" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "$FAKE_MERGED" ;;
   *" --jq .merge_commit_sha") echo "$FAKE_SHA" ;;
+  *" --jq .base.ref") echo "$FAKE_BASE" ;;
+  *" --jq .default_branch") echo "$FAKE_DEFAULT" ;;
   *"/contents/package.json?"*)
     [ "$FAKE_PKG" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     [ "$FAKE_PKG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
@@ -33,7 +35,7 @@ cat >"$tmp/bin/rein" <<'STUB'
 #!/bin/sh
 echo "rein $*" >>"$LOG"
 [ "$FAKE_INSTALL" = fail ] && { echo "rein: install failed" >&2; exit 1; }
-[ "$FAKE_INSTALL" = warn ] && { echo "warning: error while linking"; exit 0; }
+[ "$FAKE_INSTALL" = warn ] && { echo "error-ex: harmless, exit 0"; exit 0; }
 echo "installed"
 STUB
 chmod +x "$tmp/bin/gh" "$tmp/bin/rein"
@@ -51,6 +53,7 @@ check() {
   : >"$tmp/log"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
+    FAKE_BASE=main FAKE_DEFAULT=main \
     FAKE_INSTALL=ok "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
   code=$?
   case $out in
@@ -88,6 +91,9 @@ check "a non-PR URL prints usage and exits 2" 'usage: release-rein-program.sh' 2
   "https://example.com/x"
 check "a PR that is not merged is skipped" 'skipped: not merged' 0 "$PR" \
   FAKE_MERGED=false
+check "a stacked PR merged into its parent is skipped" \
+  'skipped: not merged into main' 0 "$PR" FAKE_BASE=feat/parent
+no_write "a stacked PR merged into its parent makes no tag and no install"
 no_write "a PR that is not merged makes no tag and no install"
 check "an API error on the merged read fails" 'failed:' 1 "$PR" FAKE_MERGED=error
 check "a repo with no package.json is not a rein program" \
@@ -118,9 +124,10 @@ if grep -q '^rein ' "$tmp/log"; then
 else
   echo "ok   a failed tag create makes no install"
 fi
-check "a failed install fails" 'failed: install v0.15.0' 1 "$PR" FAKE_INSTALL=fail
-check "an install that prints an error fails" 'failed: install v0.15.0' 1 "$PR" \
-  FAKE_INSTALL=warn
+check "a failed install fails and names the tag for a hand install" \
+  'install it by hand: rein install -g github:o/r#v0.15.0' 1 "$PR" FAKE_INSTALL=fail
+check "an install that exits 0 and prints error-ex is released" \
+  'released: v0.15.0' 0 "$PR" FAKE_INSTALL=warn
 
 if [ "$fail" = 0 ]; then
   echo "all release checks passed"
