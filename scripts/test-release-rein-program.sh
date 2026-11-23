@@ -182,6 +182,16 @@ check "a rust workspace beside a non-rein package.json is released" \
 check "a [package] crate is released at its own version" 'released: v2.0.0' 0 "$PR" \
   FAKE_PKG=missing FAKE_CARGO="$PKG_CARGO" FAKE_WORKFLOWS=$WF \
   FAKE_WORKFLOW_BODY="$TAG_WF"
+OTHER_CARGO=$(printf '[package]\nname = "other"\nversion = "2.0.0"\n')
+check "a [package] crate is released under its own name" 'released: v2.0.0' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$OTHER_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_WF"
+logged "a [package] crate installs by its own name" \
+  'cargo install --git https://github.com/o/r --tag v2.0.0 --locked other'
+check "a v* prefix match such as dev* is not a release" \
+  'skipped: no workflow releases on v* tags' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$(printf 'on:\n  push:\n    tags: [dev*]\n')"
 check "a list-form v* tag workflow is released" 'released: v0.1.6' 0 "$PR" \
   FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
   FAKE_WORKFLOW_BODY="$LIST_WF"

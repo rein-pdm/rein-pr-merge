@@ -27,12 +27,27 @@ on_v_tag() {
   awk '
     { line = $0; sub(/#.*$/, "", line) }
     line ~ /^[ \t]*tags:/ {
-      if (line ~ /v[*]/) found = 1
+      if (line ~ /(^|[^a-zA-Z0-9])v[*]/) found = 1
       tags = 1; indent = match(line, /[^ ]/); next
     }
     tags && line ~ /^[ \t]*-[ \t]*[^a-zA-Z0-9 \t]?v[*]/ { found = 1 }
     tags && line ~ /^[ \t]*[^ \t-]/ && match(line, /[^ ]/) <= indent { tags = 0 }
     END { exit !found }
+  '
+}
+
+# Reads a Cargo.toml on stdin; prints the [package] name, or nothing.
+crate_name() {
+  node -e '
+    const lines = require("fs").readFileSync(0, "utf8").split("\n");
+    let sec = "";
+    for (const raw of lines) {
+      const line = raw.replace(/#.*$/, "").trim();
+      const h = line.match(/^\[(.+)\]$/);
+      if (h) { sec = h[1].trim(); continue; }
+      const m = line.match(/^name\s*=\s*"([^"]*)"/);
+      if (m && sec === "package") { console.log(m[1]); break; }
+    }
   '
 }
 
@@ -177,6 +192,10 @@ if [[ -z "$kind" ]]; then
     echo "failed: no version in Cargo.toml"
     exit 1
   fi
+  # shortcut: a workspace with no [package] name installs the repo name, the
+  # old rule; upgrade to read the crate from the workspace members.
+  crate="$(crate_name <<<"$cargo_toml")"
+  crate="${crate:-$name}"
 
   # A feature PR must bump the version: the parent of the merge commit
   # must not already carry it. No Cargo.toml there means a new crate.
@@ -201,7 +220,7 @@ if [[ "$kind" == rein ]]; then
   install=(rein install -g "github:$repo#$tag")
 else
   install=(cargo install --git "https://github.com/$repo" --tag "$tag" \
-    --locked "$name")
+    --locked "$crate")
 fi
 
 # A 404 means the tag is free; any other error stops the release.
