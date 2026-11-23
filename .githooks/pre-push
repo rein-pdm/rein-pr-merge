@@ -2,5 +2,6 @@
 command -v rein >/dev/null || { echo "rein not found; install it to push"; exit 1; }
 rein check . || exit 1
 scripts/test-flow-rules.sh || exit 1
-scripts/test-delete-merged-branch.sh
+scripts/test-delete-merged-branch.sh || exit 1
+scripts/test-release-rein-program.sh
 exit $?

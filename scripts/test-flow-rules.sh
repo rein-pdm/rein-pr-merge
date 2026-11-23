@@ -132,8 +132,8 @@ TK="$A.ticket={\"moved\":false,\"status\":\"-\"}"
 expect "no release changes no installed tool" \
   'Change no installed program or tool' --entry "$A" \
   --answer "$A.new_release=false" --answer "$TK"
-expect "release installs by the documented release install" \
-  'Use only the release install' --entry "$A" \
+expect "a new release is already installed by the release step" \
+  'The release step already installed this release' --entry "$A" \
   --answer "$A.new_release=true" --answer "$TK"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
 # open sibling PR does not move; no fitting transition comments and stops.
@@ -506,23 +506,52 @@ expect "the branch step names the script and its two lines" \
 expect "a refused permission on the branch step answers failed, no retry" \
   'answer failed' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false"
+RL_DONE="$MO.release>$MO/release_program.done={\"outcome\":\"released\"}"
+RL="$MO.release={\"outcome\":\"released\"}"
+# The release step runs right after the branch step, before the release
+# question, and its answer is recorded only: each outcome goes on to it.
+expect "the branch step is followed by the release step" \
+  "\"key\":\"$MO.release>$MO/release_program.done\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
+expect "the release step names the script and its two lines" \
+  '$P/scripts/release-rein-program.sh' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
+expect "the release step reads the last line the script prints" \
+  'LAST line the script prints' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
 for outcome in deleted skipped failed; do
   expect "a $outcome branch step still asks whether it made a new release" \
     "\"key\":\"$MO.new_release\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" \
     --answer "$MO.branch>$MO/delete_branch.done={\"outcome\":\"$outcome\"}" \
-    --answer "$MO.branch={\"outcome\":\"$outcome\"}"
+    --answer "$MO.branch={\"outcome\":\"$outcome\"}" --answer "$RL_DONE" --answer "$RL"
 done
-expect "a new release goes to the documented release install" \
-  'Use only the release install' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$MERGED" \
-  --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
-  --answer "$MO.new_release=true" --answer "$TK"
+for rel in released skipped failed; do
+  expect "a $rel release step still asks whether it made a new release" \
+    "\"key\":\"$MO.new_release\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+    --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\"}" \
+    --answer "$MO.release={\"outcome\":\"$rel\"}"
+done
+expect "the release question answers yes only for released" \
+  'Answer yes only when the' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$RL_DONE" --answer "$RL"
+expect "a released program is already installed by the release step" \
+  'The release step already installed this release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$RL_DONE" --answer "$RL" --answer "$MO.new_release=true" --answer "$TK"
+for rel in skipped failed; do
+  expect "a $rel release changes no installed tool" \
+    'Change no installed program or tool' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+    --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\"}" \
+    --answer "$MO.release={\"outcome\":\"$rel\"}" --answer "$MO.new_release=false" --answer "$TK"
+done
 expect "no new release changes no installed tool" \
-  'Change no installed program or tool' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$MERGED" \
-  --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
-  --answer "$MO.new_release=false" --answer "$TK"
+  'Change no installed program or tool' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$RL_DONE" --answer "$RL" --answer "$MO.new_release=false" --answer "$TK"
 never "a merge that did not finish never reaches the branch step" 'delete_branch' 'merge failed:' \
   --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MO.result={\"merged\":false,\"reason\":\"head moved\",\"refused\":false,\"evidence\":\"-\"}" --answer "$M.merge_after=false"

@@ -7,7 +7,7 @@ It is the merge part of [rein-pr-handling](https://github.com/tupe12334/rein-pr-
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-pr-merge#v0.10.0
+rein install -g github:tupe12334/rein-pr-merge#v0.14.0
 ```
 
 ## Use
@@ -43,6 +43,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 - A ready pull request that waits for another change to land never merges. The program asks one typed question: does the PR wait on another PR or change, such as `merge after core-api#2937`? If yes, it posts one 🤖 `Waiting for` note on its current head, releases its claim, and returns `waiting` (`merge_commit/merge/wait_for_merge.rein`). A draft still gets its ready mark first, since only the merge waits. The question is one agent answer, and a wrong `no` lets the merge run; the same class of risk as the other typed answers.
 - A ready pull request merges only at the head commit that passed its checks. `scripts/merge-gated.sh` pins the merge to that commit, so GitHub refuses it if the head moved (`merge_commit/merge/merge_checked.rein`). A merge that the permission layer refuses is never retried: the claim is released with a note that names the refused head, and the owner is asked one question with the merge order (`merge_commit/merge/merge_checked/merge_once/not_merged.rein`). A later run finds that note and stops for the same head. If the note cannot be posted, the run stops and tells the owner, without asking. If the refusal note cannot be posted, a later run may try the merge again; the permission layer refuses it again, and the owner is asked again.
 - After a merge, the branch is deleted by `scripts/delete-merged-branch.sh`, through a typed step (`merge_commit/merge/merge_checked/merge_once/delete_branch.rein`). It first points each open pull request based on that branch at the default branch, so the delete does not close it. It skips a pull request that is not merged, a fork branch and the default branch. A failed or refused delete never stops or undoes the merge: the flow goes on to the release question.
+- After a merge, a Rein program at the merge commit is tagged `v<version>` and installed by `scripts/release-rein-program.sh`, through a typed step (`merge_once/release_program.rein`). An existing tag is skipped, never moved. A failed release never stops or undoes the merge, and only `released` answers the release question yes.
 - After a merge, the Jira ticket of the pull request moves to the status that means its code is merged (`merge_commit/merge/after_merge/update_ticket.rein`):
   - The Jira key comes from the branch name first. With no key there, it comes from the title, then the body. The chosen level needs exactly one distinct key. With several keys at that level, or none in all three, the step is skipped: `no ticket`. A branch key with any other key in the title also skips it: `no ticket`.
   - A ticket with another open pull request for its key, or for one of its sub-tasks, does not move. The step comments which pull requests are still open.
