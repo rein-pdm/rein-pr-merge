@@ -1,5 +1,6 @@
 import { afterMerge } from "../after_merge";
 import { deleteBranch } from "./merge_once/delete_branch";
+import { releaseProgram } from "./merge_once/release_program";
 import { notMerged } from "./merge_once/not_merged";
 
 interface Input {
@@ -12,6 +13,12 @@ interface Input {
 interface Branch {
   /** The first word the delete script printed: deleted, skipped or failed. */
   outcome: "deleted" | "skipped" | "failed";
+}
+
+interface Release {
+  /** The first word of the last line the release script printed: released,
+   * skipped or failed. */
+  outcome: "released" | "skipped" | "failed";
 }
 
 interface MergeResult {
@@ -38,7 +45,6 @@ export default async function mergeOnce({ pr, sha }: Input) {
   if (refused_before) {
     return `Return: skipped ${pr}: refused before at ${sha}. No retry.`;
   }
-
   /** What happened when the subagent tried to merge the pull request? */
   const result: MergeResult = await request(
     delegate(model=`use haiku model`, task=`Merge the pull request ${pr}.
@@ -58,11 +64,12 @@ export default async function mergeOnce({ pr, sha }: Input) {
   if (result.merged) {
     /** What did the branch step answer: deleted, skipped or failed? */
     const branch: Branch = await deleteBranch(pr=pr);
+    /** What did the release step answer: released, skipped or failed? */
+    const release: Release = await releaseProgram(pr=pr);
     /** Did this merge make a new release of an installed program or tool? */
     const new_release: boolean = await request(`Answer yes only if this
       merge of ${pr} made a new release, such as a new version tag. A merge
-      alone is not a release.`);
-
+      alone is not a release. Released from the release step means yes.`);
     return afterMerge(pr=pr, new_release=new_release);
   }
 
