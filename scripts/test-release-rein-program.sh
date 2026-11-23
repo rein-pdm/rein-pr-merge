@@ -17,6 +17,11 @@ case "$*" in
   *" --jq .merge_commit_sha") echo "$FAKE_SHA" ;;
   *" --jq .base.ref") echo "$FAKE_BASE" ;;
   *" --jq .default_branch") echo "$FAKE_DEFAULT" ;;
+  *"/commits/"*" --jq .parents[0].sha") echo 1111111111111111111111111111111111111111 ;;
+  *"/contents/Cargo.toml?ref=1111111111111111111111111111111111111111"*)
+    [ "$FAKE_BASE_CARGO" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    [ "$FAKE_BASE_CARGO" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    printf '%s' "$FAKE_BASE_CARGO" | base64 ;;
   *"user --jq .login"*) echo "$FAKE_LOGIN" ;;
   *"user/memberships/orgs/"*)
     [ "$FAKE_ROLE" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
@@ -68,9 +73,14 @@ NOT_REIN_PKG='{"name":"p","version":"0.15.0","engines":{"node":">=20"},"files":[
 WS_CARGO=$(printf '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "0.1.6"\n')
 PKG_CARGO=$(printf '[package]\nname = "r"\nversion = "2.0.0"\n')
 NO_VER_CARGO=$(printf '[workspace]\nmembers = []\n')
+# The parent of the merge commit: the same version means no bump.
+OLD_WS_CARGO=$(printf '[workspace.package]\nversion = "0.1.5"\n')
+SAME_WS_CARGO=$WS_CARGO
 TAG_WF=$(printf 'on:\n  push:\n    tags: ["v*"]\n')
 LIST_WF=$(printf 'on:\n  push:\n    tags:\n      - "v*"\n')
 NO_TAG_WF=$(printf 'on: [push]\n')
+COMMENT_WF=$(printf 'on:\n  push:\n    # tags: ["v*"]\n    branches: [main]\n')
+BRANCH_LIST_WF=$(printf 'on:\n  push:\n    branches:\n      - v*\n')
 WF=.github/workflows/release.yml
 
 # check <name> <text the output must hold> <exit code> <url> [VAR=value ...]
@@ -81,7 +91,7 @@ check() {
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
     FAKE_BASE=main FAKE_DEFAULT=main \
-    FAKE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
+    FAKE_CARGO=missing FAKE_BASE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
     FAKE_LOGIN=o FAKE_ROLE=missing \
     FAKE_CARGO_INSTALL=ok \
     FAKE_INSTALL=ok "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
@@ -175,6 +185,23 @@ check "a [package] crate is released at its own version" 'released: v2.0.0' 0 "$
 check "a list-form v* tag workflow is released" 'released: v0.1.6' 0 "$PR" \
   FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
   FAKE_WORKFLOW_BODY="$LIST_WF"
+check "a rust version bumped from the parent is released" 'released: v0.1.6' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$OLD_WS_CARGO" \
+  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+check "a rust version not bumped from the parent is skipped" \
+  'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" \
+  FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+no_write "a rust version not bumped makes no tag and no install"
+check "an API error on the parent Cargo.toml fails" 'failed: read base Cargo.toml' 1 \
+  "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO=error \
+  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+no_write "a failed parent read makes no tag and no install"
+check "a v* tag only in a workflow comment is not a release" \
+  'skipped: no workflow releases on v* tags' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$COMMENT_WF"
+check "a v* list item under branches is not a release" \
+  'skipped: no workflow releases on v* tags' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$BRANCH_LIST_WF"
 check "a rust repo with no workflows is skipped" \
   'skipped: no workflow releases on v* tags' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO"

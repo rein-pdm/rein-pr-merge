@@ -7,7 +7,7 @@
 # is released, skipped or failed:
 #   skipped: not merged | not a rein program or a rust release |
 #     no workflow releases on v* tags | not an own repo (<owner>) |
-#     tag v<version> exists
+#     version <version> not bumped | tag v<version> exists
 #   released: v<version>
 #   failed: <reason>            (exit 1; the caller never retries)
 # A Rein program has a rein engine or a .rein entry in files in package.json.
@@ -20,6 +20,38 @@ set -euo pipefail
 errs="$(mktemp)"
 trap 'rm -f "$errs"' EXIT
 trap 'echo "failed: error at line $LINENO"; exit 1' ERR
+
+# Reads a workflow on stdin; true when a tags: list under it holds v*.
+# Comments are stripped first. Quotes are not matched, so the awk runs bare.
+on_v_tag() {
+  awk '
+    { line = $0; sub(/#.*$/, "", line) }
+    line ~ /^[ \t]*tags:/ {
+      if (line ~ /v[*]/) found = 1
+      tags = 1; indent = match(line, /[^ ]/); next
+    }
+    tags && line ~ /^[ \t]*-[ \t]*[^a-zA-Z0-9 \t]?v[*]/ { found = 1 }
+    tags && line ~ /^[ \t]*[^ \t-]/ && match(line, /[^ ]/) <= indent { tags = 0 }
+    END { exit !found }
+  '
+}
+
+# Reads a Cargo.toml on stdin; prints its [workspace.package] or [package] version.
+cargo_version() {
+  node -e '
+    const lines = require("fs").readFileSync(0, "utf8").split("\n");
+    let sec = "", ws = "", pk = "";
+    for (const raw of lines) {
+      const line = raw.replace(/#.*$/, "").trim();
+      const h = line.match(/^\[(.+)\]$/);
+      if (h) { sec = h[1].trim(); continue; }
+      const m = line.match(/^version\s*=\s*"([^"]*)"/);
+      if (m && sec === "workspace.package" && !ws) ws = m[1];
+      if (m && sec === "package" && !pk) pk = m[1];
+    }
+    console.log(ws || pk);
+  '
+}
 
 if [[ ! "${1:-}" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$ ]]; then
   echo "usage: release-rein-program.sh <pr-url>" >&2
@@ -108,8 +140,7 @@ if [[ -z "$kind" ]]; then
       exit 1
     fi
     wf_text="$(printf '%s' "$wf_b64" | base64 -d)"
-    if grep -Eq -e 'tags:.*v[*]' -e "^[[:space:]]*-[[:space:]]*[\"']?v[*]" \
-      <<<"$wf_text"; then
+    if on_v_tag <<<"$wf_text"; then
       releases=yes
       break
     fi
@@ -141,22 +172,27 @@ if [[ -z "$kind" ]]; then
   fi
 
   kind=rust
-  version="$(node -e '
-    const lines = require("fs").readFileSync(0, "utf8").split("\n");
-    let sec = "", ws = "", pk = "";
-    for (const raw of lines) {
-      const line = raw.replace(/#.*$/, "").trim();
-      const h = line.match(/^\[(.+)\]$/);
-      if (h) { sec = h[1].trim(); continue; }
-      const m = line.match(/^version\s*=\s*"([^"]*)"/);
-      if (m && sec === "workspace.package" && !ws) ws = m[1];
-      if (m && sec === "package" && !pk) pk = m[1];
-    }
-    console.log(ws || pk);
-  ' <<<"$cargo_toml")"
+  version="$(cargo_version <<<"$cargo_toml")"
   if [[ -z "$version" ]]; then
     echo "failed: no version in Cargo.toml"
     exit 1
+  fi
+
+  # A feature PR must bump the version: the parent of the merge commit
+  # must not already carry it. No Cargo.toml there means a new crate.
+  parent="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha)"
+  if old_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$parent" \
+    --jq .content 2>"$errs")"; then
+    old_version="$(printf '%s' "$old_b64" | base64 -d | cargo_version)"
+  elif grep -q 'HTTP 404' "$errs"; then
+    old_version=""
+  else
+    echo "failed: read base Cargo.toml: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  if [[ "$old_version" == "$version" ]]; then
+    echo "skipped: version $version not bumped"
+    exit 0
   fi
 fi
 tag="v$version"
