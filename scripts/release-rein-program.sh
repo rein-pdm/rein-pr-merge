@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-# Tag a merged PR's merge commit as v<version> and install that release with
-# rein, when the repo is a Rein program at that commit. Never moves a tag.
+# Tag a merged PR's merge commit as v<version> and install that release, when
+# the repo at that commit is a Rein program or a Rust repo whose workflow
+# publishes on v* tags. Never moves a tag.
 # Usage: release-rein-program.sh <pr-url>
 # Prints one line per step, then one result line. The first word of the result
 # is released, skipped or failed:
-#   skipped: not merged | not a rein program | tag v<version> exists
+#   skipped: not merged | not a rein program or a rust release |
+#     no workflow releases on v* tags | not an own repo (<owner>) |
+#     tag v<version> exists
 #   released: v<version>
 #   failed: <reason>            (exit 1; the caller never retries)
 # A Rein program has a rein engine or a .rein entry in files in package.json.
-# Needs node, which rein itself needs, to read package.json.
+# A Rust release has a version in Cargo.toml ([workspace.package], else
+# [package]) and a workflow with a tags: v* trigger; it installs with cargo.
+# A Rust repo releases only when the account owns it or is an admin of its org.
+# Needs node, which rein itself needs, to read package.json and Cargo.toml.
 set -euo pipefail
 
 errs="$(mktemp)"
@@ -20,6 +26,7 @@ if [[ ! "${1:-}" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$ ]]; th
   exit 2
 fi
 repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+name="${BASH_REMATCH[2]}"
 number="${BASH_REMATCH[3]}"
 
 merged="$(gh api "repos/$repo/pulls/$number" --jq .merged)"
@@ -43,36 +50,123 @@ if [[ -z "$sha" || "$sha" == null ]]; then
   exit 1
 fi
 
-# A repo with no package.json at the merge commit is not a Rein program.
-if ! content="$(gh api "repos/$repo/contents/package.json?ref=$sha" \
+# kind is rein, or rust when set below. A repo with no package.json at the
+# merge commit, or a package.json that is not a Rein program, may be a Rust one.
+kind=""
+if content="$(gh api "repos/$repo/contents/package.json?ref=$sha" \
   --jq .content 2>"$errs")"; then
-  if grep -q 'HTTP 404' "$errs"; then
-    echo "skipped: not a rein program"
-    exit 0
+  pkg="$(printf '%s' "$content" | base64 -d)"
+  facts="$(node -e '
+    const p = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    const files = Array.isArray(p.files) ? p.files : [];
+    const rein = Boolean(p.engines && p.engines.rein) ||
+      files.some((f) => String(f).endsWith(".rein"));
+    console.log(rein ? "rein" : "other");
+    console.log(p.version || "");
+  ' <<<"$pkg")"
+  if [[ "$(sed -n 1p <<<"$facts")" == rein ]]; then
+    kind=rein
+    version="$(sed -n 2p <<<"$facts")"
+    if [[ -z "$version" ]]; then
+      echo "failed: no version in package.json"
+      exit 1
+    fi
   fi
+elif ! grep -q 'HTTP 404' "$errs"; then
   echo "failed: read package.json: $(tr '\n' ' ' <"$errs")"
   exit 1
 fi
 
-pkg="$(printf '%s' "$content" | base64 -d)"
-facts="$(node -e '
-  const p = JSON.parse(require("fs").readFileSync(0, "utf8"));
-  const files = Array.isArray(p.files) ? p.files : [];
-  const rein = Boolean(p.engines && p.engines.rein) ||
-    files.some((f) => String(f).endsWith(".rein"));
-  console.log(rein ? "rein" : "other");
-  console.log(p.version || "");
-' <<<"$pkg")"
-if [[ "$(sed -n 1p <<<"$facts")" != rein ]]; then
-  echo "skipped: not a rein program"
-  exit 0
-fi
-version="$(sed -n 2p <<<"$facts")"
-if [[ -z "$version" ]]; then
-  echo "failed: no version in package.json"
-  exit 1
+if [[ -z "$kind" ]]; then
+  if ! cargo_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$sha" \
+    --jq .content 2>"$errs")"; then
+    if grep -q 'HTTP 404' "$errs"; then
+      echo "skipped: not a rein program or a rust release"
+      exit 0
+    fi
+    echo "failed: read Cargo.toml: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  cargo_toml="$(printf '%s' "$cargo_b64" | base64 -d)"
+
+  # A Rust repo releases only when a workflow runs on a v* tag push.
+  workflows=""
+  if ! workflows="$(gh api "repos/$repo/contents/.github/workflows?ref=$sha" \
+    --jq '.[].path' 2>"$errs")"; then
+    if ! grep -q 'HTTP 404' "$errs"; then
+      echo "failed: read workflows: $(tr '\n' ' ' <"$errs")"
+      exit 1
+    fi
+    workflows=""
+  fi
+  releases=no
+  while IFS= read -r wf; do
+    [[ -n "$wf" ]] || continue
+    if ! wf_b64="$(gh api "repos/$repo/contents/$wf?ref=$sha" --jq .content \
+      2>"$errs")"; then
+      echo "failed: read $wf: $(tr '\n' ' ' <"$errs")"
+      exit 1
+    fi
+    wf_text="$(printf '%s' "$wf_b64" | base64 -d)"
+    if grep -Eq -e 'tags:.*v[*]' -e "^[[:space:]]*-[[:space:]]*[\"']?v[*]" \
+      <<<"$wf_text"; then
+      releases=yes
+      break
+    fi
+  done <<<"$workflows"
+  if [[ "$releases" != yes ]]; then
+    echo "skipped: no workflow releases on v* tags"
+    exit 0
+  fi
+
+  # A workplace repo is never tagged: only an owned repo or an org admin.
+  owner="${repo%%/*}"
+  if ! login="$(gh api user --jq .login 2>"$errs")"; then
+    echo "failed: read login: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  if [[ "$owner" != "$login" ]]; then
+    if ! role="$(gh api "user/memberships/orgs/$owner" --jq .role \
+      2>"$errs")"; then
+      if ! grep -Eq 'HTTP (403|404)' "$errs"; then
+        echo "failed: read org role: $(tr '\n' ' ' <"$errs")"
+        exit 1
+      fi
+      role=none
+    fi
+    if [[ "$role" != admin ]]; then
+      echo "skipped: not an own repo ($owner)"
+      exit 0
+    fi
+  fi
+
+  kind=rust
+  version="$(node -e '
+    const lines = require("fs").readFileSync(0, "utf8").split("\n");
+    let sec = "", ws = "", pk = "";
+    for (const raw of lines) {
+      const line = raw.replace(/#.*$/, "").trim();
+      const h = line.match(/^\[(.+)\]$/);
+      if (h) { sec = h[1].trim(); continue; }
+      const m = line.match(/^version\s*=\s*"([^"]*)"/);
+      if (m && sec === "workspace.package" && !ws) ws = m[1];
+      if (m && sec === "package" && !pk) pk = m[1];
+    }
+    console.log(ws || pk);
+  ' <<<"$cargo_toml")"
+  if [[ -z "$version" ]]; then
+    echo "failed: no version in Cargo.toml"
+    exit 1
+  fi
 fi
 tag="v$version"
+
+if [[ "$kind" == rein ]]; then
+  install=(rein install -g "github:$repo#$tag")
+else
+  install=(cargo install --git "https://github.com/$repo" --tag "$tag" \
+    --locked "$name")
+fi
 
 # A 404 means the tag is free; any other error stops the release.
 if gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>"$errs"; then
@@ -92,8 +186,8 @@ fi
 echo "tagged: $tag on $sha"
 
 # The install exit code decides. A failed install leaves the tag in place.
-if ! rein install -g "github:$repo#$tag" >/dev/null 2>&1; then
-  echo "failed: tag $tag created; install it by hand: rein install -g github:$repo#$tag"
+if ! "${install[@]}" >/dev/null 2>&1; then
+  echo "failed: tag $tag created; install it by hand: ${install[*]}"
   exit 1
 fi
 echo "installed: $tag"
