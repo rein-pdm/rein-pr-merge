@@ -34,7 +34,10 @@ case "$*" in
     [ "$FAKE_CARGO" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     [ "$FAKE_CARGO" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     printf '%s' "$FAKE_CARGO" | base64 ;;
-  *"/contents/CHANGELOG.md?ref=1111111111111111111111111111111111111111"*)
+  *" --jq .base.sha") echo "$FAKE_BASE_SHA" ;;
+  *"/tags --paginate"*)
+    echo $FAKE_TAG_NAMES | tr ' ' '\n' ;;
+  *"/contents/CHANGELOG.md?ref=$FAKE_BASE_SHA"*)
     [ "$FAKE_BASE_LOG" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     printf '%s' "$FAKE_BASE_LOG" | base64 ;;
   *"/contents/CHANGELOG.md?"*)
@@ -63,7 +66,7 @@ cat >"$tmp/bin/rein" <<'STUB'
 echo "rein $*" >>"$LOG"
 if [ "$1" = list ]; then
   v=$(cat "$LOG.rein" 2>/dev/null || echo "$FAKE_INSTALLED")
-  [ -n "$v" ] && echo "user  $v  p  /fake/path"
+  [ -n "$v" ] && echo "user  $v  ${FAKE_LIST_NAME:-p}  /fake/path"
   exit 0
 fi
 tries=$(( $(cat "$LOG.tries" 2>/dev/null || echo 0) + 1 ))
@@ -124,6 +127,16 @@ DIGIT_WF=$(printf "on:\n  push:\n    tags:\n      - '[0-9]+.[0-9]+'\n")
 LOG_OLD=$(printf '# Changelog\n\n## [Unreleased]\n\n## [0.1.6] - 2026-11-01\n')
 LOG_NEW=$(printf '# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-11-24\n\n## [0.1.6] - 2026-11-01\n')
 LOG_UNRELEASED=$(printf '# Changelog\n\n## [Unreleased]\n\n- a fix\n\n## [0.1.6] - 2026-11-01\n')
+LOG_BACKFILL=$(printf '# Changelog\n\n## [0.1.6] - 2026-11-01\n\n## [0.1.5] - 2026-10-01\n')
+LOG_RENAMED=$(printf '# Changelog\n\n## [0.1.5] - 2026-11-24\n')
+LOG_MULTI=$(printf '# Changelog\n\n## [0.3.0] - 2026-11-24\n\n## [0.2.0] - 2026-11-23\n\n## [0.1.6] - 2026-11-01\n')
+# A release.yml that reads the version from the tag: GITHUB_REF_NAME in its env.
+REF_WF=$(printf 'on:\n  push:\n    tags: ["v*"]\nenv:\n  V: ${{ github.ref_name }}\n')
+V1_WF=$(printf "on:\n  push:\n    tags:\n      - v1.*\n")
+BANG_WF=$(printf "on:\n  push:\n    tags:\n      - '!v1.*'\n")
+VENDOR_WF=$(printf "on:\n  push:\n    tags:\n      - 'vendor-*'\n      - 'verified-*'\n")
+DOCKER_WF=$(printf 'on:\n  push:\n    branches: [main]\njobs:\n  b:\n    steps:\n      - with:\n          tags: v*\n')
+SCOPED_PKG='{"name":"@acme/p","version":"0.15.0","engines":{"rein":"^0.1.2"},"files":["**/*.rein"]}'
 WF=.github/workflows/release.yml
 
 # check <name> <text the output must hold> <exit code> <url> [VAR=value ...]
@@ -136,7 +149,8 @@ check() {
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
     FAKE_BASE=main FAKE_DEFAULT=main \
     FAKE_CARGO=missing FAKE_BASE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
-    FAKE_LOG=missing FAKE_BASE_LOG=missing \
+    FAKE_LOG=missing FAKE_BASE_LOG=missing FAKE_TAG_NAMES= \
+    FAKE_BASE_SHA=1111111111111111111111111111111111111111 \
     FAKE_LOGIN=o FAKE_ROLE=missing \
     FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
     FAKE_INSTALL=ok "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
@@ -182,7 +196,8 @@ no_install() {
 
 # installs <name> <count>: the last run made <count> install calls.
 installs() {
-  n=$(grep -c -e '^rein install' -e '^cargo install --git' "$tmp/log")
+  n=$(grep -c -e '^rein install' -e '^cargo install --git' \
+    -e '^cargo install --force --git' "$tmp/log")
   if [ "$n" = "$2" ]; then
     echo "ok   $1"
   else
@@ -257,6 +272,13 @@ check "a non-v regex list tag pattern is skipped" \
   FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$DIGIT_WF"
 no_install "a non-v regex tag pattern makes no install"
 
+check "a scoped package is read back by its name without the scope" \
+  'released: v0.15.0' 0 "$PR" FAKE_PKG="$SCOPED_PKG"
+check "a scoped package listed with its scope is read back" \
+  'released: v0.15.0' 0 "$PR" FAKE_PKG="$SCOPED_PKG" FAKE_LIST_NAME=@acme/p
+check "a scoped package that rein does not list fails the read back" \
+  'installed none not 0.15.0' 1 "$PR" FAKE_PKG="$SCOPED_PKG" FAKE_LIST_NAME=other
+
 check "a rust workspace with a v* tag workflow is released" 'released: v0.1.6' 0 \
   "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
   FAKE_WORKFLOW_BODY="$TAG_WF"
@@ -293,7 +315,7 @@ no_write "a rust version not bumped makes no tag and no install"
 check "an unbumped rust version takes the new CHANGELOG heading" \
   'released: v0.2.0 (tag only, release.yml publishes)' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_NEW" \
-  FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
 logged "the CHANGELOG version is tagged on the merge commit" \
   "-f ref=refs/tags/v0.2.0 -f sha=$SHA"
 no_install "a CHANGELOG tag-only release makes no cargo install"
@@ -315,6 +337,56 @@ check "a rust install that leaves the version is retried and released" \
   'released: v0.1.6' 0 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" \
   FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF" FAKE_CARGO_INSTALL=stale_once
 installs "a rust retry runs cargo twice" 2
+logged "a rust retry forces the install" \
+  'cargo install --force --git https://github.com/o/r --tag v0.1.6 --locked r'
+
+# A CHANGELOG version is released only when newer than the PR base and the tags.
+check "a changelog backfill below the base heading is skipped" \
+  'skipped: changelog version 0.1.5 not newer than 0.1.6' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_BACKFILL" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a changelog backfill makes no tag and no install"
+check "a renamed old heading is skipped" \
+  'skipped: changelog version 0.1.5 not newer than 0.1.6' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_RENAMED" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a renamed old heading makes no tag and no install"
+check "a changelog version below the newest v tag is skipped" \
+  'skipped: changelog version 0.2.0 not newer than 0.3.0' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_NEW" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES="v0.3.0 v0.2.0 v0.1.0" \
+  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a version below the newest v tag makes no tag and no install"
+check "the CHANGELOG is compared with the PR base, not the parent" \
+  'released: v0.2.0 (tag only, release.yml publishes)' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_NEW" \
+  FAKE_BASE_SHA=2222222222222222222222222222222222222222 FAKE_BASE_LOG="$LOG_OLD" \
+  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+check "several new headings tag the highest and note the rest" \
+  'note: ignored new headings: 0.2.0' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_MULTI" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+logged "several new headings tag the highest only" \
+  "-f ref=refs/tags/v0.3.0 -f sha=$SHA"
+check "a tag-only release whose workflow ignores the tag is skipped" \
+  'skipped: release workflow does not take the version from the tag' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
+  FAKE_LOG="$LOG_NEW" FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_WF"
+no_write "a tag-only release without the tag in the workflow makes no tag"
+
+# on.push.tags only: other tags keys, negations and vendor-like names never count.
+check "a docker with: tags key is not a release" \
+  'skipped: no workflow releases on v* tags' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$DOCKER_WF"
+check "vendor-* and verified-* tags are not releases" \
+  'skipped: no workflow releases on v* tags' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$VENDOR_WF"
+check "a negated !v1.* tag is not a release" \
+  'skipped: no workflow releases on v* tags' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$BANG_WF"
+check "a v1.* list tag is a release" 'released: v0.1.6' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$V1_WF"
 check "an API error on the parent Cargo.toml fails" 'failed: read base Cargo.toml' 1 \
   "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO=error \
   FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"

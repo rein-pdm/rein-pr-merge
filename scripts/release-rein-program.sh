@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
 # Tag a merged PR's merge commit as v<version> and install that release, when
 # the repo at that commit is a Rein program or a Rust repo whose workflow
-# publishes on v* tags. Never moves a tag.
+# publishes on v tags. Never moves a tag.
 # Usage: release-rein-program.sh <pr-url>
 # Prints one line per step, then one result line. The first word of the result
 # is released, skipped or failed:
-#   skipped: not merged | not a rein program or a rust release |
-#     no workflow releases on v* tags | not an own repo (<owner>) |
-#     version <version> not bumped | tag v<version> exists
+#   skipped: not merged | not merged into <default> |
+#     not a rein program or a rust release | no workflow releases on v* tags |
+#     not an own repo (<owner>) | version <version> not bumped |
+#     changelog version <X.Y.Z> not newer than <highest> |
+#     release workflow does not take the version from the tag |
+#     tag v<version> exists
 #   released: v<version>
 #   released: v<version> (tag only, release.yml publishes)
 #   failed: <reason>            (exit 1; the caller never retries)
+# Step lines before the result: tagged: v<version> on <sha>, and
+# note: ignored new headings: <X.Y.Z, ...> when a merge adds several headings.
 # A Rein program has a rein engine or a .rein entry in files in package.json.
 # A Rust release has a version in Cargo.toml ([workspace.package], else
-# [package]) and a workflow with a tags: v* trigger; it installs with cargo.
+# [package]) and a workflow with a tags: v trigger; it installs with cargo.
 # When the merge leaves that version unchanged and adds a CHANGELOG.md heading
-# ## [X.Y.Z], the heading is the version and only the tag is made.
+# ## [X.Y.Z], the highest such heading is the version and only the tag is made.
+# That heading must be higher than every heading of the PR base and than the
+# newest v tag, and the release workflow must read the version from the tag.
 # A Rust repo releases only when the account owns it or is an admin of its org.
 # Needs node, which rein itself needs, to read package.json and Cargo.toml.
 set -euo pipefail
@@ -24,23 +31,41 @@ errs="$(mktemp)"
 trap 'rm -f "$errs"' EXIT
 trap 'echo "failed: error at line $LINENO"; exit 1' ERR
 
-# Reads a workflow on stdin; true when a tags: list under it holds a v tag, a
-# literal v* or a pattern such as v[0-9]+.[0-9]+.[0-9]+. Comments are stripped
-# first. Quotes are optional, so the awk runs bare.
+# Reads a workflow on stdin; true when on.push.tags lists a v release tag: v*,
+# or v then a digit, [ or * (v[0-9]+.[0-9]+.[0-9]+, v1.*). Other keys named
+# tags (docker with: tags:) and ! negations never count. Indentation tells the
+# nesting; quotes are stripped from each value.
 on_v_tag() {
-  awk '
-    { line = $0; sub(/#.*$/, "", line) }
-    line ~ /^[ \t]*tags:/ {
-      if (line ~ /(^|[^a-zA-Z0-9])v[*]/) found = 1
-      if (line ~ /^[ \t]*tags:[ \t]*\[/) {
-        items = line; sub(/^[^[]*\[/, "", items); sub(/\].*$/, "", items)
-        n = split(items, list, ",")
-        for (i = 1; i <= n; i++) if (list[i] ~ /^[ \t]*[^a-zA-Z0-9 \t]?v/) found = 1
-      }
-      tags = 1; indent = match(line, /[^ ]/); next
+  awk -v sq="'" '
+    BEGIN { on_ind = -1; push_ind = -1; tags = 0 }
+    function ind_of(s) { return match(s, /[^ ]/) - 1 }
+    function check(v) {
+      gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/"/, "", v); gsub(sq, "", v)
+      if (v ~ /^v[0-9*[]/) found = 1
     }
-    tags && line ~ /^[ \t]*-[ \t]*[^a-zA-Z0-9 \t]?v/ { found = 1 }
-    tags && line ~ /^[ \t]*[^ \t-]/ && match(line, /[^ ]/) <= indent { tags = 0 }
+    { line = $0; sub(/#.*$/, "", line) }
+    line ~ /^[ \t]*$/ { next }
+    line ~ /^[ \t]*-/ {
+      if (tags && ind_of(line) >= tags_ind) { item = line; sub(/^[ \t]*-/, "", item); check(item) }
+      next
+    }
+    {
+      ind = ind_of(line)
+      if (on_ind >= 0 && ind <= on_ind && line !~ /^[ \t]*on:/) on_ind = -1
+      if (push_ind >= 0 && ind <= push_ind && line !~ /^[ \t]*push:/) push_ind = -1
+      if (tags && ind <= tags_ind) tags = 0
+      if (line ~ /^[ \t]*on:/) { on_ind = ind; push_ind = -1; next }
+      if (on_ind >= 0 && line ~ /^[ \t]*push:/ && ind > on_ind) { push_ind = ind; next }
+      if (push_ind >= 0 && line ~ /^[ \t]*tags:/ && ind > push_ind) {
+        tags_ind = ind; val = line; sub(/^[ \t]*tags:[ \t]*/, "", val)
+        if (val ~ /^\[/) {
+          sub(/^\[/, "", val); sub(/\].*$/, "", val)
+          n = split(val, items, ","); for (i = 1; i <= n; i++) check(items[i])
+        } else if (val != "") check(val)
+        else tags = 1
+        next
+      }
+    }
     END { exit !found }
   '
 }
@@ -48,6 +73,17 @@ on_v_tag() {
 # Reads CHANGELOG.md text on stdin; prints its X.Y.Z headings, top first.
 changelog_versions() {
   sed -n 's/^## \[\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\].*$/\1/p'
+}
+
+# Reads version lines on stdin; prints the highest, or nothing.
+highest() {
+  sed '/^$/d' | sort -V | tail -1
+}
+
+# True when version $1 is higher than $2, or $2 is empty.
+is_newer() {
+  [[ -z "$2" ]] && return 0
+  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | highest)" == "$1" ]]
 }
 
 # Sets log_text to CHANGELOG.md at a ref; empty when the file is absent.
@@ -97,10 +133,13 @@ cargo_version() {
 }
 
 # Prints the installed version (no v) of the program or crate, or nothing.
+# rein lists a scoped package by its full name or without the @scope/ part.
 installed_version() {
   if [[ "$kind" == rein ]]; then
-    { rein list -l "$pkg_name" 2>/dev/null || true; } |
-      awk -v n="$pkg_name" '$1 == "user" && $3 == n { print $2; exit }'
+    local short="${pkg_name#@*/}"
+    { rein list -l 2>/dev/null || true; } |
+      awk -v n="$pkg_name" -v s="$short" \
+        '$1 == "user" && ($3 == n || $3 == s) { print $2; exit }'
   else
     { cargo install --list 2>/dev/null || true; } | awk -v c="$crate" '
       /^[^ \t]/ && $1 == c { v = $2; sub(/:$/, "", v); sub(/^v/, "", v); print v; exit }'
@@ -181,7 +220,7 @@ if [[ -z "$kind" ]]; then
   fi
   cargo_toml="$(printf '%s' "$cargo_b64" | base64 -d)"
 
-  # A Rust repo releases only when a workflow runs on a v* tag push.
+  # A Rust repo releases only when a workflow runs on a v tag push.
   workflows=""
   if ! workflows="$(gh api "repos/$repo/contents/.github/workflows?ref=$sha" \
     --jq '.[].path' 2>"$errs")"; then
@@ -192,6 +231,7 @@ if [[ -z "$kind" ]]; then
     workflows=""
   fi
   releases=no
+  release_wf=""
   while IFS= read -r wf; do
     [[ -n "$wf" ]] || continue
     if ! wf_b64="$(gh api "repos/$repo/contents/$wf?ref=$sha" --jq .content \
@@ -202,6 +242,7 @@ if [[ -z "$kind" ]]; then
     wf_text="$(printf '%s' "$wf_b64" | base64 -d)"
     if on_v_tag <<<"$wf_text"; then
       releases=yes
+      release_wf="$wf_text"
       break
     fi
   done <<<"$workflows"
@@ -254,27 +295,67 @@ if [[ -z "$kind" ]]; then
     echo "failed: read base Cargo.toml: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
+
   # A release.yml that sets the version from the tag keeps Cargo.toml fixed; the
-  # new CHANGELOG heading names the version instead. Only a heading the merge
-  # adds counts, the top one when several.
+  # new CHANGELOG headings name the version instead. The PR base is compared,
+  # not the parent of the merge commit, so a rebase merge sees the whole PR.
   tag_only=""
   if [[ "$old_version" == "$version" ]]; then
+    if ! base_sha="$(gh api "repos/$repo/pulls/$number" --jq .base.sha \
+      2>"$errs")"; then
+      echo "failed: read PR base: $(tr '\n' ' ' <"$errs")"
+      exit 1
+    fi
     read_changelog "$sha"
     now_log="$log_text"
-    read_changelog "$parent"
-    new_version=""
+    read_changelog "$base_sha"
+    base_log="$log_text"
+    base_versions="$(changelog_versions <<<"$base_log")"
+    new_versions=""
     while IFS= read -r v; do
       [[ -n "$v" ]] || continue
-      if ! grep -qxF -- "$v" <<<"$(changelog_versions <<<"$log_text")"; then
-        new_version="$v"
-        break
+      if ! grep -qxF -- "$v" <<<"$base_versions"; then
+        new_versions+="$v"$'\n'
       fi
     done <<<"$(changelog_versions <<<"$now_log")"
-    if [[ -z "$new_version" ]]; then
+    if [[ -z "$new_versions" ]]; then
       echo "skipped: version $version not bumped"
       exit 0
     fi
-    version="$new_version"
+    version="$(printf '%s' "$new_versions" | highest)"
+
+    # The floor: the highest base heading or v tag. A backfill, a renamed
+    # heading or an old version is never released.
+    if ! tag_names="$(gh api "repos/$repo/tags" --paginate --jq '.[].name' \
+      2>"$errs")"; then
+      echo "failed: read tags: $(tr '\n' ' ' <"$errs")"
+      exit 1
+    fi
+    tag_max="$(sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' \
+      <<<"$tag_names" | highest)"
+    floor="$(printf '%s\n%s\n' "$(highest <<<"$base_versions")" "$tag_max" |
+      highest)"
+    if ! is_newer "$version" "$floor"; then
+      echo "skipped: changelog version $version not newer than $floor"
+      exit 0
+    fi
+
+    # The tag-only release publishes from release.yml, which must read the
+    # version from the tag.
+    if ! grep -qE 'GITHUB_REF|github\.ref' <<<"$release_wf"; then
+      echo "skipped: release workflow does not take the version from the tag"
+      exit 0
+    fi
+
+    ignored=""
+    while IFS= read -r v; do
+      if [[ -n "$v" && "$v" != "$version" ]]; then
+        ignored+="${ignored:+, }$v"
+      fi
+    done <<<"$new_versions"
+    if [[ -n "$ignored" ]]; then
+      echo "note: ignored new headings: $ignored"
+    fi
     tag_only=yes
   fi
 fi
@@ -282,8 +363,12 @@ tag="v$version"
 
 if [[ "$kind" == rein ]]; then
   install=(rein install -g "github:$repo#$tag")
+  retry=("${install[@]}")
 else
   install=(cargo install --git "https://github.com/$repo" --tag "$tag" \
+    --locked "$crate")
+  # The retry forces the install: cargo skips a crate it already holds.
+  retry=(cargo install --force --git "https://github.com/$repo" --tag "$tag" \
     --locked "$crate")
 fi
 
@@ -315,8 +400,13 @@ fi
 # leaves the tag in place.
 install_out=""
 found=""
-for _ in 1 2; do
-  if ! attempt_out="$("${install[@]}" 2>&1)"; then
+for attempt in 1 2; do
+  if [[ "$attempt" == 2 ]]; then
+    cmd=("${retry[@]}")
+  else
+    cmd=("${install[@]}")
+  fi
+  if ! attempt_out="$("${cmd[@]}" 2>&1)"; then
     install_out+="$attempt_out"$'\n'
     echo "failed: tag $tag created; install it by hand: ${install[*]}"
     printf '%s\n' "$install_out"
