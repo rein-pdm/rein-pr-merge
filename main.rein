@@ -8,9 +8,10 @@ interface Input {
 
 /**
  * The author gate runs first, before any other step acts on the pull request.
- * Only the account this agent acts as, or a pull request the user asked to
- * merge, goes on to the checks and the merge. Any other pull request gets one
- * skip note for its head, then the claim is released.
+ * Only the account this agent acts as, a pull request the user asked to merge,
+ * or a pull request in the user's own personal repository goes on to the
+ * checks and the merge. Any other pull request gets one skip note for its
+ * head, then the claim is released.
  */
 export default async function mergeNow({ pr }: Input) {
   /** Is the author of the PR the GitHub account you act as? */
@@ -30,6 +31,19 @@ export default async function mergeNow({ pr }: Input) {
     count.`);
 
   if (merge_asked) {
+    return prepare(pr=pr);
+  }
+
+  /** Is the repository the user's own personal project? */
+  const personal_repo: boolean = await request(`Run these two lines in one
+    bash call, with <owner/repo> from ${pr}:
+    P="$(readlink -f ~/.config/rein/programs/npm/node_modules/code-freeze)"
+    bash "$P/scripts/personal-repo.sh" <owner/repo>
+    Answer yes only when it prints exactly true: the repository is owned by
+    the account you act as, a personal project, not a workplace. Answer no
+    when it prints false or fails.`);
+
+  if (personal_repo) {
     return prepare(pr=pr);
   }
 

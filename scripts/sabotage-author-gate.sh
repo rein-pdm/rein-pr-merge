@@ -13,7 +13,7 @@ if cmp -s "$root/main.rein" "$tmp/main.rein"; then
   exit 1
 fi
 if (cd "$tmp" && sh scripts/test-flow-rules.sh) |
-  grep -q '^FAIL a PR by another author never reaches the merge unless asked'; then
+  grep -q '^FAIL a PR by another author never reaches the merge unless asked or personal'; then
   echo "sabotage fails as expected: the author gate walk catches the flip"
   exit 0
 fi
