@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Print true only when the author of a PR is the GitHub account gh acts as.
-# Any other case prints false and exits 0: a bad URL, an API error, or an
-# empty login on either side. Fail closed: no output is ever a yes.
-# Usage: own-pr.sh <pr-url>
-if [[ ! "${1:-}" =~ ^https://github\.com/[^/]+/[^/]+/pull/[0-9]+/?$ ]]; then
-  echo "usage: own-pr.sh <pr-url>" >&2
-  echo false
-  exit 0
+# An API error or an empty login on either side prints false and exits 0.
+# A PR that is not a URL or owner/repo#N prints nothing and exits 2.
+# Fail closed: no output is ever a yes.
+# Usage: own-pr.sh <pr-url | owner/repo#N>
+dir="$(cd "$(dirname "$0")" && pwd)"
+if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
+  echo "usage: own-pr.sh <pr-url | owner/repo#N>" >&2
+  exit 2
 fi
-author="$(gh pr view "$1" --json author --jq .author.login 2>/dev/null || true)"
+author="$(gh pr view "$url" --json author --jq .author.login 2>/dev/null || true)"
 me="$(gh api user --jq .login 2>/dev/null || true)"
 if [[ -n "$author" && -n "$me" && "$author" == "$me" ]]; then
   echo true

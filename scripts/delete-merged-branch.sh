@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Delete the head branch of a merged PR, after its open child PRs point at the
 # default branch, so that the delete does not close them.
-# Usage: delete-merged-branch.sh <pr-url>
+# Usage: delete-merged-branch.sh <pr-url | owner/repo#N>
 # Prints one line per step, then one result line. The first word of the result
 # is deleted, skipped or failed:
 #   skipped: not merged | fork branch | default branch
@@ -12,10 +12,12 @@ set -euo pipefail
 
 trap 'echo "failed: error at line $LINENO"; exit 1' ERR
 
-if [[ ! "${1:-}" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$ ]]; then
-  echo "usage: delete-merged-branch.sh <pr-url>" >&2
+dir="$(cd "$(dirname "$0")" && pwd)"
+if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
+  echo "usage: delete-merged-branch.sh <pr-url | owner/repo#N>" >&2
   exit 2
 fi
+[[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
 repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 number="${BASH_REMATCH[3]}"
 

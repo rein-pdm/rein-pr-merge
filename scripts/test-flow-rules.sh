@@ -651,11 +651,30 @@ never "a noted skip posts no second note" \
   --answer $S.noted=true --answer $S/release_claim.released=true
 expect "a skip whose claim is not released says so" 'could not be released' \
   --entry $S --answer $S.noted=true --answer $S/release_claim.released=false
-# own-pr.sh fails closed: a URL that is not a pull request prints false.
-case $(sh scripts/own-pr.sh https://example.invalid/x) in
-  false) echo "ok   own-pr.sh prints false for a url that is not a pull request" ;;
-  *) echo "FAIL own-pr.sh prints false for a url that is not a pull request"; fail=1 ;;
+# own-pr.sh fails closed: a URL that is not a pull request prints nothing and
+# exits 2, so it is never read as an answer.
+out=$(bash scripts/own-pr.sh https://example.invalid/x 2>/dev/null); rc=$?
+if [ "$rc" = 2 ] && [ -z "$out" ]; then
+  echo "ok   own-pr.sh exits 2 with no output for a url that is not a pull request"
+else
+  echo "FAIL own-pr.sh exits 2 with no output for a url that is not a pull request: exit $rc, out '$out'"; fail=1
+fi
+# pr-url.sh accepts a URL and owner/repo#N, and rejects anything else.
+case $(bash scripts/pr-url.sh 'o/r#7') in
+  https://github.com/o/r/pull/7) echo "ok   pr-url.sh accepts owner/repo#N" ;;
+  *) echo "FAIL pr-url.sh accepts owner/repo#N"; fail=1 ;;
 esac
+case $(bash scripts/pr-url.sh https://github.com/o/r/pull/7/) in
+  https://github.com/o/r/pull/7) echo "ok   pr-url.sh accepts a PR URL" ;;
+  *) echo "FAIL pr-url.sh accepts a PR URL"; fail=1 ;;
+esac
+if out=$(bash scripts/pr-url.sh 'o/r#x'); then
+  echo "FAIL pr-url.sh rejects o/r#x"; fail=1
+elif [ -n "$out" ]; then
+  echo "FAIL pr-url.sh prints nothing for o/r#x"; fail=1
+else
+  echo "ok   pr-url.sh rejects o/r#x with no output"
+fi
 
 # Code freeze: a ready PR whose base branch is under a code freeze is held
 # before the merge. The check runs after the draft check and before the
