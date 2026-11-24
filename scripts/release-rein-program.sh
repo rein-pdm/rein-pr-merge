@@ -9,6 +9,8 @@
 #     not a rein program or a rust release | no workflow releases on v* tags |
 #     not an own repo (<owner>) | version <version> not bumped |
 #     changelog version <X.Y.Z> not newer than <highest> |
+#     changelog version <X.Y.Z> below cargo version <V> |
+#     first release needs a tag or a CHANGELOG heading to compare with |
 #     release workflow does not take the version from the tag |
 #     tag v<version> exists
 #   released: v<version>
@@ -35,6 +37,8 @@ trap 'echo "failed: error at line $LINENO"; exit 1' ERR
 # or v then a digit, [ or * (v[0-9]+.[0-9]+.[0-9]+, v1.*). Other keys named
 # tags (docker with: tags:) and ! negations never count. Indentation tells the
 # nesting; quotes are stripped from each value.
+# Not parsed, so they fail safe (no release): flow style (on: {push: ...}), a
+# quoted "on": key, and CRLF line endings. The last one is refused outright.
 on_v_tag() {
   awk -v sq="'" '
     BEGIN { on_ind = -1; push_ind = -1; tags = 0 }
@@ -43,7 +47,8 @@ on_v_tag() {
       gsub(/^[ \t]+|[ \t]+$/, "", v); gsub(/"/, "", v); gsub(sq, "", v)
       if (v ~ /^v[0-9*[]/) found = 1
     }
-    { line = $0; sub(/#.*$/, "", line) }
+    index($0, "\r") { crlf = 1 }
+    { line = $0; sub(/(^|[ \t])#.*$/, "", line) }
     line ~ /^[ \t]*$/ { next }
     line ~ /^[ \t]*-/ {
       if (tags && ind_of(line) >= tags_ind) { item = line; sub(/^[ \t]*-/, "", item); check(item) }
@@ -66,6 +71,19 @@ on_v_tag() {
         next
       }
     }
+    END { exit !(found && !crlf) }
+  '
+}
+
+# Reads a workflow on stdin; true when a value derives the version from the
+# tag: GITHUB_REF_NAME, github.ref_name or refs/tags/. Comments are stripped
+# first. A concurrency group, an if: condition and GITHUB_REF_TYPE never count,
+# so a workflow that only groups runs by ref does not pass.
+takes_version_from_tag() {
+  awk '
+    { line = $0; sub(/(^|[ \t])#.*$/, "", line) }
+    line ~ /^[ \t-]*(group|if|concurrency):/ { next }
+    line ~ /GITHUB_REF_NAME|github\.ref_name|refs\/tags\// { found = 1 }
     END { exit !found }
   '
 }
@@ -230,8 +248,10 @@ if [[ -z "$kind" ]]; then
     fi
     workflows=""
   fi
+  # Every v-tag workflow is read. The tag-only release needs one of them to
+  # derive the version from the tag: that one publishes.
   releases=no
-  release_wf=""
+  proves=no
   while IFS= read -r wf; do
     [[ -n "$wf" ]] || continue
     if ! wf_b64="$(gh api "repos/$repo/contents/$wf?ref=$sha" --jq .content \
@@ -242,8 +262,9 @@ if [[ -z "$kind" ]]; then
     wf_text="$(printf '%s' "$wf_b64" | base64 -d)"
     if on_v_tag <<<"$wf_text"; then
       releases=yes
-      release_wf="$wf_text"
-      break
+      if takes_version_from_tag <<<"$wf_text"; then
+        proves=yes
+      fi
     fi
   done <<<"$workflows"
   if [[ "$releases" != yes ]]; then
@@ -299,6 +320,8 @@ if [[ -z "$kind" ]]; then
   # A release.yml that sets the version from the tag keeps Cargo.toml fixed; the
   # new CHANGELOG headings name the version instead. The PR base is compared,
   # not the parent of the merge commit, so a rebase merge sees the whole PR.
+  # shortcut: pulls base.sha can be older than the merge base of a squash
+  # merge; the floor and the Cargo check still bound what is tagged.
   tag_only=""
   if [[ "$old_version" == "$version" ]]; then
     if ! base_sha="$(gh api "repos/$repo/pulls/$number" --jq .base.sha \
@@ -322,6 +345,7 @@ if [[ -z "$kind" ]]; then
       echo "skipped: version $version not bumped"
       exit 0
     fi
+    cargo_ver="$version"
     version="$(printf '%s' "$new_versions" | highest)"
 
     # The floor: the highest base heading or v tag. A backfill, a renamed
@@ -335,14 +359,25 @@ if [[ -z "$kind" ]]; then
       <<<"$tag_names" | highest)"
     floor="$(printf '%s\n%s\n' "$(highest <<<"$base_versions")" "$tag_max" |
       highest)"
-    if ! is_newer "$version" "$floor"; then
+    # With no base heading and no tag there is nothing to compare with: only
+    # the heading that equals the Cargo version may release.
+    if [[ -z "$floor" ]]; then
+      if [[ "$version" != "$cargo_ver" ]]; then
+        echo "skipped: first release needs a tag or a CHANGELOG heading to compare with"
+        exit 0
+      fi
+    elif ! is_newer "$version" "$floor"; then
       echo "skipped: changelog version $version not newer than $floor"
       exit 0
     fi
+    if [[ "$version" != "$cargo_ver" ]] && ! is_newer "$version" "$cargo_ver"; then
+      echo "skipped: changelog version $version below cargo version $cargo_ver"
+      exit 0
+    fi
 
-    # The tag-only release publishes from release.yml, which must read the
-    # version from the tag.
-    if ! grep -qE 'GITHUB_REF|github\.ref' <<<"$release_wf"; then
+    # The tag-only release publishes from release.yml: one v-tag workflow must
+    # read the version from the tag.
+    if [[ "$proves" != yes ]]; then
       echo "skipped: release workflow does not take the version from the tag"
       exit 0
     fi

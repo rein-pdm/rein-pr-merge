@@ -43,6 +43,8 @@ case "$*" in
   *"/contents/CHANGELOG.md?"*)
     [ "$FAKE_LOG" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     printf '%s' "$FAKE_LOG" | base64 ;;
+  *"/contents/.github/workflows/ci.yml?"*)
+    printf '%s' "$FAKE_CI_BODY" | base64 ;;
   *"/contents/.github/workflows/"*)
     printf '%s' "$FAKE_WORKFLOW_BODY" | base64 ;;
   *"/contents/.github/workflows?"*)
@@ -137,6 +139,18 @@ BANG_WF=$(printf "on:\n  push:\n    tags:\n      - '!v1.*'\n")
 VENDOR_WF=$(printf "on:\n  push:\n    tags:\n      - 'vendor-*'\n      - 'verified-*'\n")
 DOCKER_WF=$(printf 'on:\n  push:\n    branches: [main]\njobs:\n  b:\n    steps:\n      - with:\n          tags: v*\n')
 SCOPED_PKG='{"name":"@acme/p","version":"0.15.0","engines":{"rein":"^0.1.2"},"files":["**/*.rein"]}'
+# Workflows that do not derive the version from the tag. Each is a v-tag release.
+CI_REF=$(printf "on:\n  push:\n    tags: ['v*']\nconcurrency: \${{ github.ref }}\n")
+CONC_GROUP_WF=$(printf "on:\n  push:\n    tags: ['v*']\nconcurrency:\n  group: rel-\${{ github.ref }}\n")
+IF_REF_WF=$(printf "on:\n  push:\n    tags: ['v*']\njobs:\n  r:\n    if: github.ref == 'refs/tags/v1'\n")
+TYPE_WF=$(printf "on:\n  push:\n    tags: ['v*']\nenv:\n  T: \$GITHUB_REF_TYPE\n")
+MAIN_WF=$(printf "on:\n  push:\n    tags: ['v*']\njobs:\n  r:\n    if: github.ref == 'refs/heads/main'\n")
+# Derive the version from the tag in another form.
+POS_REFS_WF=$(printf "on:\n  push:\n    tags: ['v*']\nenv:\n  V: \${GITHUB_REF#refs/tags/v}\n")
+# Changelogs with a lower base heading, and a first release with no base at all.
+LOG_014=$(printf '# Changelog\n\n## [0.1.4] - 2026-10-01\n')
+LOG_015=$(printf '# Changelog\n\n## [0.1.5] - 2026-11-01\n\n## [0.1.4] - 2026-10-01\n')
+LOG_FIRST=$(printf '# Changelog\n\n## [0.1.6] - 2026-11-01\n')
 WF=.github/workflows/release.yml
 
 # check <name> <text the output must hold> <exit code> <url> [VAR=value ...]
@@ -149,7 +163,7 @@ check() {
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
     FAKE_BASE=main FAKE_DEFAULT=main \
     FAKE_CARGO=missing FAKE_BASE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
-    FAKE_LOG=missing FAKE_BASE_LOG=missing FAKE_TAG_NAMES= \
+    FAKE_LOG=missing FAKE_BASE_LOG=missing FAKE_TAG_NAMES= FAKE_CI_BODY= \
     FAKE_BASE_SHA=1111111111111111111111111111111111111111 \
     FAKE_LOGIN=o FAKE_ROLE=missing \
     FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
@@ -271,6 +285,55 @@ check "a non-v regex list tag pattern is skipped" \
   'skipped: no workflow releases on v* tags' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$DIGIT_WF"
 no_install "a non-v regex tag pattern makes no install"
+
+# ref_check <name> <want> <workflow text>: a tag-only release of one workflow.
+ref_check() {
+  check "$1" "$2" 0 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" \
+    FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_NEW" FAKE_BASE_LOG="$LOG_OLD" \
+    FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$3"
+}
+SKIP_REF='skipped: release workflow does not take the version from the tag'
+ref_check "a tag-only release is proved by GITHUB_REF_NAME" \
+  'released: v0.2.0 (tag only, release.yml publishes)' "$REF_WF"
+ref_check "a GITHUB_REF tag strip is a proof" \
+  'released: v0.2.0 (tag only, release.yml publishes)' "$POS_REFS_WF"
+ref_check "a concurrency group on github.ref is no proof" "$SKIP_REF" "$CI_REF"
+ref_check "a concurrency group key on github.ref is no proof" "$SKIP_REF" "$CONC_GROUP_WF"
+ref_check "an if on a refs/tags condition is no proof" "$SKIP_REF" "$IF_REF_WF"
+ref_check "GITHUB_REF_TYPE alone is no proof" "$SKIP_REF" "$TYPE_WF"
+ref_check "a refs/heads main condition is no proof" "$SKIP_REF" "$MAIN_WF"
+
+# ci.yml sorts before release.yml: a proof in any v-tag workflow counts.
+check "a proving release.yml beside a concurrency-only ci.yml is released" \
+  'released: v0.2.0 (tag only, release.yml publishes)' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_NEW" \
+  FAKE_BASE_LOG="$LOG_OLD" \
+  FAKE_WORKFLOWS="$(printf '.github/workflows/ci.yml\n.github/workflows/release.yml')" \
+  FAKE_CI_BODY="$CI_REF" FAKE_WORKFLOW_BODY="$REF_WF"
+check "a ci.yml with github.ref and no other workflow is skipped" "$SKIP_REF" 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
+  FAKE_LOG="$LOG_NEW" FAKE_BASE_LOG="$LOG_OLD" \
+  FAKE_WORKFLOWS=".github/workflows/ci.yml" FAKE_CI_BODY="$CI_REF"
+
+# With no base heading and no tag, only the heading equal to the Cargo version
+# may release.
+check "a first release with a heading above the Cargo version is skipped" \
+  'skipped: first release needs a tag or a CHANGELOG heading to compare with' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
+  FAKE_LOG="$LOG_NEW" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a first release with a higher heading makes no tag"
+check "a first release whose heading equals the Cargo version is tagged" \
+  'released: v0.1.6 (tag only, release.yml publishes)' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
+  FAKE_LOG="$LOG_FIRST" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+
+# The heading must not be lower than the Cargo version.
+check "a heading below the Cargo version is skipped" \
+  'skipped: changelog version 0.1.5 below cargo version 0.1.6' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
+  FAKE_LOG="$LOG_015" FAKE_BASE_LOG="$LOG_014" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a heading below the Cargo version makes no tag"
 
 check "a scoped package is read back by its name without the scope" \
   'released: v0.15.0' 0 "$PR" FAKE_PKG="$SCOPED_PKG"
