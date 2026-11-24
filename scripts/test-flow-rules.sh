@@ -14,6 +14,10 @@ README_NONE="track_points/project.readme={\"read\":true,\"names_jira\":false,\"k
 ISSUES_ON="track_points/project.tracker={\"github_issues\":true,\"checked\":true}"
 NO_ISSUES="track_points/project.tracker={\"github_issues\":false,\"checked\":true}"
 UNREADABLE="track_points/project.tracker={\"github_issues\":false,\"checked\":false}"
+GI=track_points/project/github_issue
+GI_POINTS="$GI.points={\"open\":true,\"place\":\"owner/repo\",\"body\":\"- L1 a.ts:1 link\"}"
+GI_ISSUE="$GI.issue={\"created\":true,\"reused\":false,\"key\":\"owner/repo#7\",\"url\":\"https://github.com/owner/repo/issues/7\"}"
+GI_LINKED="$GI.linked={\"tracked\":true}"
 # owner <ready_asked> <merge_untracked>: the typed answer of track_points.owner.
 owner() {
   printf 'track_points.owner={"ready_asked":%s,"merge_untracked":%s}' "$1" "$2"
@@ -53,17 +57,18 @@ expect "the merge keeps its branch for the delete step" \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' \
   --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer track_points/project/github_issue.tracked=true \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false \
   --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
 
 # Open review points go to the PR's tracker. Only a repo that tracks its
 # work in GitHub issues gets one follow-up issue per PR, not one per point.
-expect "open points go to one follow-up issue" \
-  'in one follow-up issue, never one issue per point' \
+expect "open points go to issue-creation for one follow-up issue" \
+  'track_points/project/github_issue.issue>@issue-creation/track_follow_ups/github' \
   --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON"
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" \
+  --answer "$GI_POINTS"
 # A review point about the PR's own title or body is fixed on the PR with
 # gh pr edit, never tracked as an issue: after the merge the text is history.
 # never <name> <text it must not hold> <text it must hold> <rein step args>
@@ -167,10 +172,38 @@ expect "post rule: Jira link comment" "$RULE" \
   --entry track_points/jira --input key=K
 expect "post rule: issue link comment" "$RULE" \
   --entry track_points/project/github_issue
+# The GitHub route: the open points, then the one follow-up issue that
+# issue-creation creates or reuses, then the comment that links it.
+GI_NONE="$GI.points={\"open\":false,\"place\":\"owner/repo\",\"body\":\"-\"}"
+GI_NOT_ISSUE="$GI.issue={\"created\":false,\"reused\":false,\"key\":\"-\",\"url\":\"-\"}"
+GI_NOT_LINKED="$GI.linked={\"tracked\":false}"
+expect "the issue link comment names the issue from issue-creation" \
+  'https://github.com/owner/repo/issues/7. Start it' --entry $GI \
+  --answer "$GI_POINTS" --answer "$GI_ISSUE"
+expect "a linked issue reaches the merge" '"key":"merge_commit.draft"' \
+  --entry $GI --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED"
+expect "no open point is noted, not made into an issue" \
+  '"key":"track_points/project/note_no_points.noted"' --entry $GI \
+  --answer "$GI_NONE"
+never "no open point never reaches issue-creation" '@issue-creation' \
+  '"key":"track_points/project/note_no_points.noted"' --entry $GI \
+  --answer "$GI_NONE"
+expect "an issue neither created nor reused ends skipped" \
+  'tracked in one follow-up issue.' --entry $GI \
+  --answer "$GI_POINTS" --answer "$GI_NOT_ISSUE"
+never "an issue neither created nor reused never posts the link" \
+  "\"key\":\"$GI.linked\"" 'tracked in one follow-up issue.' \
+  --entry $GI --answer "$GI_POINTS" --answer "$GI_NOT_ISSUE"
+expect "a link comment not posted ends skipped" \
+  'tracked in one follow-up issue.' --entry $GI \
+  --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_NOT_LINKED"
+expect "a no-point comment not posted ends skipped" 'was not posted' \
+  --entry $GI --answer "$GI_NONE" \
+  --answer 'track_points/project/note_no_points.noted={"tracked":false}'
 # A Jira-linked PR tracks its open points on the Jira ticket, never a
 # GitHub issue, even in a repo that uses GitHub issues.
 never "a Jira-linked PR defers to Jira, not a GitHub issue" \
-  'one follow-up issue' 'on the Jira ticket PR-1' \
+  'track_points/project/github_issue' 'on the Jira ticket PR-1' \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_JIRA"
 NT=track_points/project/no_tracker
 # The tracker read checks the repository's GitHub issues with gh api.
@@ -336,70 +369,81 @@ expect "a draft not yet asked goes on to track its points" \
 
 # The project tracker. A pull request with its own Jira key goes to Jira and
 # reads no history. Without one, three of the last 10 merged pull requests, or
-# the README, name a Jira project: that project gets one Jira ticket.
+# the README, name a Jira project: that project gets one Jira ticket. The
+# ticket is found or created by issue-creation, never by this step.
 P=track_points/project
-TICKET=$P/create_ticket.existing
+CT=$P/create_ticket
 HIST_GD="$P.history={\"searched\":true,\"known\":true,\"key\":\"GD\",\"count\":\"three_or_more\"}"
 HIST_TWO="$P.history={\"searched\":true,\"known\":true,\"key\":\"GD\",\"count\":\"one_or_two\"}"
 README_GD="$P.readme={\"read\":true,\"names_jira\":true,\"key\":\"GD\",\"known\":true}"
-EXISTS="$TICKET={\"searched\":true,\"found\":true,\"key\":\"GD-9\",\"known\":true}"
-NONE_EXIST="$TICKET={\"searched\":true,\"found\":false,\"key\":\"-\",\"known\":false}"
-CREATED="$P/create_ticket.created={\"created\":true,\"key\":\"GD-10\",\"known\":true}"
-NOT_CREATED="$P/create_ticket.created={\"created\":false,\"key\":\"-\",\"known\":false}"
+POINTS_ON="$CT.points={\"open\":true,\"body\":\"- L1 a.ts:1 link\"}"
+POINTS_OFF="$CT.points={\"open\":false,\"body\":\"-\"}"
+EXISTS="$CT.issue={\"created\":false,\"reused\":true,\"key\":\"GD-9\",\"url\":\"https://x/GD-9\"}"
+CREATED="$CT.issue={\"created\":true,\"reused\":false,\"key\":\"GD-10\",\"url\":\"https://x/GD-10\"}"
+NOT_CREATED="$CT.issue={\"created\":false,\"reused\":false,\"key\":\"-\",\"url\":\"-\"}"
 never "a PR key reads no project history" '"key":"track_points/project.history"' \
   'on the Jira ticket PR-1' --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_JIRA"
 expect "no PR key asks the repo's project history" \
   '"key":"track_points/project.history"' --entry track_points \
   --answer "$NOT_ASKED" --answer "$OWN_NONE"
-expect "three of the last 10 with one project goes to the ticket" \
-  "\"key\":\"$TICKET\"" --entry track_points --answer "$NOT_ASKED" \
+expect "three of the last 10 with one project reads the points first" \
+  "\"key\":\"$CT.points\"" --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_GD"
 never "three of the last 10 never reads the README" \
-  '"key":"track_points/project.readme"' "\"key\":\"$TICKET\"" \
+  '"key":"track_points/project.readme"' "\"key\":\"$CT.points\"" \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
   --answer "$HIST_GD"
 expect "fewer than three of the last 10 asks the README" \
   '"key":"track_points/project.readme"' --entry track_points \
   --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_TWO"
-expect "a README that names a Jira project goes to the ticket" \
-  "\"key\":\"$TICKET\"" --entry track_points --answer "$NOT_ASKED" \
+expect "a README that names a Jira project reads the points first" \
+  "\"key\":\"$CT.points\"" --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_GD"
 expect "no Jira project in the history or README goes to the issues check" \
   '"key":"track_points/project.tracker"' --entry track_points \
   --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_NONE" \
   --answer "$README_NONE"
+expect "open points go to issue-creation, which searches the project" \
+  "\"key\":\"$CT.issue>@issue-creation/track_follow_ups/jira.search\"" \
+  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --answer "$HIST_GD" --answer "$POINTS_ON"
 expect "an existing ticket of the project takes the points" \
   'on the Jira ticket GD-9' --entry track_points --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$EXISTS"
-expect "no existing ticket asks for a new one" \
-  "\"key\":\"$P/create_ticket.created\"" --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_GD" \
-  --answer "$NONE_EXIST"
+  --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$POINTS_ON" \
+  --answer "$EXISTS"
 expect "a created ticket takes the points" \
   'on the Jira ticket GD-10' --entry track_points --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$NONE_EXIST" \
+  --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$POINTS_ON" \
   --answer "$CREATED"
 expect "a ticket that cannot be created ends skipped, no merge" \
-  'no Jira' --entry track_points --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$NONE_EXIST" \
-  --answer "$NOT_CREATED"
-never "a created ticket never opens a GitHub issue" 'one follow-up issue' \
-  'on the Jira ticket GD-10' --entry track_points --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$NONE_EXIST" \
-  --answer "$CREATED"
+  'no Jira ticket could be created' --entry track_points \
+  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_GD" \
+  --answer "$POINTS_ON" --answer "$NOT_CREATED"
+never "a created ticket never opens a GitHub issue" \
+  'track_points/project/github_issue' 'on the Jira ticket GD-10' \
+  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --answer "$HIST_GD" --answer "$POINTS_ON" --answer "$CREATED"
 path_never "the ticket path never opens a GitHub issue, at any step" \
-  'one follow-up issue' track_points "$NOT_ASKED" "$OWN_NONE" "$HIST_GD" \
-  "$NONE_EXIST" "$CREATED" "track_points/jira.tracked=true"
+  'track_points/project/github_issue' track_points "$NOT_ASKED" "$OWN_NONE" \
+  "$HIST_GD" "$POINTS_ON" "$CREATED" "track_points/jira.tracked=true"
+# A failed Jira search: issue-creation asks the user and creates nothing, so
+# this step never asks for a new ticket itself.
+never "a failed Jira search never asks for a new ticket" \
+  '@issue-creation/track_follow_ups/jira/create' 'failed, so no ticket was made' \
+  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --answer "$HIST_GD" --answer "$POINTS_ON" \
+  --answer "$CT.issue>@issue-creation/track_follow_ups/jira.search={\"searched\":false,\"found\":false,\"key\":\"-\",\"url\":\"-\",\"known\":false}"
+never "a Jira route with no open point creates no ticket" '@issue-creation' \
+  'track_points/project/note_no_points.noted' --entry track_points \
+  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_GD" \
+  --answer "$POINTS_OFF"
 
 # Failed reads and missing keys never route a pull request to a tracker: each
 # ends skipped and not merged, and the walk never reaches the next route.
 UNSEARCHED_HIST="$P.history={\"searched\":false,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
 UNREAD_README="$P.readme={\"read\":false,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
 NOKEY_HIST="$P.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"three_or_more\"}"
-UNSEARCHED="$TICKET={\"searched\":false,\"found\":false,\"key\":\"-\",\"known\":false}"
-FOUND_NOKEY="$TICKET={\"searched\":true,\"found\":true,\"key\":\"-\",\"known\":false}"
-CREATED_NOKEY="$P/create_ticket.created={\"created\":true,\"key\":\"-\",\"known\":false}"
 expect "a failed merged-PR history read ends skipped, no route" \
   'its history could not be read' --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST"
@@ -416,29 +460,10 @@ never "a failed README read never reaches the issues check" \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
   --answer "$HIST_NONE" --answer "$UNREAD_README"
 never "a history key of - never opens a ticket, it falls through to the README" \
-  "\"key\":\"$TICKET\"" '"key":"track_points/project.readme"' \
+  "\"key\":\"$CT.points\"" '"key":"track_points/project.readme"' \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
   --answer "$NOKEY_HIST"
-expect "a failed Jira search ends skipped, no ticket is created" \
-  'search failed' --entry track_points --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$UNSEARCHED"
-never "a failed Jira search never asks for a new ticket" \
-  'Create one Jira ticket in project' 'search failed' \
-  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
-  --answer "$HIST_GD" --answer "$UNSEARCHED"
-expect "a found ticket with no key ends skipped, not handed to jira" \
-  'has no key' --entry track_points --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$FOUND_NOKEY"
-expect "a created ticket with no key ends skipped, not handed to jira" \
-  'its key unread' --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_GD" \
-  --answer "$NONE_EXIST" --answer "$CREATED_NOKEY"
-never "a created ticket with no key never reaches the Jira link" \
-  'on the Jira ticket -' 'its key unread' \
-  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
-  --answer "$HIST_GD" --answer "$NONE_EXIST" --answer "$CREATED_NOKEY"
 
-# The own-PR key and the README reads follow the same rules: a token that is no
 # key, or a key of -, never reaches jira, and a missing CONTRIBUTING (404) is
 # absent content, not a failed read.
 expect "a jira_linked token that is no key goes on to the project route" \
@@ -569,7 +594,7 @@ never "a merge order never reaches the merge on the main path" \
   '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
   --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer track_points/project/github_issue.tracked=true \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=true
 expect "no merge order goes on to the merge" \
@@ -594,7 +619,7 @@ expect "an own PR reaches the merge" \
   '"key":"merge_commit/merge/merge_checked.checked"' --entry main \
   --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer track_points/project/github_issue.tracked=true \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 never "an own PR is never asked whether the user asked" \
@@ -611,7 +636,7 @@ expect "a PR by another author that the user asked to merge reaches the merge" \
   --answer main.own_pr=false --answer main.merge_asked=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer track_points/project/github_issue.tracked=true \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 # A skipped PR posts one skip note per head, then releases the claim.
