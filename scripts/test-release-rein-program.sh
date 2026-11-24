@@ -57,6 +57,16 @@ case "$*" in
   *"/git/refs "*)
     [ "$FAKE_CREATE" = fail ] && { echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; }
     echo '{}' ;;
+  *"/contents/"*"/Cargo.toml?ref="*)
+    p=$(echo "$*" | sed 's#.*/contents/##; s#/Cargo.toml?ref=.*##')
+    [ -f "$FAKE_MEMBER_DIR/$p/Cargo.toml" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    base64 <"$FAKE_MEMBER_DIR/$p/Cargo.toml" ;;
+  *"/contents/"*"?ref="*)
+    p=$(echo "$*" | sed 's#.*/contents/##; s#?ref=.*##')
+    [ -d "$FAKE_MEMBER_DIR/$p" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    for d in "$FAKE_MEMBER_DIR/$p"/*/; do
+      if [ -d "$d" ]; then echo "$p/$(basename "$d")"; fi
+    done ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -152,6 +162,22 @@ LOG_014=$(printf '# Changelog\n\n## [0.1.4] - 2026-10-01\n')
 LOG_015=$(printf '# Changelog\n\n## [0.1.5] - 2026-11-01\n\n## [0.1.4] - 2026-10-01\n')
 LOG_FIRST=$(printf '# Changelog\n\n## [0.1.6] - 2026-11-01\n')
 WF=.github/workflows/release.yml
+# A virtual workspace: no version at the root, the version in each member.
+VIRTUAL_CARGO=$(printf '[workspace]\nmembers = ["core", "packages/sdk-rust"]\nresolver = "2"\n')
+GLOB_CARGO=$(printf '[workspace]\nmembers = ["packages/*"]\n')
+MEMBER_CORE=$(printf '[package]\nname = "polyhook-core"\nversion = "0.1.0"\n')
+MEMBER_SDK=$(printf '[package]\nname = "polyhook-sdk"\nversion = "0.1.0"\n')
+MEMBER_SDK_NEW=$(printf '[package]\nname = "polyhook-sdk"\nversion = "0.2.0"\n')
+TAG_VER_WF=$(printf "on:\n  push:\n    tags: ['v*']\nenv:\n  V: \${GITHUB_REF_NAME#v}\n")
+# The merge adds 0.2.1; the newest v tag is v0.2.0.
+LOG_021=$(printf '# Changelog\n\n## [Unreleased]\n\n## [0.2.1] - 2026-11-24\n\n## [0.1.6] - 2026-11-01\n')
+mkdir -p "$tmp/poly-ok/core" "$tmp/poly-ok/packages/sdk-rust" "$tmp/poly-glob/packages/sdk-rust" \
+  "$tmp/poly-differ/core" "$tmp/poly-differ/packages/sdk-rust" "$tmp/poly-none"
+printf '%s\n' "$MEMBER_CORE" >"$tmp/poly-ok/core/Cargo.toml"
+printf '%s\n' "$MEMBER_SDK" >"$tmp/poly-ok/packages/sdk-rust/Cargo.toml"
+printf '%s\n' "$MEMBER_SDK" >"$tmp/poly-glob/packages/sdk-rust/Cargo.toml"
+printf '%s\n' "$MEMBER_CORE" >"$tmp/poly-differ/core/Cargo.toml"
+printf '%s\n' "$MEMBER_SDK_NEW" >"$tmp/poly-differ/packages/sdk-rust/Cargo.toml"
 
 # check <name> <text the output must hold> <exit code> <url> [VAR=value ...]
 check() {
@@ -167,7 +193,7 @@ check() {
     FAKE_BASE_SHA=1111111111111111111111111111111111111111 \
     FAKE_LOGIN=o FAKE_ROLE=missing \
     FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
-    FAKE_INSTALL=ok "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
+    FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
   code=$?
   case $out in
     *"$want"*) hit=yes ;;
@@ -500,6 +526,34 @@ no_write "a rust repo with no org membership makes no tag and no install"
 check "a workplace rust repo with an admin role is released" \
   'released: v0.1.6' 0 "$PR" FAKE_PKG=missing FAKE_LOGIN=me FAKE_ROLE=admin \
   FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+
+check "a virtual workspace whose members share a version is tag-only released" \
+  'released: v0.2.1 (tag only, release.yml publishes)' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$VIRTUAL_CARGO" FAKE_BASE_CARGO="$VIRTUAL_CARGO" FAKE_LOG="$LOG_021" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES=v0.2.0 FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_VER_WF" FAKE_MEMBER_DIR="$tmp/poly-ok"
+logged "the virtual workspace tag is v0.2.1 on the merge commit" \
+  "-f ref=refs/tags/v0.2.1 -f sha=$SHA"
+if grep -q '^cargo ' "$tmp/log"; then
+  echo "FAIL a tag-only virtual workspace release made a cargo call"; fail=1
+else
+  echo "ok   a tag-only virtual workspace release makes no cargo call"
+fi
+check "a virtual workspace glob member is read for its version" \
+  'released: v0.2.1 (tag only, release.yml publishes)' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$GLOB_CARGO" FAKE_BASE_CARGO="$GLOB_CARGO" FAKE_LOG="$LOG_021" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES=v0.2.0 FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_VER_WF" FAKE_MEMBER_DIR="$tmp/poly-glob"
+check "virtual workspace members that differ fail with their versions" \
+  'failed: workspace member versions differ: polyhook-core=0.1.0, polyhook-sdk=0.2.0' 1 \
+  "$PR" FAKE_PKG=missing FAKE_CARGO="$VIRTUAL_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_VER_WF" FAKE_MEMBER_DIR="$tmp/poly-differ"
+no_write "virtual workspace members that differ make no tag and no install"
+check "a virtual workspace with no member versions fails" \
+  'failed: no version in Cargo.toml' 1 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$VIRTUAL_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF" \
+  FAKE_MEMBER_DIR="$tmp/poly-none"
+no_write "a virtual workspace with no member versions makes no tag and no install"
 
 if [ "$fail" = 0 ]; then
   echo "all release checks passed"

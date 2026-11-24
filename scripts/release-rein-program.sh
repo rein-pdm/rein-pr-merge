@@ -20,7 +20,8 @@
 # note: ignored new headings: <X.Y.Z, ...> when a merge adds several headings.
 # A Rein program has a rein engine or a .rein entry in files in package.json.
 # A Rust release has a version in Cargo.toml ([workspace.package], else
-# [package]) and a workflow with a tags: v trigger; it installs with cargo.
+# [package], else the one version of its [workspace] members) and a workflow
+# with a tags: v trigger; it installs with cargo.
 # When the merge leaves that version unchanged and adds a CHANGELOG.md heading
 # ## [X.Y.Z], the highest such heading is the version and only the tag is made.
 # That heading must be higher than every heading of the PR base and than the
@@ -148,6 +149,76 @@ cargo_version() {
     }
     console.log(ws || pk);
   '
+}
+
+# Reads a root Cargo.toml on stdin; prints its [workspace] members, one per line.
+workspace_members() {
+  node -e '
+    const text = require("fs").readFileSync(0, "utf8")
+      .split("\n").map((l) => l.replace(/#.*$/, "")).join("\n");
+    const ws = text.match(/^\[workspace\]([\s\S]*?)(?=^\[|(?![\s\S]))/m);
+    const m = ws && ws[1].match(/members\s*=\s*\[([^\]]*)\]/);
+    if (m) for (const s of m[1].matchAll(/"([^"]*)"/g)) console.log(s[1]);
+  '
+}
+
+# Sets member_list to "<crate>=<version>" lines for the workspace members at
+# ref $1, given the root Cargo.toml text as $2. A member with version.workspace
+# = true has no version here and is skipped, as is a missing path.
+# shortcut: only a trailing dir/* glob is listed, upgrade to a full glob match.
+member_versions() {
+  local ref=$1 m listed path toml toml_b64 v n
+  member_list=""
+  while IFS= read -r m; do
+    [[ -n "$m" ]] || continue
+    if [[ "$m" == */\* ]]; then
+      local dir="${m%/\*}"
+      if ! listed="$(gh api "repos/$repo/contents/$dir?ref=$ref" \
+        --jq '.[] | select(.type == "dir") | .path' 2>"$errs")"; then
+        if grep -q 'HTTP 404' "$errs"; then
+          continue
+        fi
+        echo "failed: read $dir: $(tr '\n' ' ' <"$errs")"
+        exit 1
+      fi
+    else
+      listed="$m"
+    fi
+    while IFS= read -r path; do
+      [[ -n "$path" ]] || continue
+      if ! toml_b64="$(gh api "repos/$repo/contents/$path/Cargo.toml?ref=$ref" \
+        --jq .content 2>"$errs")"; then
+        if grep -q 'HTTP 404' "$errs"; then
+          continue
+        fi
+        echo "failed: read $path/Cargo.toml: $(tr '\n' ' ' <"$errs")"
+        exit 1
+      fi
+      toml="$(printf '%s' "$toml_b64" | base64 -d)"
+      v="$(cargo_version <<<"$toml")"
+      [[ -n "$v" ]] || continue
+      n="$(crate_name <<<"$toml")"
+      member_list+="${n:-$path}=$v"$'\n'
+    done <<<"$listed"
+  done <<<"$(workspace_members <<<"$2")"
+}
+
+# Sets ws_version to the version of the root Cargo.toml text $2 at ref $1. With
+# no version of its own (a virtual workspace), it is the one version all the
+# members share; members that differ fail the release.
+workspace_version() {
+  ws_version="$(cargo_version <<<"$2")"
+  if [[ -n "$ws_version" ]]; then
+    return 0
+  fi
+  member_versions "$1" "$2"
+  ws_version="$(sed '/^$/d; s/^[^=]*=//' <<<"$member_list" | sort -u)"
+  if [[ -n "$(sed -n 2p <<<"$ws_version")" ]]; then
+    local joined
+    joined="$(sed '/^$/d' <<<"$member_list" | paste -sd, - | sed 's/,/, /g')"
+    echo "failed: workspace member versions differ: $joined"
+    exit 1
+  fi
 }
 
 # Prints the installed version (no v) of the program or crate, or nothing.
@@ -294,7 +365,8 @@ if [[ -z "$kind" ]]; then
   fi
 
   kind=rust
-  version="$(cargo_version <<<"$cargo_toml")"
+  workspace_version "$sha" "$cargo_toml"
+  version="$ws_version"
   if [[ -z "$version" ]]; then
     echo "failed: no version in Cargo.toml"
     exit 1
@@ -309,7 +381,8 @@ if [[ -z "$kind" ]]; then
   parent="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha)"
   if old_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$parent" \
     --jq .content 2>"$errs")"; then
-    old_version="$(printf '%s' "$old_b64" | base64 -d | cargo_version)"
+    workspace_version "$parent" "$(printf '%s' "$old_b64" | base64 -d)"
+    old_version="$ws_version"
   elif grep -q 'HTTP 404' "$errs"; then
     old_version=""
   else
