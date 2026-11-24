@@ -336,8 +336,18 @@ path_never "make_ready never merges in the same run, at any step" \
 # the draft check, so make_ready never marks it ready.
 path_never "another author's draft not asked never reaches make_ready" \
   'gh pr ready' \
-  main "main.own_pr=false" "main.merge_asked=false" "main.personal_repo=false" "$DRAFT_YES" \
+  main "main.own_pr=false" "main.merge_asked=false" "main.trusted_author=false" "$DRAFT_YES" \
   "$NO_OWNER" "$MR.readied=true"
+# A draft by a trusted author goes through the same checks as the agent's own,
+# so it reaches make_ready and is marked ready.
+expect "a draft by a trusted author reaches make_ready" \
+  'Run gh pr ready PR' --entry main \
+  --answer main.own_pr=false --answer main.merge_asked=false \
+  --answer main.trusted_author=true \
+  --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
+  --answer "$DRAFT_YES" --answer "$NO_OWNER"
 expect "a non-draft goes to merge" '"key":"merge_commit/merge/merge_checked.checked"' \
   --entry $R --answer "$DRAFT_NO" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false
@@ -627,18 +637,18 @@ never "an own PR is never asked whether the user asked" \
   --entry main --answer main.own_pr=true
 expect "a PR by another author is first asked whether the user asked" \
   '"key":"main.merge_asked"' --entry main --answer main.own_pr=false
-never "a PR by another author never reaches the merge unless asked or personal" \
+never "a PR by another author never reaches the merge unless asked or trusted" \
   '"key":"merge_commit/merge/merge_checked.checked"' \
   '"key":"merge_commit/skip_other_author.noted"' \
   --entry main --answer main.own_pr=false --answer main.merge_asked=false \
-  --answer main.personal_repo=false
-expect "a PR by another author is asked whether the repo is personal" \
-  '"key":"main.personal_repo"' --entry main \
+  --answer main.trusted_author=false
+expect "a PR by another author is asked whether the author is trusted" \
+  '"key":"main.trusted_author"' --entry main \
   --answer main.own_pr=false --answer main.merge_asked=false
-expect "a PR by another author in a personal repo reaches the merge" \
+expect "a trusted author's PR in a personal repo reaches the merge" \
   '"key":"merge_commit/merge/merge_checked.checked"' --entry main \
   --answer main.own_pr=false --answer main.merge_asked=false \
-  --answer main.personal_repo=true \
+  --answer main.trusted_author=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
