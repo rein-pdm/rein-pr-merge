@@ -1,4 +1,6 @@
+import { main as issue_creation } from "issue-creation";
 import { jira } from "../jira";
+import { noteNoPoints } from "./note_no_points";
 import { skipProject } from "./skip";
 
 interface Input {
@@ -8,69 +10,53 @@ interface Input {
   project: string;
 }
 
-interface Existing {
-  /** Did the Jira search run, with no error? */
-  searched: boolean;
-  /** Is there already an open Jira ticket of this project whose title is
-   * exactly Review follow-ups for <owner>/<repo>#<number> of this pull
-   * request? A fuzzy match on another number does not count. */
-  found: boolean;
-  /** Its key, such as GD-12345, or -. */
-  key: string;
-  /** Is key a Jira ticket key, not -? */
-  known: boolean;
+interface Points {
+  /** Is at least one review point of the pull request open? A point is
+   * open when it is not critical, is not fixed in the pull request, and is
+   * not about its title or body. */
+  open: boolean;
+  /** One line per open point: the point, its file and line, and its review
+   * link. `-` when no point is open. */
+  body: string;
 }
 
-interface Created {
-  /** Was the new Jira ticket created? */
+/** The one follow-up ticket of the pull request, created or reused. */
+interface Issue {
+  /** Was the ticket created now? */
   created: boolean;
-  /** Its key, such as GD-12345, or -. */
+  /** Was an open ticket reused, and not created? */
+  reused: boolean;
+  /** Its key, such as GD-12345. */
   key: string;
-  /** Is key a Jira ticket key, not -? */
-  known: boolean;
+  /** Its link. */
+  url: string;
 }
 
 /**
  * Track the open review points of a pull request with no Jira key on one
  * Jira ticket of its project, created for the pull request when none exists.
- * Never a GitHub issue, then merge. A failed search creates no ticket, and a
- * ticket without a key is never handed to jira.
+ * Never a GitHub issue, then merge. A ticket that cannot be created skips the
+ * pull request, which does not merge.
  */
 export default async function createTicket({ pr, project }: Input) {
-  /** Is there already a ticket for the pull request in this project? */
-  const existing: Existing = await request(`Search Jira in project
-    ${project} with the Atlassian tools, for an open ticket titled Review
-    follow-ups for <owner>/<repo>#<number> of ${pr}. searched is yes only when
-    the search ran with no error. found is yes only when a ticket title matches
-    exactly, number included: #1 never matches #12. key is its key, or -.
-    known is yes only when key is a Jira ticket key, not -.`);
+  /** The open review points of the pull request, for its follow-up ticket. */
+  const points: Points = await request(`Read every review on ${pr}. open is
+    yes only when a review point is open, as its field says. body has one line
+    per open point: the point, its file and line, and a link to the review.
+    body is - when no point is open.`);
 
-  if (!existing.searched) {
-    return skipProject(pr=pr, reason=`the Jira search failed, no ticket made`);
+  if (!points.open) {
+    return noteNoPoints(pr=pr);
   }
 
-  if (existing.found && !existing.known) {
-    return skipProject(pr=pr, reason=`the Jira ticket has no key`);
-  }
+  /** The follow-up ticket of the pull request, created or reused. */
+  const issue: Issue = await issue_creation(kind="follow_up",
+    tracker="jira", place=project, source=pr, title=`-`, body=points.body,
+    repos=`-`, comment=`-`);
 
-  if (existing.found) {
-    return jira(pr=pr, key=existing.key);
-  }
-
-  /** Create one Jira ticket for the pull request in this project. */
-  const created: Created = await request(`Create one Jira ticket in project
-    ${project} with the Atlassian tools: title Review follow-ups for
-    <owner>/<repo>#<number> of ${pr}, type Task, and the link ${pr} in its
-    description. created is yes only when the ticket exists. key is its key.
-    known is yes only when key is a Jira ticket key, not -.`);
-
-  if (!created.created) {
+  if (!issue.created && !issue.reused) {
     return skipProject(pr=pr, reason=`no Jira ticket could be created`);
   }
 
-  if (!created.known) {
-    return skipProject(pr=pr, reason=`a Jira ticket exists, its key unread`);
-  }
-
-  return jira(pr=pr, key=created.key);
+  return jira(pr=pr, key=issue.key);
 }

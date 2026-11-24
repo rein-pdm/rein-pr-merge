@@ -1,6 +1,6 @@
 {
   "name": "pr-merge",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Merge one ready pull request at the commit that passed its checks.",
   "license": "MIT",
   "private": true,
@@ -17,9 +17,10 @@
     "rein.json"
   ],
   "peerDependencies": {
-    "code-freeze": "*"
+    "code-freeze": "*",
+    "issue-creation": "*"
   },
   "engines": {
-    "rein": "^0.1.2"
+    "rein": "^0.1.4"
   }
 }
