@@ -8,9 +8,11 @@ interface Input {
 
 /**
  * The author gate runs first, before any other step acts on the pull request.
- * Only the account this agent acts as, or a pull request the user asked to
- * merge, goes on to the checks and the merge. Any other pull request gets one
- * skip note for its head, then the claim is released.
+ * Only the account this agent acts as, a pull request the user asked to merge,
+ * or a pull request by a trusted author in the user's own personal repository
+ * (a merged pull request before, or trusted in the user's private people repo)
+ * goes on to the checks and the merge. Any other pull request gets one skip
+ * note for its head, then the claim is released.
  */
 export default async function mergeNow({ pr }: Input) {
   /** Is the author of the PR the GitHub account you act as? */
@@ -30,6 +32,15 @@ export default async function mergeNow({ pr }: Input) {
     count.`);
 
   if (merge_asked) {
+    return prepare(pr=pr);
+  }
+
+  /** Is the author trusted in the user's own personal repository? */
+  const trusted_author: boolean = await request(`Run scripts/trusted-author.sh
+    ${pr} from the folder where pr-merge is installed. Answer yes only if it
+    prints exactly true.`);
+
+  if (trusted_author) {
     return prepare(pr=pr);
   }
 
