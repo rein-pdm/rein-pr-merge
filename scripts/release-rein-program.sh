@@ -9,10 +9,13 @@
 #     no workflow releases on v* tags | not an own repo (<owner>) |
 #     version <version> not bumped | tag v<version> exists
 #   released: v<version>
+#   released: v<version> (tag only, release.yml publishes)
 #   failed: <reason>            (exit 1; the caller never retries)
 # A Rein program has a rein engine or a .rein entry in files in package.json.
 # A Rust release has a version in Cargo.toml ([workspace.package], else
 # [package]) and a workflow with a tags: v* trigger; it installs with cargo.
+# When the merge leaves that version unchanged and adds a CHANGELOG.md heading
+# ## [X.Y.Z], the heading is the version and only the tag is made.
 # A Rust repo releases only when the account owns it or is an admin of its org.
 # Needs node, which rein itself needs, to read package.json and Cargo.toml.
 set -euo pipefail
@@ -21,19 +24,44 @@ errs="$(mktemp)"
 trap 'rm -f "$errs"' EXIT
 trap 'echo "failed: error at line $LINENO"; exit 1' ERR
 
-# Reads a workflow on stdin; true when a tags: list under it holds v*.
-# Comments are stripped first. Quotes are not matched, so the awk runs bare.
+# Reads a workflow on stdin; true when a tags: list under it holds a v tag, a
+# literal v* or a pattern such as v[0-9]+.[0-9]+.[0-9]+. Comments are stripped
+# first. Quotes are optional, so the awk runs bare.
 on_v_tag() {
   awk '
     { line = $0; sub(/#.*$/, "", line) }
     line ~ /^[ \t]*tags:/ {
       if (line ~ /(^|[^a-zA-Z0-9])v[*]/) found = 1
+      if (line ~ /^[ \t]*tags:[ \t]*\[/) {
+        items = line; sub(/^[^[]*\[/, "", items); sub(/\].*$/, "", items)
+        n = split(items, list, ",")
+        for (i = 1; i <= n; i++) if (list[i] ~ /^[ \t]*[^a-zA-Z0-9 \t]?v/) found = 1
+      }
       tags = 1; indent = match(line, /[^ ]/); next
     }
-    tags && line ~ /^[ \t]*-[ \t]*[^a-zA-Z0-9 \t]?v[*]/ { found = 1 }
+    tags && line ~ /^[ \t]*-[ \t]*[^a-zA-Z0-9 \t]?v/ { found = 1 }
     tags && line ~ /^[ \t]*[^ \t-]/ && match(line, /[^ ]/) <= indent { tags = 0 }
     END { exit !found }
   '
+}
+
+# Reads CHANGELOG.md text on stdin; prints its X.Y.Z headings, top first.
+changelog_versions() {
+  sed -n 's/^## \[\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\].*$/\1/p'
+}
+
+# Sets log_text to CHANGELOG.md at a ref; empty when the file is absent.
+read_changelog() {
+  local b64
+  if b64="$(gh api "repos/$repo/contents/CHANGELOG.md?ref=$1" --jq .content \
+    2>"$errs")"; then
+    log_text="$(printf '%s' "$b64" | base64 -d)"
+  elif grep -q 'HTTP 404' "$errs"; then
+    log_text=""
+  else
+    echo "failed: read CHANGELOG.md: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
 }
 
 # Reads a Cargo.toml on stdin; prints the [package] name, or nothing.
@@ -66,6 +94,17 @@ cargo_version() {
     }
     console.log(ws || pk);
   '
+}
+
+# Prints the installed version (no v) of the program or crate, or nothing.
+installed_version() {
+  if [[ "$kind" == rein ]]; then
+    { rein list -l "$pkg_name" 2>/dev/null || true; } |
+      awk -v n="$pkg_name" '$1 == "user" && $3 == n { print $2; exit }'
+  else
+    { cargo install --list 2>/dev/null || true; } | awk -v c="$crate" '
+      /^[^ \t]/ && $1 == c { v = $2; sub(/:$/, "", v); sub(/^v/, "", v); print v; exit }'
+  fi
 }
 
 if [[ ! "${1:-}" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$ ]]; then
@@ -110,12 +149,18 @@ if content="$(gh api "repos/$repo/contents/package.json?ref=$sha" \
       files.some((f) => String(f).endsWith(".rein"));
     console.log(rein ? "rein" : "other");
     console.log(p.version || "");
+    console.log(p.name || "");
   ' <<<"$pkg")"
   if [[ "$(sed -n 1p <<<"$facts")" == rein ]]; then
     kind=rein
     version="$(sed -n 2p <<<"$facts")"
+    pkg_name="$(sed -n 3p <<<"$facts")"
     if [[ -z "$version" ]]; then
       echo "failed: no version in package.json"
+      exit 1
+    fi
+    if [[ -z "$pkg_name" ]]; then
+      echo "failed: no name in package.json"
       exit 1
     fi
   fi
@@ -209,9 +254,28 @@ if [[ -z "$kind" ]]; then
     echo "failed: read base Cargo.toml: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
+  # A release.yml that sets the version from the tag keeps Cargo.toml fixed; the
+  # new CHANGELOG heading names the version instead. Only a heading the merge
+  # adds counts, the top one when several.
+  tag_only=""
   if [[ "$old_version" == "$version" ]]; then
-    echo "skipped: version $version not bumped"
-    exit 0
+    read_changelog "$sha"
+    now_log="$log_text"
+    read_changelog "$parent"
+    new_version=""
+    while IFS= read -r v; do
+      [[ -n "$v" ]] || continue
+      if ! grep -qxF -- "$v" <<<"$(changelog_versions <<<"$log_text")"; then
+        new_version="$v"
+        break
+      fi
+    done <<<"$(changelog_versions <<<"$now_log")"
+    if [[ -z "$new_version" ]]; then
+      echo "skipped: version $version not bumped"
+      exit 0
+    fi
+    version="$new_version"
+    tag_only=yes
   fi
 fi
 tag="v$version"
@@ -240,9 +304,34 @@ if ! gh api "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" \
 fi
 echo "tagged: $tag on $sha"
 
-# The install exit code decides. A failed install leaves the tag in place.
-if ! "${install[@]}" >/dev/null 2>&1; then
-  echo "failed: tag $tag created; install it by hand: ${install[*]}"
+# release.yml publishes the artifacts of a tag-only release: no install here.
+if [[ "${tag_only:-}" == yes ]]; then
+  echo "released: $tag (tag only, release.yml publishes)"
+  exit 0
+fi
+
+# The install output is kept. The installed version is read back and must equal
+# the tag's version; a mismatch retries the install once. A failed install
+# leaves the tag in place.
+install_out=""
+found=""
+for _ in 1 2; do
+  if ! attempt_out="$("${install[@]}" 2>&1)"; then
+    install_out+="$attempt_out"$'\n'
+    echo "failed: tag $tag created; install it by hand: ${install[*]}"
+    printf '%s\n' "$install_out"
+    exit 1
+  fi
+  install_out+="$attempt_out"$'\n'
+  found="$(installed_version)"
+  if [[ "$found" == "$version" ]]; then
+    break
+  fi
+done
+if [[ "$found" != "$version" ]]; then
+  echo "failed: tag $tag created; installed ${found:-none} not $version;" \
+    "install it by hand: ${install[*]}"
+  printf '%s\n' "$install_out"
   exit 1
 fi
 echo "installed: $tag"

@@ -34,6 +34,12 @@ case "$*" in
     [ "$FAKE_CARGO" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     [ "$FAKE_CARGO" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     printf '%s' "$FAKE_CARGO" | base64 ;;
+  *"/contents/CHANGELOG.md?ref=1111111111111111111111111111111111111111"*)
+    [ "$FAKE_BASE_LOG" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    printf '%s' "$FAKE_BASE_LOG" | base64 ;;
+  *"/contents/CHANGELOG.md?"*)
+    [ "$FAKE_LOG" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    printf '%s' "$FAKE_LOG" | base64 ;;
   *"/contents/.github/workflows/"*)
     printf '%s' "$FAKE_WORKFLOW_BODY" | base64 ;;
   *"/contents/.github/workflows?"*)
@@ -49,17 +55,47 @@ case "$*" in
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
+# The stub rein keeps its installed version in $LOG.rein, so list -l reads back
+# what install wrote. FAKE_INSTALL=stale exits 0 and changes nothing;
+# stale_once does so on the first install only.
 cat >"$tmp/bin/rein" <<'STUB'
 #!/bin/sh
 echo "rein $*" >>"$LOG"
+if [ "$1" = list ]; then
+  v=$(cat "$LOG.rein" 2>/dev/null || echo "$FAKE_INSTALLED")
+  [ -n "$v" ] && echo "user  $v  p  /fake/path"
+  exit 0
+fi
+tries=$(( $(cat "$LOG.tries" 2>/dev/null || echo 0) + 1 ))
+echo "$tries" >"$LOG.tries"
 [ "$FAKE_INSTALL" = fail ] && { echo "rein: install failed" >&2; exit 1; }
-[ "$FAKE_INSTALL" = warn ] && { echo "error-ex: harmless, exit 0"; exit 0; }
+[ "$FAKE_INSTALL" = stale ] && { echo "nothing changed"; exit 0; }
+[ "$FAKE_INSTALL" = stale_once ] && [ "$tries" = 1 ] && { echo "nothing changed"; exit 0; }
+[ "$FAKE_INSTALL" = warn ] && echo "error-ex: harmless, exit 0"
+ver=${3##*#}
+echo "${ver#v}" >"$LOG.rein"
 echo "installed"
 STUB
+# The stub cargo lists its last install as "<crate> <tag>:", as cargo does.
+# FAKE_CARGO_INSTALL=stale and stale_once work as for rein.
 cat >"$tmp/bin/cargo" <<'STUB'
 #!/bin/sh
 echo "cargo $*" >>"$LOG"
+if [ "$1" = install ] && [ "$2" = --list ]; then
+  cat "$LOG.cargo" 2>/dev/null
+  exit 0
+fi
 [ "$FAKE_CARGO_INSTALL" = fail ] && { echo "cargo: install failed" >&2; exit 1; }
+tries=$(( $(cat "$LOG.ctries" 2>/dev/null || echo 0) + 1 ))
+echo "$tries" >"$LOG.ctries"
+crate=""; tag=""; prev=""
+for a in "$@"; do
+  [ "$prev" = --tag ] && tag=$a
+  crate=$a; prev=$a
+done
+[ "$FAKE_CARGO_INSTALL" = stale ] && { echo "nothing changed"; exit 0; }
+[ "$FAKE_CARGO_INSTALL" = stale_once ] && [ "$tries" = 1 ] && { echo "nothing changed"; exit 0; }
+echo "$crate $tag:" >"$LOG.cargo"
 echo "installed"
 STUB
 chmod +x "$tmp/bin/gh" "$tmp/bin/rein" "$tmp/bin/cargo"
@@ -81,6 +117,13 @@ LIST_WF=$(printf 'on:\n  push:\n    tags:\n      - "v*"\n')
 NO_TAG_WF=$(printf 'on: [push]\n')
 COMMENT_WF=$(printf 'on:\n  push:\n    # tags: ["v*"]\n    branches: [main]\n')
 BRANCH_LIST_WF=$(printf 'on:\n  push:\n    branches:\n      - v*\n')
+REGEX_WF=$(printf "on:\n  push:\n    tags:\n      - 'v[0-9]+.[0-9]+.[0-9]+'\n")
+INLINE_REGEX_WF=$(printf "on:\n  push:\n    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'x']\n")
+DIGIT_WF=$(printf "on:\n  push:\n    tags:\n      - '[0-9]+.[0-9]+'\n")
+# CHANGELOG.md of the parent and of the merge commit: the merge adds 0.2.0.
+LOG_OLD=$(printf '# Changelog\n\n## [Unreleased]\n\n## [0.1.6] - 2026-11-01\n')
+LOG_NEW=$(printf '# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-11-24\n\n## [0.1.6] - 2026-11-01\n')
+LOG_UNRELEASED=$(printf '# Changelog\n\n## [Unreleased]\n\n- a fix\n\n## [0.1.6] - 2026-11-01\n')
 WF=.github/workflows/release.yml
 
 # check <name> <text the output must hold> <exit code> <url> [VAR=value ...]
@@ -88,12 +131,14 @@ check() {
   name=$1 want=$2 want_code=$3 url=$4
   shift 4
   : >"$tmp/log"
+  rm -f "$tmp/log.rein" "$tmp/log.tries" "$tmp/log.cargo" "$tmp/log.ctries"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
     FAKE_BASE=main FAKE_DEFAULT=main \
     FAKE_CARGO=missing FAKE_BASE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
+    FAKE_LOG=missing FAKE_BASE_LOG=missing \
     FAKE_LOGIN=o FAKE_ROLE=missing \
-    FAKE_CARGO_INSTALL=ok \
+    FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
     FAKE_INSTALL=ok "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
   code=$?
   case $out in
@@ -123,6 +168,25 @@ logged() {
     echo "ok   $1"
   else
     echo "FAIL $1: no call with '$2'"; fail=1
+  fi
+}
+
+# no_install <name>: the last run made no rein or cargo call at all.
+no_install() {
+  if grep -q -e '^rein ' -e '^cargo ' "$tmp/log"; then
+    echo "FAIL $1: an install call was made"; fail=1
+  else
+    echo "ok   $1"
+  fi
+}
+
+# installs <name> <count>: the last run made <count> install calls.
+installs() {
+  n=$(grep -c -e '^rein install' -e '^cargo install --git' "$tmp/log")
+  if [ "$n" = "$2" ]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: want $2 install calls, got $n"; fail=1
   fi
 }
 
@@ -168,6 +232,30 @@ check "a failed install fails and names the tag for a hand install" \
   'install it by hand: rein install -g github:o/r#v0.15.0' 1 "$PR" FAKE_INSTALL=fail
 check "an install that exits 0 and prints error-ex is released" \
   'released: v0.15.0' 0 "$PR" FAKE_INSTALL=warn
+check "an install that leaves the old version fails and names it" \
+  'failed: tag v0.15.0 created; installed 0.7.0 not 0.15.0; install it by hand: rein install -g github:o/r#v0.15.0' \
+  1 "$PR" FAKE_INSTALL=stale FAKE_INSTALLED=0.7.0
+installs "a stale install is retried once, then fails" 2
+check "a failed version check prints the captured install output" \
+  'nothing changed' 1 "$PR" FAKE_INSTALL=stale FAKE_INSTALLED=0.7.0
+check "a stale first install is retried and released" 'released: v0.15.0' 0 "$PR" \
+  FAKE_INSTALL=stale_once FAKE_INSTALLED=0.7.0
+installs "a retried install runs twice" 2
+check "an install with no installed copy reports none" \
+  'installed none not 0.15.0' 1 "$PR" FAKE_INSTALL=stale
+
+check "a regex-style list tag pattern is released" 'released: v0.1.6' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$REGEX_WF"
+logged "a regex-style tag is made on the merge commit" \
+  "-f ref=refs/tags/v0.1.6 -f sha=$SHA"
+check "a regex-style inline tag pattern is released" 'released: v0.1.6' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$INLINE_REGEX_WF"
+check "a non-v regex list tag pattern is skipped" \
+  'skipped: no workflow releases on v* tags' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$DIGIT_WF"
+no_install "a non-v regex tag pattern makes no install"
 
 check "a rust workspace with a v* tag workflow is released" 'released: v0.1.6' 0 \
   "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
@@ -202,6 +290,31 @@ check "a rust version not bumped from the parent is skipped" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" \
   FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
 no_write "a rust version not bumped makes no tag and no install"
+check "an unbumped rust version takes the new CHANGELOG heading" \
+  'released: v0.2.0 (tag only, release.yml publishes)' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_NEW" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+logged "the CHANGELOG version is tagged on the merge commit" \
+  "-f ref=refs/tags/v0.2.0 -f sha=$SHA"
+no_install "a CHANGELOG tag-only release makes no cargo install"
+check "a CHANGELOG heading the parent already had is not a bump" \
+  'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_OLD" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+no_write "an old CHANGELOG heading makes no tag and no install"
+check "an Unreleased CHANGELOG entry is not a version" \
+  'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_UNRELEASED" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+no_write "an Unreleased entry makes no tag and no install"
+check "a rust install that leaves no crate version fails" \
+  'installed none not 0.1.6; install it by hand: cargo install --git https://github.com/o/r --tag v0.1.6 --locked r' \
+  1 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_WF" FAKE_CARGO_INSTALL=stale
+check "a rust install that leaves the version is retried and released" \
+  'released: v0.1.6' 0 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" \
+  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF" FAKE_CARGO_INSTALL=stale_once
+installs "a rust retry runs cargo twice" 2
 check "an API error on the parent Cargo.toml fails" 'failed: read base Cargo.toml' 1 \
   "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO=error \
   FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
