@@ -1,0 +1,35 @@
+interface Input {
+  /** The link of the merged pull request whose program is released. */
+  pr: string;
+}
+
+interface Done {
+  /** The first word of the last line the release script printed: released,
+   * skipped or failed. */
+  outcome: "released" | "skipped" | "failed";
+}
+
+/**
+ * Tag and install a Rein program, or a Rust repo whose workflow publishes on
+ * v* tags, at the merge commit of a merged pull request, with its bundled
+ * script. The answer is recorded only: a failed release never stops or undoes
+ * the merge path.
+ */
+export default async function releaseProgram({ pr }: Input) {
+  /** What did the release script print on its last line? */
+  const done: Done = await request(`Run the bundled script that tags and
+    installs the release of ${pr}, when it is one: a Rein program, or a Rust
+    repo whose workflow publishes on v* tags (Cargo version, installed with
+    cargo install from the tag). It tags the merge commit as v<version>, then
+    installs that release. It skips any other repo, and a tag that exists.
+    Run these two lines, and nothing else:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/release-rein-program.sh" ${pr}
+    Answer outcome with the first word of the LAST line the script prints,
+    not the first line: released, skipped or failed. If the permission layer
+    refuses the script, answer failed. Do not run any other command to tag
+    or install, and do not retry.`);
+
+  return `Return: the release of ${pr} is ${done.outcome}. Answer outcome with
+    the value you set in the step before. The merge stands.`;
+}

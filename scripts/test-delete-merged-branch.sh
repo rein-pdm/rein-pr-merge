@@ -71,6 +71,10 @@ no_write() {
 check "no URL prints usage and exits 2" 'usage: delete-merged-branch.sh' 2 ""
 check "a non-PR URL prints usage and exits 2" 'usage: delete-merged-branch.sh' 2 \
   "https://example.com/x"
+check "owner/repo#N is accepted" 'skipped: not merged' 0 "o/r#7" \
+  FAKE_MERGED=false
+check "a bad owner/repo#N prints usage and exits 2" \
+  'usage: delete-merged-branch.sh' 2 "o/r#x"
 check "a PR that is not merged is skipped" 'skipped: not merged' 0 "$PR" \
   FAKE_MERGED=false
 no_write "a PR that is not merged makes no write"
