@@ -55,6 +55,12 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   - Otherwise it finds the transition that means code merged, in the team's own workflow (`update_ticket/move.rein`). It never guesses: with none, it comments and returns `no fitting transition`.
   - It runs the transition, then comments `🤖 <pull request> merged as <sha>.` on the ticket. It returns the ticket's status, and whether it moved.
 - After a merge, the local copies are updated. An installed tool changes only with a new release, and only by its documented release install (`merge_commit/merge/after_merge.rein`).
+- A pull request that was merged outside this program (by hand, or by another merge) gets the same after-merge steps, and never a merge:
+  - `main` reads the state with `scripts/pr-state.sh`: `merged` goes to the after-merge path, `closed` is skipped, and `unreadable` merges nothing and says why.
+  - `finish_merged.rein` passes the release outcome on: `released` makes a new release, and `failed` is named in the result line.
+  - `after_merge.rein` posts the merge record, moves the ticket, updates the local copies, then releases the claim.
+  - Each comment is read first, and posted once. The merge record is checked by `scripts/has-merge-record.sh`. The release comment is checked by `scripts/release-note.sh`. It counts only comments of this account, and posts only for a claim of this account that is still active. Its line `- After-merge: <pr>` marks it, so an older skip note never counts. The Jira comments are read through the Atlassian tools.
+  - Any read that fails posts nothing and says why, so a rerun checks again.
 
 ## Results
 
