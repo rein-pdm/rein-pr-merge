@@ -21,7 +21,7 @@ export default async function deleteBranch({ pr }: Input) {
     deletes the branch. It skips a pull request that is not merged, a fork
     branch, and the default branch. Run these two lines, and nothing else:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
-      bash "$P/scripts/delete-merged-branch.sh" ${pr}
+      bash "$P/scripts/delete-merged-branch.sh" "${pr}"
     Answer outcome with the first word of the last line
     the script prints: deleted, skipped or failed. If the permission
     layer refuses the script, answer failed.

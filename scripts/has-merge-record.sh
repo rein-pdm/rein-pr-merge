@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Print one JSON line {"state": "recorded"|"missing"|"unreadable", "error": ...}.
-# recorded: a comment starts with 🤖 Merge record and has the line "- PR: <url>".
-# missing: the comments were read and none is that record.
-# unreadable: the comments could not be read. error holds the gh message.
-# Exits 0 for every state, so the caller branches on state.
+# Only comments by the account this agent acts as count. recorded: such a
+# comment starts with 🤖 Merge record and has the line "- PR: <pr-url>".
+# missing: the comments were read and none is that record. unreadable: a read
+# failed, and error holds its message. Exits 0 for every state once the link
+# is valid.
 set -uo pipefail
 
 url_re='^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$'
@@ -18,21 +19,18 @@ pr="https://github.com/$owner/$repo/pull/$number"
 err="$(mktemp)"
 trap 'rm -f "$err"' EXIT
 
-# Comments as one JSON object per line, all pages, then one JSON array.
-if ! lines="$(gh api --paginate "repos/$owner/$repo/issues/$number/comments" \
-  --jq '.[] | tojson' 2>"$err")"; then
-  jq -cn --arg e "$(cat "$err")" \
-    '{state: "unreadable", error: ($e | if . == "" then "gh failed" else . end)}'
+fail() {
+  jq -cn --arg e "$(cat "$err")" --arg d "$1" \
+    '{state: "unreadable", error: ($e | if . == "" then $d else . end)}'
   exit 0
-fi
-if ! found="$(jq -s --arg pr "$pr" '
-  any(.[]; (.body | startswith("🤖 Merge record"))
+}
+login="$(gh api user --jq .login 2>"$err")" || fail "gh api user failed"
+lines="$(gh api --paginate "repos/$owner/$repo/issues/$number/comments" \
+  --jq '.[] | tojson' 2>"$err")" || fail "comment read failed"
+found="$(jq -s --arg pr "$pr" --arg me "$login" '
+  any(.[]; .user.login == $me and (.body | startswith("🤖 Merge record"))
     and ((.body | split("\n")) | any(. == "- PR: " + $pr)))
-' <<<"$lines" 2>"$err")"; then
-  jq -cn --arg e "$(cat "$err")" \
-    '{state: "unreadable", error: ($e | if . == "" then "jq failed" else . end)}'
-  exit 0
-fi
+' <<<"$lines" 2>"$err")" || fail "comment parse failed"
 if [[ "$found" == true ]]; then
   jq -cn '{state: "recorded", error: "-"}'
 else

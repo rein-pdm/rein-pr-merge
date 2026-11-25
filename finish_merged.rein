@@ -22,12 +22,5 @@ export default async function finishMerged({ pr }: Input) {
   /** What did the release step answer? It records the release only. */
   const release: Release = await releaseProgram(pr=pr);
 
-  switch (release.outcome) {
-    case "released":
-      return afterMerge(pr=pr, new_release=true);
-    case "skipped":
-      return afterMerge(pr=pr, new_release=false);
-    case "failed":
-      return afterMerge(pr=pr, new_release=false);
-  }
+  return afterMerge(pr=pr, release=release.outcome);
 }

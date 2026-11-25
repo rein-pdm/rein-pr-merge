@@ -15,7 +15,7 @@ interface Input {
  */
 export default async function authorGate({ pr }: Input) {
   /** Is the author of the PR the GitHub account you act as? */
-  const own_pr: boolean = await request(`Run scripts/own-pr.sh ${pr} from the
+  const own_pr: boolean = await request(`Run scripts/own-pr.sh "${pr}" from the
     folder where pr-merge is installed. Answer yes only if it prints exactly
     true.`);
 

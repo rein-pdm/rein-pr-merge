@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Check pr-state.sh with a fake gh: each state, an unreadable read with its
 # error, an unknown state, and a bad link.
 cd "$(dirname "$0")/.." || exit 1
@@ -21,7 +21,7 @@ PR=https://github.com/owner/repo/pull/1
 check() {
   name=$1 want=$2
   out=$(PATH="$tmp/bin:$PATH" FAKE_GH_STATE="$3" FAKE_GH_FAIL="${4:-}" \
-    sh scripts/pr-state.sh "$PR" 2>/dev/null)
+    bash scripts/pr-state.sh "$PR" 2>/dev/null)
   if [ "$out" = "$want" ]; then echo "ok   $name"; else
     echo "FAIL $name: want $want, got: $out"; fail=1; fi
 }
@@ -33,7 +33,7 @@ check "a failed read is unreadable with the gh error" \
 check "an unknown state is unreadable" \
   '{"state":"unreadable","error":"unknown state DRAFTED"}' DRAFTED
 
-out=$(sh scripts/pr-state.sh not-a-link 2>/dev/null); status=$?
+out=$(bash scripts/pr-state.sh not-a-link 2>/dev/null); status=$?
 if [ "$status" -eq 2 ] && [ -z "$out" ]; then
   echo "ok   a bad link is a usage error"
 else

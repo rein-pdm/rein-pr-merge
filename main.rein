@@ -25,7 +25,7 @@ export default async function mergeNow({ pr }: Input) {
   const pr_state: PrState = await request(`Run these two lines, and nothing
     else, from the folder where pr-merge is installed:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
-      bash "$P/scripts/pr-state.sh" ${pr}
+      bash "$P/scripts/pr-state.sh" "${pr}"
     It prints one JSON line: {"state": ..., "error": ...}. Copy state and
     error exactly as printed. Change nothing.`);
 

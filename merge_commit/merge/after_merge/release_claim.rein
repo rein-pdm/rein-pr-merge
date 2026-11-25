@@ -1,54 +1,52 @@
+import { postRelease } from "./release_claim/post_release";
+
 interface Input {
   /** The link of the merged pull request. */
   pr: string;
   /** The status the Jira ticket has now, or -. */
   status: string;
-  /** Did this merge make a new release of an installed program or tool? */
-  new_release: boolean;
+  /** The answer of the release step: released, skipped or failed. */
+  release: "released" | "skipped" | "failed";
 }
 
 interface Note {
-  /** Is the release comment of this run on the pull request? recorded: it
-   * is. missing: it is not. unreadable: the comments could not be read. */
-  state: "recorded" | "missing" | "unreadable";
+  /** Is the after-merge release comment on the pull request? recorded: it is,
+   * after the last claim of this account. missing: a claim of this account is
+   * active and the comment is not on it. unclaimed: no claim of this account
+   * is active. unreadable: the comments could not be read. */
+  state: "recorded" | "missing" | "unclaimed" | "unreadable";
   /** The read error when the state is unreadable, otherwise -. */
   error: string;
 }
 
 /**
- * Release the claim on a merged pull request with one comment, once. A run
- * that finds its release comment posts nothing. An unreadable check posts
- * nothing, and the run says why, so a rerun checks again.
+ * Release the claim on a merged pull request with one after-merge comment.
+ * Only a claim of this account that is still active is released, and only
+ * once. Every other state posts nothing, and the result line says why.
  */
-export default async function releaseClaim({ pr, status, new_release }: Input) {
-  /** Is the release comment already on ${pr}? Read only: change nothing. */
+export default async function releaseClaim({ pr, status, release }: Input) {
+  /** What does the after-merge release check say? Read only: change nothing. */
   const note: Note = await request(`Run these two lines, and nothing else,
     from the folder where pr-merge is installed:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
-      bash "$P/scripts/release-note.sh" ${pr}
+      bash "$P/scripts/release-note.sh" "${pr}"
     It prints one JSON line: {"state": ..., "error": ...}. Copy state and
     error exactly as printed. Change nothing.`);
 
   switch (note.state) {
     case "recorded":
-      return `Return: merged ${pr}. Ticket status: ${status}. The release
-      comment is already on it: post nothing. Say so in your result.`;
+      return `Return: merged ${pr}. Ticket status: ${status}. The after-merge
+      release comment is already on it: post nothing. The release step
+      answered ${release}. Say so in your result.`;
+    case "unclaimed":
+      return `Return: merged ${pr}. Ticket status: ${status}. No claim of this
+      account is active on it, so no release comment is posted. The release
+      step answered ${release}. Say so in your result.`;
     case "unreadable":
       return `Return: merged ${pr}. Ticket status: ${status}. The release
-      comment could not be checked, so none was posted: ${note.error}. Rerun
-      to check again.`;
+      comment could not be checked, so none was posted: ${note.error}. The
+      release step answered ${release}. Rerun to check again.`;
     case "missing":
-      if (new_release) {
-        return `Then release your claim on ${pr}: post a comment, 🤖 Released
-        by <your session id or name>. Return: merged ${pr}. Ticket status:
-        ${status}. If the merge record was not posted, say so. Add the
-        installed version, and each copy you did not update, with its path
-        and why, or say that none was left out.`;
-      }
-
-      return `Then release your claim on ${pr}: post a comment, 🤖 Released by
-      <your session id or name>. Return: merged ${pr}. Ticket status:
-      ${status}. If the merge record was not posted, say so. Add each copy you
-      did not update, with its path and why, or say that none was left out.`;
+      return postRelease(pr=pr, status=status, release=release);
   }
 }

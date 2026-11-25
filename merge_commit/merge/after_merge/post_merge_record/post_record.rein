@@ -22,7 +22,7 @@ export default async function postRecord({ pr }: Input) {
     checked in this run. Step 2: run these two lines, and nothing else but
     the file steps here:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
-      bash "$P/scripts/merge-record.sh" ${pr} <agent> <model> <trigger> <why>
+      bash "$P/scripts/merge-record.sh" "${pr}" <agent> <model> <trigger> <why>
     Agent is your session id or name. Model is your own model name.
     Trigger is what started this run, such as pr-handling, scheduled action
     or owner request. Put the why file path in <why>: never put the
