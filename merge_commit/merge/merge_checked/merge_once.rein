@@ -58,7 +58,7 @@ export default async function mergeOnce({ pr, sha }: Input) {
     do not ask to change permissions. Answer refused=true with the quoted
     refusal line in evidence. Otherwise answer refused=false, evidence "-".
     A GitHub refusal, such as "refused: the head moved", is not a permission
-    refusal.`),
+    refusal. Never call session or MCP tools, such as archive_session.`),
   );
 
   if (result.merged) {

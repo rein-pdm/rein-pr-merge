@@ -778,6 +778,10 @@ expect "the delegate keeps a GitHub refusal off the refusal path" \
 expect "the merge delegate forbids a retry after a refusal" \
   'stop at once: do not run' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
+# #36: the merge delegate never calls session tools after the merge.
+expect "the merge delegate forbids session tools" \
+  'Never call session or MCP tools' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
 expect "the merge delegate forbids another merge command" \
   'do not try another merge command' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
