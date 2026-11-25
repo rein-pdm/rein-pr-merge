@@ -302,6 +302,15 @@ expect "an open critical point ends skipped" 'skipped PR: a critical review' \
   --entry $TP --answer "$(owner false false true)"
 path_never "an open critical point never reads the tracker" "\"key\":\"$TP.own\"" \
   "$TP" "$(owner false false true)"
+path_never "an open critical point never runs merge-gated.sh" 'merge-gated.sh' \
+  "$TP" "$(owner false false true)"
+path_never "an open critical point never runs gh pr merge" 'gh pr merge' \
+  "$TP" "$(owner false false true)"
+# An owner merge order does not pass an open critical point (#22).
+expect "an owner merge order with an open critical point ends skipped" \
+  'skipped PR: a critical review' --entry $TP --answer "$(owner false true true)"
+path_never "an owner merge order with an open critical point never merges" 'merge-gated.sh' \
+  "$TP" "$(owner false true true)"
 expect "no tracker with no open point goes on to the draft check" \
   '"key":"merge_commit.draft"' \
   --entry track_points --answer "$NOT_ASKED" \
