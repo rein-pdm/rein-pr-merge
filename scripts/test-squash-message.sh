@@ -1,0 +1,130 @@
+#!/bin/sh
+# Offline checks of scripts/squash-message.sh and the squash path of
+# scripts/merge-gated.sh. A stub gh on PATH answers from files in a temp dir.
+cd "$(dirname "$0")/.." || exit 1
+fail=0
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin"
+cat >"$tmp/bin/gh" <<'STUB'
+#!/bin/sh
+case "$*" in
+  "pr view "*"--json title,number,commits") cat "$FAKE_DIR/pr.json" ;;
+  "pr view "*"--json headRefOid"*) echo "$FAKE_SHA" ;;
+  "pr merge "*) printf '%s\n' "$@" >"$FAKE_DIR/merge-args"
+    for a in "$@"; do
+      case $prev in --body-file) cp "$a" "$FAKE_DIR/merge-body" ;; esac
+      prev=$a
+    done ;;
+  "api repos/o/r/pulls/7 "*) echo main ;;
+  "api -X GET repos/o/r/contents/.github/workflows"*)
+    echo "Not Found (HTTP 404)" >&2; exit 1 ;;
+  *) echo "unexpected call: $*" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/bin/gh"
+SHA=1111111111111111111111111111111111111111
+PR=https://github.com/o/r/pull/7
+H='Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>'
+O='Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
+# pr COMMITS_JSON: write the PR the stub returns.
+pr() { printf '{"title":"feat: x","number":7,"commits":%s}\n' "$1" >"$tmp/pr.json"; }
+msg() {
+  PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAKE_SHA="$SHA" "$@" \
+    bash scripts/squash-message.sh "$PR"
+}
+is() {
+  if [ "$out" = "$2" ]; then echo "ok   $1"; else
+    echo "FAIL $1"; echo "want:"; echo "$2"; echo "got:"; echo "$out"; fail=1; fi
+}
+
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\n$H\"}]"
+out=$(msg env)
+is "a Haiku-only trailer is removed" "feat: x (#7)
+why"
+
+pr "[{\"messageHeadline\":\"a\",\"messageBody\":\"one\\n\\n$H\"},{\"messageHeadline\":\"b\",\"messageBody\":\"two\\n\\n$O\"},{\"messageHeadline\":\"c\",\"messageBody\":\"three\\n\\n$H\"}]"
+out=$(msg env)
+is "Haiku and Opus: only Opus stays, once, at the end" "feat: x (#7)
+* a
+
+one
+
+* b
+
+two
+
+* c
+
+three
+
+$O"
+
+pr "[{\"messageHeadline\":\"a\",\"messageBody\":\"$O\"},{\"messageHeadline\":\"b\",\"messageBody\":\"$O\"}]"
+out=$(msg env)
+is "a duplicate trailer is merged" "feat: x (#7)
+* a
+
+* b
+
+$O"
+
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"plain body\"}]"
+out=$(msg env)
+is "no trailers: the body is unchanged" "feat: x (#7)
+plain body"
+
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\n$H\"}]"
+out=$(msg env PR_MERGE_COAUTHOR="$O")
+is "PR_MERGE_COAUTHOR is added after a Haiku line is removed" "feat: x (#7)
+why
+
+$O"
+
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\n$H\\n$O\"}]"
+out=$(msg env PR_MERGE_COAUTHOR="Co-Authored-By: Other <o@x>")
+is "PR_MERGE_COAUTHOR is not added when a Claude line remains" "feat: x (#7)
+why
+
+$O"
+
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"plain\"}]"
+out=$(msg env PR_MERGE_COAUTHOR="$O")
+is "PR_MERGE_COAUTHOR is not added when no Haiku line was removed" "feat: x (#7)
+plain"
+
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\nco-authored-by: Claude Haiku 5.5 <n@a.com>\"}]"
+out=$(msg env)
+is "the key matches in any case" "feat: x (#7)
+why"
+
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\nCo-Authored-By:\\tClaude Haiku 5.5 <n@a.com>\"}]"
+out=$(msg env)
+is "a tab after the key still matches" "feat: x (#7)
+why"
+
+# merge-gated.sh: --subject, --body-file and --match-head-commit are passed.
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\n$H\"}]"
+out=$(PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAKE_SHA="$SHA" \
+  bash scripts/merge-gated.sh "$PR" "$SHA" --squash 2>&1)
+args=$(cat "$tmp/merge-args" 2>/dev/null | tr '\n' ' ')
+is "merge-gated.sh merges" "merged"
+case $args in
+  *"--squash --subject feat: x (#7) --body-file "*"--match-head-commit $SHA "*)
+    echo "ok   merge-gated.sh passes subject, body file and head pin" ;;
+  *) echo "FAIL merge-gated.sh arguments: $args"; fail=1 ;;
+esac
+out=$(cat "$tmp/merge-body" 2>/dev/null)
+is "the body file has no Haiku line" "why"
+rm -f "$tmp/merge-args"
+PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAKE_SHA="$SHA" \
+  bash scripts/merge-gated.sh "$PR" "$SHA" --merge >/dev/null 2>&1
+out=$(tr '\n' ' ' <"$tmp/merge-args")
+is "--merge stays as it was" "pr merge $PR --merge --match-head-commit $SHA "
+out=$(PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAKE_SHA=2222222222222222222222222222222222222222 \
+  bash scripts/merge-gated.sh "$PR" "$SHA" --squash 2>&1)
+case $out in
+  "refused: the head moved"*) echo "ok   a moved head is still refused" ;;
+  *) echo "FAIL a moved head: $out"; fail=1 ;;
+esac
+exit $fail
