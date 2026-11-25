@@ -50,10 +50,11 @@ if [[ "$method" == --squash ]]; then
   # The squash message is built here, without a Claude Haiku co-author trailer.
   # --merge and --rebase keep the commits, so they cannot clean trailers.
   body="$(mktemp)"
-  trap 'rm -f "$body"' EXIT
-  "$dir/squash-message.sh" "$url" >"$body"
-  subject="$(head -n 1 "$body")"
-  sed -i 1d "$body"
+  msg="$(mktemp)"
+  trap 'rm -f "$body" "$msg"' EXIT
+  "$dir/squash-message.sh" "$url" >"$msg"
+  subject="$(head -n 1 "$msg")"
+  tail -n +2 "$msg" >"$body"
   gh pr merge "$url" --squash --subject "$subject" --body-file "$body" \
     --match-head-commit "$sha"
 else

@@ -31,7 +31,7 @@ O='Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
 pr() { printf '{"title":"feat: x","number":7,"commits":%s}\n' "$1" >"$tmp/pr.json"; }
 msg() {
   PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAKE_SHA="$SHA" "$@" \
-    sh scripts/squash-message.sh "$PR"
+    bash scripts/squash-message.sh "$PR"
 }
 is() {
   if [ "$out" = "$2" ]; then echo "ok   $1"; else
@@ -96,6 +96,11 @@ plain"
 pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\nco-authored-by: Claude Haiku 5.5 <n@a.com>\"}]"
 out=$(msg env)
 is "the key matches in any case" "feat: x (#7)
+why"
+
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\nCo-Authored-By:\\tClaude Haiku 5.5 <n@a.com>\"}]"
+out=$(msg env)
+is "a tab after the key still matches" "feat: x (#7)
 why"
 
 # merge-gated.sh: --subject, --body-file and --match-head-commit are passed.

@@ -8,7 +8,7 @@ tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 cp -R "$root/." "$tmp/" || exit 1
 target=scripts/squash-message.sh
-sed 's/claude haiku/claude haiku-never/' "$root/$target" > "$tmp/$target" || exit 1
+sed 's/haiku"; "i"/haikunever"; "i"/' "$root/$target" > "$tmp/$target" || exit 1
 if cmp -s "$root/$target" "$tmp/$target"; then
   echo "sabotage did not apply: the Haiku filter is not in $target"
   exit 1

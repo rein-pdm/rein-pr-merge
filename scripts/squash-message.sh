@@ -18,7 +18,7 @@ fi
 
 gh pr view "$url" --json title,number,commits | jq -r --arg extra "${PR_MERGE_COAUTHOR:-}" '
   def co: test("^co-authored-by:"; "i");
-  def haiku: test("^co-authored-by: *claude haiku"; "i");
+  def haiku: test("^co-authored-by:[[:space:]]*claude[[:space:]]+haiku"; "i");
   def rstrip: until(length == 0 or (.[-1] | test("^\\s*$") | not); .[:-1]);
   (.commits | length) as $n
   | [.commits[] | {
