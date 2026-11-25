@@ -7,6 +7,7 @@
 # have all its checks passing (gh pr checks). The branch is kept: after the
 # merge, scripts/delete-merged-branch.sh points child PRs at the default branch
 # and deletes it.
+# A squash merge takes its subject and body from scripts/squash-message.sh.
 # Prints merged on success. Any refusal or error prints refused and exits 1.
 # A usage error prints nothing on stdout and exits 2.
 set -euo pipefail
@@ -45,5 +46,17 @@ if [[ "$has" == true ]]; then
   gh pr checks "$url" >/dev/null
 fi
 
-gh pr merge "$url" "$method" --match-head-commit "$sha"
+if [[ "$method" == --squash ]]; then
+  # The squash message is built here, without a Claude Haiku co-author trailer.
+  # --merge and --rebase keep the commits, so they cannot clean trailers.
+  body="$(mktemp)"
+  trap 'rm -f "$body"' EXIT
+  "$dir/squash-message.sh" "$url" >"$body"
+  subject="$(head -n 1 "$body")"
+  sed -i 1d "$body"
+  gh pr merge "$url" --squash --subject "$subject" --body-file "$body" \
+    --match-head-commit "$sha"
+else
+  gh pr merge "$url" "$method" --match-head-commit "$sha"
+fi
 echo merged
