@@ -1,0 +1,102 @@
+#!/bin/sh
+# Offline checks of scripts/merge-record.sh. A stub gh on PATH answers from
+# JSON files in a temp dir, so no GitHub call is made.
+cd "$(dirname "$0")/.." || exit 1
+fail=0
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin"
+cat >"$tmp/bin/gh" <<'STUB'
+#!/bin/sh
+case "$*" in
+  "pr view "*) cat "$FAKE_DIR/pr.json" ;;
+  *"/check-runs") cat "$FAKE_DIR/runs.json" ;;
+  *"/status") cat "$FAKE_DIR/status.json" ;;
+  *"/commits/"*) cat "$FAKE_DIR/commit.json" ;;
+  *) echo "unexpected call: $*" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/bin/gh"
+
+HEAD=1111111111111111111111111111111111111111
+MERGE=2222222222222222222222222222222222222222
+PR=https://github.com/o/r/pull/7
+BASE='"state":"MERGED","mergedAt":"2026-11-25T10:00:00Z","mergedBy":{"login":"bob"},"mergeCommit":{"oid":"'$MERGE'"},"headRefOid":"'$HEAD'","baseRefName":"main"'
+echo '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commit.json"
+
+# no_ci_no_reviews: a merged PR with no checks, no statuses, no reviews.
+no_ci_no_reviews() {
+  echo "{$BASE,\"reviewDecision\":\"\",\"latestReviews\":[],\"labels\":[]}" >"$tmp/pr.json"
+  echo '{"check_runs":[]}' >"$tmp/runs.json"
+  echo '{"statuses":[]}' >"$tmp/status.json"
+}
+# with_ci_and_reviews: one check run, one status, one review, one label.
+with_ci_and_reviews() {
+  echo "{$BASE,\"reviewDecision\":\"APPROVED\",\"latestReviews\":[{\"author\":{\"login\":\"alice\"},\"state\":\"APPROVED\"}],\"labels\":[{\"name\":\"ready\"}]}" >"$tmp/pr.json"
+  echo '{"check_runs":[{"name":"build","conclusion":"success","status":"completed"}]}' >"$tmp/runs.json"
+  echo '{"statuses":[{"context":"ci/x","state":"failure"}]}' >"$tmp/status.json"
+}
+# record [VAR=value ...]: run the script with the stub gh and a clean env.
+record() {
+  env -u GITHUB_ACTIONS -u CLAUDE_SESSION_ID PATH="$tmp/bin:$PATH" \
+    FAKE_DIR="$tmp" "$@" bash scripts/merge-record.sh "$PR" agent-1 model-x \
+    pr-handling "$tmp/why.txt" 2>&1
+}
+has() {
+  case $out in
+    *"$2"*) echo "ok   $1" ;;
+    *) echo "FAIL $1: want '$2' in: $out"; fail=1 ;;
+  esac
+}
+lacks() {
+  case $out in
+    *"$2"*) echo "FAIL $1: found '$2'"; fail=1 ;;
+    *) echo "ok   $1" ;;
+  esac
+}
+
+no_ci_no_reviews
+rm -f "$tmp/why.txt"
+out=$(record)
+[ "$(printf '%s\n' "$out" | head -n1)" = "🤖 Merge record" ] &&
+  echo "ok   the body starts with the marker" ||
+  { echo "FAIL the body does not start with the marker"; fail=1; }
+has "no CI says local gate" 'no CI; local gate'
+has "no reviews says none" '- none'
+has "no why file still prints" '(the agent gave no reasons)'
+has "merged at is the GitHub time" '2026-11-25T10:00:00Z (UTC)'
+has "merged by is the GitHub login" 'Merged by: bob'
+has "agent and model print" 'Model: model-x'
+has "trigger prints" 'Trigger: pr-handling'
+has "the version comes from package.json" 'pr-merge 0.'
+has "both SHAs print" "Head merged: \`$HEAD\`"
+has "the merge SHA prints with its method" "\`$MERGE\` (squash (inferred))"
+lacks "no Actions env prints no workflow" 'Workflow:'
+lacks "no session env prints no session" 'Claude session:'
+
+with_ci_and_reviews
+printf '%s\n' '- version-only rule: passed' '- review verdict: https://x/1' >"$tmp/why.txt"
+out=$(record)
+has "a check run prints with its conclusion" '- build: success'
+has "a status prints with its state" '- ci/x: failure'
+has "a review prints author and state" 'alice: APPROVED'
+has "the review decision prints" 'Review decision: APPROVED'
+has "labels print" 'Labels: ready'
+has "the why file text prints" '- version-only rule: passed'
+has "the checks are collapsed" '<details>'
+
+out=$(record GITHUB_ACTIONS=true GITHUB_WORKFLOW=merge RUNNER_NAME=pi-1 \
+  GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=99 \
+  CLAUDE_SESSION_ID=sess-42)
+has "Actions env prints the workflow" 'Workflow: merge'
+has "Actions env prints the runner" 'Runner: pi-1'
+has "Actions env prints the run URL" 'https://github.com/o/r/actions/runs/99'
+has "a session id prints" 'Claude session: sess-42'
+[ -n "$SAMPLE_OUT" ] && printf '%s\n' "$out" >"$SAMPLE_OUT"
+
+out=$(bash scripts/merge-record.sh 2>&1); code=$?
+[ "$code" = 2 ] && has "no arguments print usage" 'usage: merge-record.sh' ||
+  { echo "FAIL no arguments exit $code, want 2"; fail=1; }
+echo "{\"state\":\"OPEN\"}" >"$tmp/pr.json"
+out=$(record); has "an open PR is refused" 'is not merged'
+exit $fail

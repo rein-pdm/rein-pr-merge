@@ -1,3 +1,4 @@
+import { postMergeRecord } from "./after_merge/post_merge_record";
 import { updateTicket } from "./after_merge/update_ticket";
 
 interface Input {
@@ -16,11 +17,20 @@ interface Moved {
   status: string;
 }
 
+interface Posted {
+  /** Did the merge record comment reach the pull request? */
+  posted: boolean;
+}
+
 /**
- * Move the Jira ticket of the merged pull request, then bring every local
- * copy up to date after a merge.
+ * Post the merge record comment, then move the Jira ticket of the merged
+ * pull request, then bring every local copy up to date after a merge. A
+ * merge record that fails to post never undoes the merge.
  */
 export default async function afterMerge({ pr, new_release }: Input) {
+  /** Did the merge record comment get posted on the merged pull request? */
+  const record: Posted = await postMergeRecord(pr=pr);
+
   /** Did the Jira ticket of the merged pull request move? */
   const ticket: Moved = await updateTicket(pr=pr);
 
@@ -35,11 +45,11 @@ export default async function afterMerge({ pr, new_release }: Input) {
     program or tool. The release step already installed this release, so
     do not install it again. Never install from the README pin: it names
     the previous tag, and would downgrade. Never install from a checkout
-    path. Then release your claim
-    on ${pr}: post a comment, 🤖 Released by <your session id or name>.
-    Return: merged ${pr}. Ticket status: ${ticket.status}. Add the installed
-    version, and each copy you did
-    not update, with its path and why, or say that none was left out.`;
+    path. Then release your claim on ${pr}: post a comment, 🤖 Released by
+    <your session id or name>. Return: merged ${pr}. Ticket status:
+    ${ticket.status}. If the merge record was not posted, say so. Add the
+    installed version, and each copy you did not update, with its path and
+    why, or say that none was left out.`;
   }
 
   return `The pull request ${pr} is merged. Update the local copies of the
@@ -52,6 +62,7 @@ export default async function afterMerge({ pr, new_release }: Input) {
   made no new release, and a tool is never installed from a checkout
   path. Then release your claim on ${pr}: post a comment, 🤖 Released by
   <your session id or name>. Return: merged ${pr}. Ticket status:
-  ${ticket.status}. Add each copy you did not update, with its path and
-  why, or say that none was left out.`;
+  ${ticket.status}. If the merge record was not posted, say so. Add each
+  copy you did not update, with its path and why, or say that none was
+  left out.`;
 }
