@@ -39,8 +39,9 @@ interface MergeResult {
 export default async function mergeOnce({ pr, sha }: Input) {
   /** Was a merge of this head refused before, with its note on the PR? */
   const refused_before: boolean = await request(`Answer yes only if a comment
-    of your account on ${pr} starts with 🤖 Released by, and has the line
-    Refused at ${sha}. Otherwise answer no.`);
+    of your account on ${pr} has a line that starts with exactly
+    "Refused at ${sha}:". That line is written only by a refused merge, so an
+    older skip note does not count. Otherwise answer no.`);
 
   if (refused_before) {
     return `Return: skipped ${pr}: refused before at ${sha}. No retry.`;
@@ -49,7 +50,7 @@ export default async function mergeOnce({ pr, sha }: Input) {
   const result: MergeResult = await request(
     delegate(model=`use haiku model`, task=`Merge the pull request ${pr}.
     In the folder where this program (pr-merge) is installed, not in the
-    pull request's repository, run scripts/merge-gated.sh ${pr} ${sha}.
+    pull request's repository, run scripts/merge-gated.sh "${pr}" ${sha}.
     It merges only that commit, and GitHub refuses the merge if the head
     moved. Check on GitHub that it is merged. Keep its branch in the merge.
     Answer if it merged, and why. If the permission layer
@@ -66,11 +67,7 @@ export default async function mergeOnce({ pr, sha }: Input) {
     const branch: Branch = await deleteBranch(pr=pr);
     /** What did the release step answer: released, skipped or failed? */
     const release: Release = await releaseProgram(pr=pr);
-    /** Did this merge make a new release of an installed program or tool? */
-    const new_release: boolean = await request(`Answer yes only when the
-      release step before answered released. Answer no when it answered
-      skipped or failed. A merge alone is not a release.`);
-    return afterMerge(pr=pr, new_release=new_release);
+    return afterMerge(pr=pr, release=release.outcome);
   }
 
   return notMerged(pr=pr, sha=sha, refused=result.refused,

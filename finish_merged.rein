@@ -1,0 +1,26 @@
+import { afterMerge } from "./merge_commit/merge/after_merge";
+import { releaseProgram }
+  from "./merge_commit/merge/merge_checked/merge_once/release_program";
+
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+}
+
+interface Release {
+  /** The first word of the last line the release script printed: released,
+   * skipped or failed. */
+  outcome: "released" | "skipped" | "failed";
+}
+
+/**
+ * A pull request that was merged outside this program gets its after-merge
+ * work: the release step, then the merge record, the ticket and the local
+ * copies. It never merges again. Only a released outcome makes a new release.
+ */
+export default async function finishMerged({ pr }: Input) {
+  /** What did the release step answer? It records the release only. */
+  const release: Release = await releaseProgram(pr=pr);
+
+  return afterMerge(pr=pr, release=release.outcome);
+}
