@@ -1,3 +1,5 @@
+import { noteNoTransition } from "./move/note_no_transition";
+
 interface Input {
   /** The link of the merged pull request. */
   pr: string;
@@ -22,11 +24,29 @@ interface Moved {
   status: string;
 }
 
+interface Noted {
+  /** Is the comment with this marker already on the ticket? */
+  noted: boolean;
+}
+
 /**
  * Run the transition of the ticket that means its code is merged, then
- * comment the merge on the ticket. Never guess a transition.
+ * comment the merge on the ticket. Never guess a transition. Each comment
+ * is posted once: a ticket that already has it is not moved or commented
+ * again.
  */
 export default async function move({ pr, key }: Input) {
+  /** Is the merged comment already on ${key}? Read only: change nothing. */
+  const merged: Noted = await request(`Read the comments of ${key} with the
+    Atlassian tools. Answer yes only if one starts with 🤖 ${pr} merged as.
+    Otherwise answer no. Change nothing.`);
+
+  if (merged.noted) {
+    return `Return: the merge of ${pr} is already noted on ${key}. Run no
+    transition and post nothing. Answer moved true only when ${key} has the
+    status that means its code is merged, and status with its current status.`;
+  }
+
   /** Which transition of the ticket means that its code is merged? */
   const transition: Transition = await request(`List the transitions of
     ${key} with the Atlassian tools, with each name and its target status.
@@ -36,10 +56,7 @@ export default async function move({ pr, key }: Input) {
     Atlassian call fails, set fits to false. Change nothing.`);
 
   if (!transition.fits) {
-    return `Post one comment on ${key}, with the Atlassian tools: 🤖 ${pr}
-    merged, but no transition of ${key} means code merged.
-    Return: no fitting transition. Answer moved false and status with the
-    current status of ${key}.`;
+    return noteNoTransition(pr=pr, key=key);
   }
 
   /** Did the transition run, and is the ticket in its new status? */

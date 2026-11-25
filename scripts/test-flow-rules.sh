@@ -135,10 +135,10 @@ A=merge_commit/merge/after_merge
 # The ticket step answers first: no Jira key, so the ticket does not move.
 TK="$A.ticket={\"moved\":false,\"status\":\"-\"}"
 # The merge record step answers first: it asks the agent to post the record.
-RDONE="$A.record>$A/post_merge_record.done={\"posted\":true}"
+RDONE="$A.record>$A/post_merge_record/post_record.done={\"posted\":true}"
 REC="$A.record={\"posted\":true}"
 # The record check answers first: no record on the PR, so the post runs.
-RECK="$A.record>$A/post_merge_record.recorded=false"
+RECK="$A.record>$A/post_merge_record.check={\"state\":\"missing\",\"error\":\"-\"}"
 expect "no release changes no installed tool" \
   'Change no installed program or tool' --entry "$A" \
   --answer "$A.new_release=false" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
@@ -147,7 +147,7 @@ expect "a new release is already installed by the release step" \
   --answer "$A.new_release=true" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
 # The merge record comes first, right after the merge and before the ticket.
 expect "the merge record step runs before the ticket step" \
-  "\"key\":\"$A.record>$A/post_merge_record.done\"" --entry "$A" \
+  "\"key\":\"$A.record>$A/post_merge_record/post_record.done\"" --entry "$A" \
   --answer "$A.new_release=false" --answer "$RECK"
 expect "the record step posts the script output with --body-file" \
   'gh pr comment PR --body-file' --entry "$A" --answer "$A.new_release=false" --answer "$RECK"
@@ -159,7 +159,7 @@ expect "a posted record goes on to the ticket step" \
   --answer "$RDONE" --answer "$REC"
 expect "a failed record never stops the merge result" 'say so' --entry "$A" \
   --answer "$A.new_release=false" --answer "$RECK" \
-  --answer "$A.record>$A/post_merge_record.done={\"posted\":false}" \
+  --answer "$A.record>$A/post_merge_record/post_record.done={\"posted\":false}" \
   --answer "$A.record={\"posted\":false}" --answer "$TK"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
 # open sibling PR does not move; no fitting transition comments and stops.
@@ -171,7 +171,7 @@ expect "a key with a fitting transition moves the ticket" \
   'merged as' --entry $U \
   --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
   --answer "$U.open={\"open\":false,\"links\":\"-\"}" \
-  --answer "$MOVE.transition={\"fits\":true,\"id\":\"31\",\"name\":\"Ready for QA\"}" \
+  --answer "$MOVE.merged={\"noted\":false}" --answer "$MOVE.transition={\"fits\":true,\"id\":\"31\",\"name\":\"Ready for QA\"}" \
   --answer "$MOVE.moved={\"moved\":true,\"status\":\"Ready for QA\"}"
 expect "an open sibling PR does not move the ticket" \
   'Do not move ABC-1' --entry $U \
@@ -184,9 +184,9 @@ never "an open sibling PR posts no merged comment" 'merged as' \
   --answer "$U.open={\"open\":true,\"links\":\"https://x/1\"}" \
   --answer "$U/note_open.noted=false"
 expect "no fitting transition comments and stops" 'no fitting transition' \
-  --entry $U --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
+  --answer "$MOVE/note_no_transition.noted={\"noted\":false}" --entry $U --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
   --answer "$U.open={\"open\":false,\"links\":\"-\"}" \
-  --answer "$MOVE.transition={\"fits\":false,\"id\":\"-\",\"name\":\"-\"}"
+  --answer "$MOVE.merged={\"noted\":false}" --answer "$MOVE.transition={\"fits\":false,\"id\":\"-\",\"name\":\"-\"}"
 expect "post rule: merge PR text replies" "$RULE" \
   --entry edit_pr_text
 expect "post rule: no open point comment" "$RULE" \
@@ -850,7 +850,7 @@ never "a merged PR never reaches a merge" '"key":"merge_commit/merge/merge_check
 expect "a merged PR asks whether the release made a new release" \
   "\"key\":\"$F.new_release\"" $MG --answer "$REL" --answer "$RET" --answer "$RECK"
 expect "a merged PR records the merge before the ticket" \
-  "\"key\":\"$A.record>$A/post_merge_record.done\"" $MG \
+  "\"key\":\"$A.record>$A/post_merge_record/post_record.done\"" $MG \
   --answer "$REL" --answer "$RET" --answer "$RECK" --answer "$F.new_release=false"
 expect "a merged PR with no release changes no installed tool" \
   'Change no installed program or tool' $MG --answer "$REL" --answer "$RET" --answer "$RECK" \
@@ -862,16 +862,16 @@ expect "a merged PR with a release says it is installed" \
 
 # The record and the not-moved note are each posted once. A PR that already
 # has one gets its check first, and no post instruction after a yes.
-RECKEY="$A.record>$A/post_merge_record.recorded"
+RECKEY="$A.record>$A/post_merge_record.check"
 expect "the record check runs before the record post" \
   "\"key\":\"$RECKEY\"" --entry "$A" --answer "$A.new_release=false"
 expect "a recorded merge is not posted again" 'is already on it' \
-  --entry "$A" --answer "$A.new_release=false" --answer "$RECKEY=true"
+  --entry "$A" --answer "$A.new_release=false" --answer "$RECKEY={\"state\":\"recorded\",\"error\":\"-\"}"
 never "a recorded merge never reaches the record post" \
   'gh pr comment PR --body-file' 'is already on it' --entry "$A" \
-  --answer "$A.new_release=false" --answer "$RECKEY=true"
+  --answer "$A.new_release=false" --answer "$RECKEY={\"state\":\"recorded\",\"error\":\"-\"}"
 expect "a missing record is posted" 'gh pr comment PR --body-file' \
-  --entry "$A" --answer "$A.new_release=false" --answer "$RECKEY=false"
+  --entry "$A" --answer "$A.new_release=false" --answer "$RECKEY={\"state\":\"missing\",\"error\":\"-\"}"
 TKEY="$U/note_open.noted"
 TICKET="--entry $U --answer $U.key={\"found\":true,\"key\":\"ABC-1\"}"
 OPEN_PR="--answer $U.open={\"open\":true,\"links\":\"https://x/1\"}"
@@ -882,5 +882,45 @@ never "a ticket with its not-moved note posts no note again" \
   --answer "$TKEY=true"
 expect "a ticket without its not-moved note posts it" \
   'Post one comment on ABC-1' $TICKET $OPEN_PR --answer "$TKEY=false"
+
+# An unreadable record check posts nothing and claims no posted record. The
+# owner sees the gh error, and a rerun checks again.
+UNREAD="$A.record>$A/post_merge_record.check={\"state\":\"unreadable\",\"error\":\"gh: HTTP 500\"}"
+expect "an unreadable record check names the gh error" \
+  'record is posted: gh: HTTP 500' --entry "$A" \
+  --answer "$A.new_release=false" --answer "$UNREAD"
+never "an unreadable record check never posts a record" \
+  'gh pr comment PR --body-file' 'record is posted: gh: HTTP 500' --entry "$A" \
+  --answer "$A.new_release=false" --answer "$UNREAD"
+expect "an unreadable record check answers posted false" \
+  'Answer posted false. The merge' --entry "$A" \
+  --answer "$A.new_release=false" --answer "$UNREAD"
+
+# The merged comment and the no-transition comment are each posted once. A
+# ticket that has the merged comment runs no transition and posts nothing.
+MERGED_NOTED="--answer $MOVE.merged={\"noted\":true}"
+FITS="--answer $MOVE.transition={\"fits\":true,\"id\":\"31\",\"name\":\"Ready\"}"
+TICKET_OK="--entry $U --answer $U.key={\"found\":true,\"key\":\"ABC-1\"}"
+TICKET_OK="$TICKET_OK --answer $U.open={\"open\":false,\"links\":\"-\"}"
+expect "a ticket without the merged comment runs the transition" \
+  'Run the transition with id' $TICKET_OK $FITS \
+  --answer "$MOVE.merged={\"noted\":false}"
+expect "a ticket with the merged comment says so" \
+  'is already noted on ABC-1' $TICKET_OK $FITS $MERGED_NOTED
+never "a ticket with the merged comment runs no transition" \
+  'Run the transition with id' 'is already noted on ABC-1' \
+  $TICKET_OK $FITS $MERGED_NOTED
+never "a ticket with the merged comment posts no merged comment" \
+  'merged as <the full merge commit' 'is already noted on ABC-1' \
+  $TICKET_OK $FITS $MERGED_NOTED
+NT="$MOVE/note_no_transition"
+NO_FIT="--answer $MOVE.transition={\"fits\":false,\"id\":\"-\",\"name\":\"-\"}"
+expect "a missing no-transition note is posted" 'Post one comment on ABC-1' \
+  $TICKET_OK $NO_FIT --answer "$MOVE.merged={\"noted\":false}" \
+  --answer "$NT.noted={\"noted\":false}"
+never "a no-transition note already on the ticket is not posted again" \
+  'Post one comment on ABC-1' 'post nothing. Answer moved false' \
+  $TICKET_OK $NO_FIT --answer "$MOVE.merged={\"noted\":false}" \
+  --answer "$NT.noted={\"noted\":true}"
 
 exit $fail

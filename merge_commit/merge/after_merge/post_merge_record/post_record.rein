@@ -1,0 +1,39 @@
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+}
+
+interface Posted {
+  /** Did the merge record comment reach the pull request? */
+  posted: boolean;
+}
+
+/**
+ * Write the reasons, then post the merge record comment with the bundled
+ * script. The post is attempted, never repeated past four tries.
+ */
+export default async function postRecord({ pr }: Input) {
+  /** Did the merge record comment get posted? */
+  const done: Posted = await request(`Post the merge record of ${pr}, which
+    is merged. Step 1: write the reasons for this merge to a new file made
+    with mktemp. Write short lines, one fact each: which gates passed, such
+    as the version-only rule, the review verdict link, the freeze check and
+    the author trust, with a link where one exists. State only facts you
+    checked in this run. Step 2: run these two lines, and nothing else but
+    the file steps here:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/merge-record.sh" ${pr} <agent> <model> <trigger> <why>
+    Agent is your session id or name. Model is your own model name.
+    Trigger is what started this run, such as pr-handling, scheduled action
+    or owner request. Put the why file path in <why>: never put the
+    reasons on the command line. Step 3: save the script output in a second
+    file made with mktemp, and post it as one comment with:
+      gh pr comment ${pr} --body-file <that file>
+    Do not edit the text of the comment. If the script or the post fails,
+    run the failed command again, up to 4 tries in all. Answer posted true
+    only when gh pr comment succeeded. If it still fails, answer posted
+    false. Then delete both files. Never undo or change the merge.`);
+
+  return `Return: the merge record of ${pr} is done. Answer posted with the
+    value you set in the step before. The merge stands.`;
+}

@@ -1,54 +1,43 @@
+import { postRecord } from "./post_merge_record/post_record";
+
 interface Input {
   /** The link of the merged pull request. */
   pr: string;
 }
 
-interface Posted {
-  /** Did the merge record comment reach the pull request? */
-  posted: boolean;
+interface Check {
+  /** Is the merge record on the pull request? recorded: it is. missing: it
+   * is not. unreadable: the comments could not be read. */
+  state: "recorded" | "missing" | "unreadable";
+  /** The gh error when the state is unreadable, otherwise -. */
+  error: string;
 }
 
 /**
  * Post one comment on a merged pull request that records which agent merged
- * it, when and why. The agent writes only its reasons to a file. The bundled
- * script gathers every other fact. A post that fails after retries is
- * answered false, and never undoes the merge.
+ * it, when and why. The record is posted once: a record already on it is
+ * never posted again, and an unreadable record is never posted, since the
+ * read may have missed a record that exists. A post that fails after retries
+ * is answered false, and never undoes the merge.
  */
 export default async function postMergeRecord({ pr }: Input) {
-  /** Is the merge record already on ${pr}? Read only: change nothing. */
-  const recorded: boolean = await request(`Run these two lines, and nothing
-    else, from the folder where pr-merge is installed:
+  /** What does the record check say? Read only: change nothing. */
+  const check: Check = await request(`Run these two lines, and nothing else,
+    from the folder where pr-merge is installed:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
       bash "$P/scripts/has-merge-record.sh" ${pr}
-    It prints one JSON line: {"recorded": true} or {"recorded": false}.
-    Answer yes only when it prints {"recorded": true}. Otherwise answer no.`);
+    It prints one JSON line: {"state": ..., "error": ...}. Copy state and
+    error exactly as printed. Change nothing.`);
 
-  if (recorded) {
-    return `Return: the merge record of ${pr} is already on it. Do not post
-    it again. Answer posted true. The merge stands.`;
+  switch (check.state) {
+    case "recorded":
+      return `Return: the merge record of ${pr} is already on it. Do not post
+      it again. Answer posted true. The merge stands.`;
+    case "unreadable":
+      return `Return: the merge record of ${pr} could not be checked, so no
+      record is posted: ${check.error}. Answer posted false. The merge
+      stands.`;
+    case "missing":
+      return postRecord(pr=pr);
   }
-
-  /** Did the merge record comment get posted? */
-  const done: Posted = await request(`Post the merge record of ${pr}, which
-    is merged. Step 1: write the reasons for this merge to a new file made
-    with mktemp. Write short lines, one fact each: which gates passed, such
-    as the version-only rule, the review verdict link, the freeze check and
-    the author trust, with a link where one exists. State only facts you
-    checked in this run. Step 2: run these two lines, and nothing else but
-    the file steps here:
-      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
-      bash "$P/scripts/merge-record.sh" ${pr} <agent> <model> <trigger> <why>
-    Agent is your session id or name. Model is your own model name.
-    Trigger is what started this run, such as pr-handling, scheduled action
-    or owner request. Put the why file path in <why>: never put the
-    reasons on the command line. Step 3: save the script output in a second
-    file made with mktemp, and post it as one comment with:
-      gh pr comment ${pr} --body-file <that file>
-    Do not edit the text of the comment. If the script or the post fails,
-    run the failed command again, up to 4 tries in all. Answer posted true
-    only when gh pr comment succeeded. If it still fails, answer posted
-    false. Then delete both files. Never undo or change the merge.`);
-
-  return `Return: the merge record of ${pr} is done. Answer posted with the
-    value you set in the step before. The merge stands.`;
 }
