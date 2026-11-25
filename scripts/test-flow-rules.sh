@@ -18,9 +18,11 @@ GI=track_points/project/github_issue
 GI_POINTS="$GI.points={\"open\":true,\"place\":\"owner/repo\",\"body\":\"- L1 a.ts:1 link\"}"
 GI_ISSUE="$GI.issue={\"created\":true,\"reused\":false,\"key\":\"owner/repo#7\",\"url\":\"https://github.com/owner/repo/issues/7\"}"
 GI_LINKED="$GI.linked={\"tracked\":true}"
-# owner <ready_asked> <merge_untracked>: the typed answer of track_points.owner.
+# owner <ready_asked> <merge_untracked> [critical_open]: the typed answer of
+# track_points.owner. critical_open defaults to false.
 owner() {
-  printf 'track_points.owner={"ready_asked":%s,"merge_untracked":%s}' "$1" "$2"
+  printf 'track_points.owner={"ready_asked":%s,"merge_untracked":%s,"critical_open":%s}' \
+    "$1" "$2" "${3:-false}"
 }
 # No draft ask and no owner merge order: track_points reads its own key first.
 NOT_ASKED=$(owner false false)
@@ -275,6 +277,12 @@ expect "an owner's merge without tracking goes on to the draft check" \
 expect "no owner merge order goes on to the tracker read" \
   "\"key\":\"$TP.own\"" --entry $TP \
   --answer "$(owner false false)"
+# An open critical review point blocks the merge before any tracker branch,
+# so the Jira and GitHub-issue branches cannot merge past it (#22).
+expect "an open critical point ends skipped" 'skipped PR: a critical review' \
+  --entry $TP --answer "$(owner false false true)"
+path_never "an open critical point never reads the tracker" "\"key\":\"$TP.own\"" \
+  "$TP" "$(owner false false true)"
 expect "no tracker with no open point goes on to the draft check" \
   '"key":"merge_commit.draft"' \
   --entry track_points --answer "$NOT_ASKED" \
