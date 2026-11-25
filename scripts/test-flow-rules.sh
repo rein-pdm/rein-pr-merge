@@ -41,19 +41,19 @@ expect() {
 }
 # A stacked pull request never merges into its parent branch.
 expect "stacked waits for the parent" 'skipped PR: waits for the parent' \
-  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=true
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=true
 # A child of a parent already merged is pointed at the default branch now.
 expect "a merged parent points the child at the default branch now" \
-  'If the parent is merged already, point' --entry main --answer main.merged=false --answer main.own_pr=true \
+  'If the parent is merged already, point' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true \
   --answer main/prepare.stacked_on_parent=true
 expect "not stacked checks the PR text first" '"key":"main/prepare.text"' \
-  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false
 expect "matching PR text goes on to the tracker question" \
   '"key":"track_points.own"' \
-  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED"
 expect "the merge keeps its branch for the delete step" \
-  'Keep its branch in the merge' --entry main --answer main.merged=false --answer main.own_pr=true \
+  'Keep its branch in the merge' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' \
   --answer "$NOT_ASKED" \
@@ -65,7 +65,7 @@ expect "the merge keeps its branch for the delete step" \
 # work in GitHub issues gets one follow-up issue per PR, not one per point.
 expect "open points go to issue-creation for one follow-up issue" \
   'track_points/project/github_issue.issue>@issue-creation/track_follow_ups/github' \
-  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" \
   --answer "$GI_POINTS"
@@ -122,16 +122,18 @@ path_step() {
   rein step --root . --json --input pr=PR --entry $entry "$@"
 }
 never "a stale PR text is edited before the merge" 'open one' \
-  'gh pr edit' --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  'gh pr edit' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":true}'
 expect "an edited PR text goes on to track points" \
   '"key":"track_points.own"' \
-  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":true}' \
   --answer edit_pr_text.edited=true --answer "$NOT_ASKED"
 
 # An installed tool changes only with a new release, never from a path.
 A=merge_commit/merge/after_merge
+CPS_S="$A.copies_same={\"done\":true}"
+RELN="$A/release_claim.note={\"state\":\"missing\",\"error\":\"-\"}"
 # The ticket step answers first: no Jira key, so the ticket does not move.
 TK="$A.ticket={\"moved\":false,\"status\":\"-\"}"
 # The merge record step answers first: it asks the agent to post the record.
@@ -140,10 +142,10 @@ REC="$A.record={\"posted\":true}"
 # The record check answers first: no record on the PR, so the post runs.
 RECK="$A.record>$A/post_merge_record.check={\"state\":\"missing\",\"error\":\"-\"}"
 expect "no release changes no installed tool" \
-  'Change no installed program or tool' --entry "$A" \
+  'Change no installed' --entry "$A" \
   --answer "$A.new_release=false" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
 expect "a new release is already installed by the release step" \
-  'The release step already installed this release' --entry "$A" \
+  'already installed this release' --entry "$A" \
   --answer "$A.new_release=true" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
 # The merge record comes first, right after the merge and before the ticket.
 expect "the merge record step runs before the ticket step" \
@@ -158,7 +160,7 @@ expect "a posted record goes on to the ticket step" \
   "\"key\":\"$A.ticket>$A/update_ticket.key\"" --entry "$A" --answer "$A.new_release=false" --answer "$RECK" \
   --answer "$RDONE" --answer "$REC"
 expect "a failed record never stops the merge result" 'say so' --entry "$A" \
-  --answer "$A.new_release=false" --answer "$RECK" \
+  --answer "$A.new_release=false" --answer "$RECK" --answer "$CPS_S" --answer "$RELN" \
   --answer "$A.record>$A/post_merge_record/post_record.done={\"posted\":false}" \
   --answer "$A.record={\"posted\":false}" --answer "$TK"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
@@ -171,22 +173,22 @@ expect "a key with a fitting transition moves the ticket" \
   'merged as' --entry $U \
   --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
   --answer "$U.open={\"open\":false,\"links\":\"-\"}" \
-  --answer "$MOVE.merged={\"noted\":false}" --answer "$MOVE.transition={\"fits\":true,\"id\":\"31\",\"name\":\"Ready for QA\"}" \
-  --answer "$MOVE.moved={\"moved\":true,\"status\":\"Ready for QA\"}"
+  --answer "$MOVE.check={\"state\":\"missing\",\"error\":\"-\"}" --answer "$MOVE/run_move.transition={\"fits\":true,\"id\":\"31\",\"name\":\"Ready for QA\"}" \
+  --answer "$MOVE/run_move.moved={\"moved\":true,\"status\":\"Ready for QA\"}"
 expect "an open sibling PR does not move the ticket" \
   'Do not move ABC-1' --entry $U \
   --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
   --answer "$U.open={\"open\":true,\"links\":\"https://x/1\"}" \
-  --answer "$U/note_open.noted=false"
+  --answer "$U/note_open.check={\"state\":\"missing\",\"error\":\"-\"}"
 never "an open sibling PR posts no merged comment" 'merged as' \
   'Do not move ABC-1' --entry $U \
   --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
   --answer "$U.open={\"open\":true,\"links\":\"https://x/1\"}" \
-  --answer "$U/note_open.noted=false"
+  --answer "$U/note_open.check={\"state\":\"missing\",\"error\":\"-\"}"
 expect "no fitting transition comments and stops" 'no fitting transition' \
-  --answer "$MOVE/note_no_transition.noted={\"noted\":false}" --entry $U --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
+  --answer "$MOVE/note_no_transition.check={\"state\":\"missing\",\"error\":\"-\"}" --entry $U --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
   --answer "$U.open={\"open\":false,\"links\":\"-\"}" \
-  --answer "$MOVE.merged={\"noted\":false}" --answer "$MOVE.transition={\"fits\":false,\"id\":\"-\",\"name\":\"-\"}"
+  --answer "$MOVE.check={\"state\":\"missing\",\"error\":\"-\"}" --answer "$MOVE/run_move.transition={\"fits\":false,\"id\":\"-\",\"name\":\"-\"}"
 expect "post rule: merge PR text replies" "$RULE" \
   --entry edit_pr_text
 expect "post rule: no open point comment" "$RULE" \
@@ -359,14 +361,14 @@ path_never "make_ready never merges in the same run, at any step" \
 # the draft check, so make_ready never marks it ready.
 path_never "another author's draft not asked never reaches make_ready" \
   'gh pr ready' \
-  main "main.own_pr=false" "main.merge_asked=false" "main.trusted_author=false" "$DRAFT_YES" \
+  main "author_gate.own_pr=false" "author_gate.merge_asked=false" "author_gate.trusted_author=false" "$DRAFT_YES" \
   "$NO_OWNER" "$MR.readied=true"
 # A draft by a trusted author goes through the same checks as the agent's own,
 # so it reaches make_ready and is marked ready.
 expect "a draft by a trusted author reaches make_ready" \
-  'Run gh pr ready PR' --entry main --answer main.merged=false \
-  --answer main.own_pr=false --answer main.merge_asked=false \
-  --answer main.trusted_author=true \
+  'Run gh pr ready PR' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
+  --answer author_gate.trusted_author=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
@@ -386,7 +388,7 @@ expect "a non-draft after the owner's mark merges at the checked sha" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false \
   --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
 expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
-  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_JIRA" --answer track_points/jira.tracked=true
 
@@ -596,18 +598,18 @@ expect "the release question answers yes only for released" \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$RL_DONE" --answer "$RL"
 expect "a released program is already installed by the release step" \
-  'The release step already installed this release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  'already installed this release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$RL_DONE" --answer "$RL" --answer "$MO.new_release=true" --answer "$RDONE" --answer "$REC" --answer "$TK"
 for rel in skipped failed; do
   expect "a $rel release changes no installed tool" \
-    'Change no installed program or tool' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+    'Change no installed' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\"}" \
     --answer "$MO.release={\"outcome\":\"$rel\"}" --answer "$MO.new_release=false" --answer "$RDONE" --answer "$REC" --answer "$TK"
 done
 expect "no new release changes no installed tool" \
-  'Change no installed program or tool' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  'Change no installed' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$RL_DONE" --answer "$RL" --answer "$MO.new_release=false" --answer "$RDONE" --answer "$REC" --answer "$TK"
 never "a merge that did not finish never reaches the branch step" 'delete_branch' 'merge failed:' \
@@ -625,7 +627,7 @@ never "a ready PR with a merge order never reaches the merge" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=true
 never "a merge order never reaches the merge on the main path" \
   '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
-  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
@@ -649,37 +651,37 @@ expect "a wait whose claim is not released says so" 'could not be released' \
 # author gate: main.rein runs it first. Only your own account's PR, or one the
 # user asked to merge, goes on. Another author's PR is skipped with one note.
 expect "an own PR reaches the merge" \
-  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer main.merged=false \
-  --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 never "an own PR is never asked whether the user asked" \
-  '"key":"main.merge_asked"' '"key":"main/prepare.stacked_on_parent"' \
-  --entry main --answer main.merged=false --answer main.own_pr=true
+  '"key":"author_gate.merge_asked"' '"key":"main/prepare.stacked_on_parent"' \
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true
 expect "a PR by another author is first asked whether the user asked" \
-  '"key":"main.merge_asked"' --entry main --answer main.merged=false --answer main.own_pr=false
+  '"key":"author_gate.merge_asked"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=false
 never "a PR by another author never reaches the merge unless asked or trusted" \
   '"key":"merge_commit/merge/merge_checked.checked"' \
   '"key":"merge_commit/skip_other_author.noted"' \
-  --entry main --answer main.merged=false --answer main.own_pr=false --answer main.merge_asked=false \
-  --answer main.trusted_author=false
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
+  --answer author_gate.trusted_author=false
 expect "a PR by another author is asked whether the author is trusted" \
-  '"key":"main.trusted_author"' --entry main --answer main.merged=false \
-  --answer main.own_pr=false --answer main.merge_asked=false
+  '"key":"author_gate.trusted_author"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  --answer author_gate.own_pr=false --answer author_gate.merge_asked=false
 expect "a trusted author's PR in a personal repo reaches the merge" \
-  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer main.merged=false \
-  --answer main.own_pr=false --answer main.merge_asked=false \
-  --answer main.trusted_author=true \
+  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
+  --answer author_gate.trusted_author=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 expect "a PR by another author that the user asked to merge reaches the merge" \
-  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer main.merged=false \
-  --answer main.own_pr=false --answer main.merge_asked=true \
+  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  --answer author_gate.own_pr=false --answer author_gate.merge_asked=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
@@ -835,30 +837,34 @@ never "a refusal whose note is not posted never asks the owner" 'Ask the user' \
   --answer "$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}" \
   --answer "$MO/not_merged.released=false"
 # A merged PR outside this program goes to the after-merge path, never to a
-# merge: the release step runs first, then the after-merge steps.
+# merge. The release outcome decides whether the merge made a new release.
 F=finish_merged
-MG="--entry main --answer main.merged=true"
+MG="--entry main --answer main.pr_state={\"state\":\"merged\",\"error\":\"-\"}"
 FREL="$F.release>merge_commit/merge/merge_checked/merge_once/release_program.done"
+REL_OK="$FREL={\"outcome\":\"released\"}"
+RET_OK="$F.release={\"outcome\":\"released\"}"
 REL="$FREL={\"outcome\":\"skipped\"}"
 RET="$F.release={\"outcome\":\"skipped\"}"
+REL_F="$FREL={\"outcome\":\"failed\"}"
+RET_F="$F.release={\"outcome\":\"failed\"}"
 expect "a merged PR goes to the release step first" \
   "\"key\":\"$FREL\"" $MG
-never "a merged PR never reaches the author gate" '"key":"main.own_pr"' \
+never "a merged PR never reaches the author gate" '"key":"author_gate.own_pr"' \
   "\"key\":\"$FREL\"" $MG
 never "a merged PR never reaches a merge" '"key":"merge_commit/merge/merge_checked' \
   "\"key\":\"$FREL\"" $MG
-expect "a merged PR asks whether the release made a new release" \
-  "\"key\":\"$F.new_release\"" $MG --answer "$REL" --answer "$RET" --answer "$RECK"
+expect "a released merged PR is made with a new release" \
+  'merged, with a new release' $MG --answer "$REL_OK" --answer "$RET_OK" \
+  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
+expect "a skipped release changes no installed tool" \
+  'Change no installed' $MG --answer "$REL" --answer "$RET" --answer "$RECK" \
+  --answer "$RDONE" --answer "$REC" --answer "$TK"
+expect "a failed release changes no installed tool" \
+  'Change no installed' $MG --answer "$REL_F" --answer "$RET_F" \
+  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
 expect "a merged PR records the merge before the ticket" \
   "\"key\":\"$A.record>$A/post_merge_record/post_record.done\"" $MG \
-  --answer "$REL" --answer "$RET" --answer "$RECK" --answer "$F.new_release=false"
-expect "a merged PR with no release changes no installed tool" \
-  'Change no installed program or tool' $MG --answer "$REL" --answer "$RET" --answer "$RECK" \
-  --answer "$F.new_release=false" --answer "$RDONE" --answer "$REC" --answer "$TK"
-expect "a merged PR with a release says it is installed" \
-  'The release step already installed this release' $MG --answer "$REL" \
-  --answer "$RET" --answer "$RECK" --answer "$F.new_release=true" --answer "$RDONE" \
-  --answer "$REC" --answer "$TK"
+  --answer "$REL" --answer "$RET" --answer "$RECK"
 
 # The record and the not-moved note are each posted once. A PR that already
 # has one gets its check first, and no post instruction after a yes.
@@ -872,16 +878,16 @@ never "a recorded merge never reaches the record post" \
   --answer "$A.new_release=false" --answer "$RECKEY={\"state\":\"recorded\",\"error\":\"-\"}"
 expect "a missing record is posted" 'gh pr comment PR --body-file' \
   --entry "$A" --answer "$A.new_release=false" --answer "$RECKEY={\"state\":\"missing\",\"error\":\"-\"}"
-TKEY="$U/note_open.noted"
+TKEY="$U/note_open.check"
 TICKET="--entry $U --answer $U.key={\"found\":true,\"key\":\"ABC-1\"}"
 OPEN_PR="--answer $U.open={\"open\":true,\"links\":\"https://x/1\"}"
 expect "an open sibling PR asks whether the not-moved note is on the ticket" \
   "\"key\":\"$TKEY\"" $TICKET $OPEN_PR
 never "a ticket with its not-moved note posts no note again" \
   'Post one comment on ABC-1' 'The note is already on ABC-1' $TICKET $OPEN_PR \
-  --answer "$TKEY=true"
+  --answer "$TKEY={\"state\":\"recorded\",\"error\":\"-\"}"
 expect "a ticket without its not-moved note posts it" \
-  'Post one comment on ABC-1' $TICKET $OPEN_PR --answer "$TKEY=false"
+  'Post one comment on ABC-1' $TICKET $OPEN_PR --answer "$TKEY={\"state\":\"missing\",\"error\":\"-\"}"
 
 # An unreadable record check posts nothing and claims no posted record. The
 # owner sees the gh error, and a rerun checks again.
@@ -898,13 +904,13 @@ expect "an unreadable record check answers posted false" \
 
 # The merged comment and the no-transition comment are each posted once. A
 # ticket that has the merged comment runs no transition and posts nothing.
-MERGED_NOTED="--answer $MOVE.merged={\"noted\":true}"
-FITS="--answer $MOVE.transition={\"fits\":true,\"id\":\"31\",\"name\":\"Ready\"}"
+MERGED_NOTED="--answer $MOVE.check={\"state\":\"recorded\",\"error\":\"-\"}"
+FITS="--answer $MOVE/run_move.transition={\"fits\":true,\"id\":\"31\",\"name\":\"Ready\"}"
 TICKET_OK="--entry $U --answer $U.key={\"found\":true,\"key\":\"ABC-1\"}"
 TICKET_OK="$TICKET_OK --answer $U.open={\"open\":false,\"links\":\"-\"}"
 expect "a ticket without the merged comment runs the transition" \
   'Run the transition with id' $TICKET_OK $FITS \
-  --answer "$MOVE.merged={\"noted\":false}"
+  --answer "$MOVE.check={\"state\":\"missing\",\"error\":\"-\"}"
 expect "a ticket with the merged comment says so" \
   'is already noted on ABC-1' $TICKET_OK $FITS $MERGED_NOTED
 never "a ticket with the merged comment runs no transition" \
@@ -914,13 +920,87 @@ never "a ticket with the merged comment posts no merged comment" \
   'merged as <the full merge commit' 'is already noted on ABC-1' \
   $TICKET_OK $FITS $MERGED_NOTED
 NT="$MOVE/note_no_transition"
-NO_FIT="--answer $MOVE.transition={\"fits\":false,\"id\":\"-\",\"name\":\"-\"}"
+NO_FIT="--answer $MOVE/run_move.transition={\"fits\":false,\"id\":\"-\",\"name\":\"-\"}"
 expect "a missing no-transition note is posted" 'Post one comment on ABC-1' \
-  $TICKET_OK $NO_FIT --answer "$MOVE.merged={\"noted\":false}" \
-  --answer "$NT.noted={\"noted\":false}"
+  $TICKET_OK $NO_FIT --answer "$MOVE.check={\"state\":\"missing\",\"error\":\"-\"}" \
+  --answer "$NT.check={\"state\":\"missing\",\"error\":\"-\"}"
 never "a no-transition note already on the ticket is not posted again" \
   'Post one comment on ABC-1' 'post nothing. Answer moved false' \
-  $TICKET_OK $NO_FIT --answer "$MOVE.merged={\"noted\":false}" \
-  --answer "$NT.noted={\"noted\":true}"
+  $TICKET_OK $NO_FIT --answer "$MOVE.check={\"state\":\"missing\",\"error\":\"-\"}" \
+  --answer "$NT.check={\"state\":\"recorded\",\"error\":\"-\"}"
+
+# The merged state is read by pr-state.sh. An open PR goes to the author gate,
+# a closed PR is skipped, and an unreadable state merges nothing.
+PS='main.pr_state={"state":"open","error":"-"}'
+expect "an open PR goes to the author gate" '"key":"author_gate.own_pr"' \
+  --entry main --answer "$PS"
+expect "a closed PR is skipped without the author gate" 'it is closed' \
+  --entry main --answer 'main.pr_state={"state":"closed","error":"-"}'
+never "a closed PR never reaches the author gate" '"key":"author_gate.own_pr"' \
+  'it is closed' --entry main \
+  --answer 'main.pr_state={"state":"closed","error":"-"}'
+expect "an unreadable state says so, with the gh error" \
+  'merged: gh: HTTP 502' --entry main \
+  --answer 'main.pr_state={"state":"unreadable","error":"gh: HTTP 502"}'
+never "an unreadable state never reaches the author gate or a merge" \
+  '"key":"author_gate.own_pr"' 'could not be read' --entry main \
+  --answer 'main.pr_state={"state":"unreadable","error":"gh: HTTP 502"}'
+
+# The release comment is posted once, after the last claim.
+RN_REC="$A/release_claim.note={\"state\":\"recorded\",\"error\":\"-\"}"
+RN_UNREAD="$A/release_claim.note={\"state\":\"unreadable\",\"error\":\"gh: HTTP 500\"}"
+expect "a release comment is checked before it is posted" \
+  "\"key\":\"$A/release_claim.note\"" --entry "$A" \
+  --answer "$A.new_release=false" --answer "$RECK" --answer "$RDONE" \
+  --answer "$REC" --answer "$TK" --answer "$CPS_S"
+expect "a release comment already on the PR is not posted again" \
+  'comment is already on it' --entry "$A" --answer "$A.new_release=false" \
+  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" \
+  --answer "$CPS_S" --answer "$RN_REC"
+never "a recorded release comment is never posted" \
+  'post a comment, 🤖 Released' 'comment is already on it' --entry "$A" \
+  --answer "$A.new_release=false" --answer "$RECK" --answer "$RDONE" \
+  --answer "$REC" --answer "$TK" --answer "$CPS_S" --answer "$RN_REC"
+expect "a missing release comment is posted" 'post a comment, 🤖 Released' \
+  --entry "$A" --answer "$A.new_release=false" --answer "$RECK" \
+  --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$CPS_S" \
+  --answer "$RELN"
+expect "an unreadable release comment check posts nothing and says why" \
+  'none was posted: gh: HTTP 500' --entry "$A" --answer "$A.new_release=false" \
+  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" \
+  --answer "$CPS_S" --answer "$RN_UNREAD"
+never "an unreadable release comment check never posts" \
+  'post a comment, 🤖 Released' 'none was posted: gh: HTTP 500' --entry "$A" \
+  --answer "$A.new_release=false" --answer "$RECK" --answer "$RDONE" \
+  --answer "$REC" --answer "$TK" --answer "$CPS_S" --answer "$RN_UNREAD"
+
+# The Jira comments are read first. An unreadable read posts nothing, runs no
+# transition, and says why.
+U_UNREAD="$MOVE.check={\"state\":\"unreadable\",\"error\":\"jira 503\"}"
+expect "an unreadable merged-as read runs no transition and says why" \
+  'transition ran and nothing was posted: jira 503' --entry $U \
+  --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
+  --answer "$U.open={\"open\":false,\"links\":\"-\"}" --answer "$U_UNREAD"
+never "an unreadable merged-as read never runs a transition" \
+  'Run the transition with id' 'jira 503' --entry $U \
+  --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
+  --answer "$U.open={\"open\":false,\"links\":\"-\"}" --answer "$U_UNREAD" \
+  $FITS
+never "an unreadable merged-as read never posts the merged comment" \
+  'merged as <the full merge commit' 'jira 503' --entry $U \
+  --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
+  --answer "$U.open={\"open\":false,\"links\":\"-\"}" --answer "$U_UNREAD"
+NO_UNREAD="$NT.check={\"state\":\"unreadable\",\"error\":\"jira 503\"}"
+never "an unreadable no-transition read never posts the note" \
+  'Post one comment on ABC-1' 'note was posted: jira 503' --entry $U \
+  --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
+  --answer "$U.open={\"open\":false,\"links\":\"-\"}" \
+  --answer "$MOVE.check={\"state\":\"missing\",\"error\":\"-\"}" \
+  $NO_FIT --answer "$NO_UNREAD"
+OPEN_UNREAD="$U/note_open.check={\"state\":\"unreadable\",\"error\":\"jira 503\"}"
+never "an unreadable not-moved read never posts the note" \
+  'Post one comment on ABC-1' 'note was posted: jira 503' --entry $U \
+  --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" $OPEN_PR \
+  --answer "$OPEN_UNREAD"
 
 exit $fail

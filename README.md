@@ -55,7 +55,12 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   - Otherwise it finds the transition that means code merged, in the team's own workflow (`update_ticket/move.rein`). It never guesses: with none, it comments and returns `no fitting transition`.
   - It runs the transition, then comments `🤖 <pull request> merged as <sha>.` on the ticket. It returns the ticket's status, and whether it moved.
 - After a merge, the local copies are updated. An installed tool changes only with a new release, and only by its documented release install (`merge_commit/merge/after_merge.rein`).
-- A pull request that was merged outside this program (by hand, or by another merge) gets the same after-merge steps, and never a merge. `main` asks first whether it is merged. Then `finish_merged.rein` runs the release step, then `merge_commit/merge/after_merge.rein`: the merge record, the ticket and the local copies. Each comment it posts is guarded, and posted once. `after_merge/post_merge_record.rein` first runs `scripts/has-merge-record.sh`, which answers `recorded`, `missing` or `unreadable` with the gh error. A recorded or unreadable record is never posted again: an unreadable one says so with its error, posts nothing, and claims no posted record, so a rerun checks again. The Jira comments in `after_merge/update_ticket/move.rein` and `update_ticket/note_open.rein` and `update_ticket/move/note_no_transition.rein` read the ticket's comments first: a comment with the same marker already there is not posted again, and the merged comment runs no transition twice.
+- A pull request that was merged outside this program (by hand, or by another merge) gets the same after-merge steps, and never a merge:
+  - `main` reads the state with `scripts/pr-state.sh`: `merged` goes to the after-merge path, `closed` is skipped, and `unreadable` merges nothing and says why.
+  - `finish_merged.rein` branches on the release outcome: `released` makes a new release, and `skipped` or `failed` do not.
+  - `after_merge.rein` posts the merge record, moves the ticket, updates the local copies, then releases the claim.
+  - Each comment is read first, and posted once. The merge record is checked by `scripts/has-merge-record.sh`. The release comment is checked by `scripts/release-note.sh`. The Jira comments are read through the Atlassian tools.
+  - Any read that fails posts nothing and says why, so a rerun checks again.
 
 ## Results
 

@@ -16,16 +16,18 @@ interface Release {
 /**
  * A pull request that was merged outside this program gets its after-merge
  * work: the release step, then the merge record, the ticket and the local
- * copies. It never merges again.
+ * copies. It never merges again. Only a released outcome makes a new release.
  */
 export default async function finishMerged({ pr }: Input) {
   /** What did the release step answer? It records the release only. */
   const release: Release = await releaseProgram(pr=pr);
 
-  /** Did this merge make a new release of an installed program or tool? */
-  const new_release: boolean = await request(`Answer yes only when the
-    release step before answered released. Answer no when it answered
-    skipped or failed. A merge alone is not a release.`);
-
-  return afterMerge(pr=pr, new_release=new_release);
+  switch (release.outcome) {
+    case "released":
+      return afterMerge(pr=pr, new_release=true);
+    case "skipped":
+      return afterMerge(pr=pr, new_release=false);
+    case "failed":
+      return afterMerge(pr=pr, new_release=false);
+  }
 }

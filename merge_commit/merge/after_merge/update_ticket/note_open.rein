@@ -7,24 +7,41 @@ interface Input {
   links: string;
 }
 
+interface Check {
+  /** Is the not-moved note on the ticket? recorded: it is. missing: it is
+   * not. unreadable: the comments could not be read. */
+  state: "recorded" | "missing" | "unreadable";
+  /** The read error when the state is unreadable, otherwise -. */
+  error: string;
+}
+
 /**
  * Explain that the ticket does not move while pull requests are still open.
- * Post that note once on the ticket: a rerun that finds the note posts nothing.
+ * The note is posted once on the ticket: a rerun that finds it posts nothing.
+ * An unreadable read posts nothing either, and says why.
  */
 export default async function noteOpen({ pr, key, links }: Input) {
-  /** Is the not-moved note already on ${key} for ${pr}? Read only. */
-  const noted: boolean = await request(`Read the comments of ${key} with the
-    Atlassian tools. Answer yes only if one of them starts with
-    🤖 Not moved after ${pr} merged. Otherwise answer no. Change nothing.`);
+  /** Is the not-moved note on ${key} for ${pr}? Read only: change nothing. */
+  const check: Check = await request(`Read the comments of ${key} with the
+    Atlassian tools. Answer state recorded if one starts with
+    🤖 Not moved after ${pr} merged. Answer state missing if none does. Answer
+    state unreadable if the comments cannot be read, and copy the error into
+    error. Otherwise error is -. Change nothing.`);
 
-  if (noted) {
-    return `Do not move ${key}: it is not moved while pull requests are
-    still open: ${links}. The note is already on ${key}: do not post it
-    again. Answer moved false and status with the current status of ${key}.`;
+  switch (check.state) {
+    case "recorded":
+      return `Do not move ${key}: it is not moved while pull requests are
+      still open: ${links}. The note is already on ${key}: do not post it
+      again. Answer moved false and status with the current status of ${key}.`;
+    case "unreadable":
+      return `Do not move ${key}: it is not moved while pull requests are
+      still open: ${links}. The comments of ${key} could not be read, so no
+      note was posted: ${check.error}. Answer moved false and status -.
+      Rerun to check again.`;
+    case "missing":
+      return `Do not move ${key}: it is not moved while pull requests are
+      still open: ${links}. Post one comment on ${key}, with the Atlassian
+      tools: 🤖 Not moved after ${pr} merged. Still open: ${links}. Answer
+      moved false and status with the current status of ${key}.`;
   }
-
-  return `Do not move ${key}: it is not moved while pull requests are
-  still open: ${links}. Post one comment on ${key}, with the Atlassian
-  tools: 🤖 Not moved after ${pr} merged. Still open: ${links}. Answer
-  moved false and status with the current status of ${key}.`;
 }

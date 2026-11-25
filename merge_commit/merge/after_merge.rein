@@ -1,5 +1,6 @@
 import { postMergeRecord } from "./after_merge/post_merge_record";
 import { updateTicket } from "./after_merge/update_ticket";
+import { releaseClaim } from "./after_merge/release_claim";
 
 interface Input {
   /** The link of the merged pull request. */
@@ -22,10 +23,16 @@ interface Posted {
   posted: boolean;
 }
 
+interface Copies {
+  /** Were the local copies handled as asked: updated, or named as left out? */
+  done: boolean;
+}
+
 /**
  * Post the merge record comment, then move the Jira ticket of the merged
- * pull request, then bring every local copy up to date after a merge. A
- * merge record that fails to post never undoes the merge.
+ * pull request, then bring every local copy up to date after a merge, then
+ * release the claim. A merge record that fails to post never undoes the
+ * merge.
  */
 export default async function afterMerge({ pr, new_release }: Input) {
   /** Did the merge record comment get posted on the merged pull request? */
@@ -35,34 +42,34 @@ export default async function afterMerge({ pr, new_release }: Input) {
   const ticket: Moved = await updateTicket(pr=pr);
 
   if (new_release) {
-    return `The pull request ${pr} is merged, with a new release. Update the
-    local copies of the repository. In each local clone or worktree that has
-    the default branch checked out, fast-forward that branch. Leave other
-    worktrees as they are. Remove the worktree of the merged branch only
-    when it is clean. If a copy has uncommitted changes or cannot
-    fast-forward, do not change it, and name it in your result. Check that
-    each updated copy is at the merged commit. Then update the installed
-    program or tool. The release step already installed this release, so
-    do not install it again. Never install from the README pin: it names
-    the previous tag, and would downgrade. Never install from a checkout
-    path. Then release your claim on ${pr}: post a comment, 🤖 Released by
-    <your session id or name>. Return: merged ${pr}. Ticket status:
-    ${ticket.status}. If the merge record was not posted, say so. Add the
-    installed version, and each copy you did not update, with its path and
-    why, or say that none was left out.`;
+    /** Were the local copies handled, with the installed tool as released? */
+    const copies_new: Copies = await request(`The pull request ${pr} is
+      merged, with a new release. Update the local copies of the repository.
+      In each local clone or worktree that has the default branch checked
+      out, fast-forward that branch. Leave other worktrees as they are.
+      Remove the worktree of the merged branch only when it is clean. If a
+      copy has uncommitted changes or cannot fast-forward, do not change it,
+      and name it in your result. Check that each updated copy is at the
+      merged commit. Then update the installed program or tool. The release
+      step already installed this release, so do not install it again. Never
+      install from the README pin: it names the previous tag, and would
+      downgrade. Never install from a checkout path. Answer done true when
+      the copies are handled.`);
+
+    return releaseClaim(pr=pr, status=ticket.status, new_release=true);
   }
 
-  return `The pull request ${pr} is merged. Update the local copies of the
-  repository. In each local clone or worktree that has the default branch
-  checked out, fast-forward that branch. Leave other worktrees as they
-  are. Remove the worktree of the merged branch only when it is clean.
-  If a copy has uncommitted changes or cannot fast-forward, do not
-  change it, and name it in your result. Check that each updated copy is
-  at the merged commit. Change no installed program or tool: this merge
-  made no new release, and a tool is never installed from a checkout
-  path. Then release your claim on ${pr}: post a comment, 🤖 Released by
-  <your session id or name>. Return: merged ${pr}. Ticket status:
-  ${ticket.status}. If the merge record was not posted, say so. Add each
-  copy you did not update, with its path and why, or say that none was
-  left out.`;
+  /** Were the local copies handled, with no installed tool changed? */
+  const copies_same: Copies = await request(`The pull request ${pr} is merged.
+    Update the local copies of the repository. In each local clone or
+    worktree that has the default branch checked out, fast-forward that
+    branch. Leave other worktrees as they are. Remove the worktree of the
+    merged branch only when it is clean. If a copy has uncommitted changes or
+    cannot fast-forward, do not change it, and name it in your result. Check
+    that each updated copy is at the merged commit. Change no installed
+    program or tool: this merge made no new release, and a tool is never
+    installed from a checkout path. Answer done true when the copies are
+    handled.`);
+
+  return releaseClaim(pr=pr, status=ticket.status, new_release=false);
 }

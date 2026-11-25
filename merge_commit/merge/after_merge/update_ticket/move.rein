@@ -1,4 +1,4 @@
-import { noteNoTransition } from "./move/note_no_transition";
+import { runMove } from "./move/run_move";
 
 interface Input {
   /** The link of the merged pull request. */
@@ -7,67 +7,39 @@ interface Input {
   key: string;
 }
 
-interface Transition {
-  /** Does a transition of the ticket mean that its code is merged, in this
-   * team's own workflow? False when none clearly does. */
-  fits: boolean;
-  /** The id of that transition, or `-`. */
-  id: string;
-  /** The name of that transition, or `-`. */
-  name: string;
-}
-
-interface Moved {
-  /** Did the ticket move to the status that means its code is merged? */
-  moved: boolean;
-  /** The status the ticket has now. */
-  status: string;
-}
-
-interface Noted {
-  /** Is the comment with this marker already on the ticket? */
-  noted: boolean;
+interface Check {
+  /** Is the merged-as note on the ticket? recorded: it is. missing: it is
+   * not. unreadable: the comments could not be read. */
+  state: "recorded" | "missing" | "unreadable";
+  /** The read error when the state is unreadable, otherwise -. */
+  error: string;
 }
 
 /**
  * Run the transition of the ticket that means its code is merged, then
- * comment the merge on the ticket. Never guess a transition. Each comment
- * is posted once: a ticket that already has it is not moved or commented
- * again.
+ * comment the merge on the ticket. Each comment is posted once: a ticket that
+ * already has the merged-as note is not moved or commented again, and an
+ * unreadable ticket is not moved at all.
  */
 export default async function move({ pr, key }: Input) {
-  /** Is the merged comment already on ${key}? Read only: change nothing. */
-  const merged: Noted = await request(`Read the comments of ${key} with the
-    Atlassian tools. Answer yes only if one starts with 🤖 ${pr} merged as.
-    Otherwise answer no. Change nothing.`);
+  /** Is the merged-as note already on ${key}? Read only: change nothing. */
+  const check: Check = await request(`Read the comments of ${key} with the
+    Atlassian tools. Answer state recorded if one starts with
+    🤖 ${pr} merged as. Answer state missing if none does. Answer state
+    unreadable if the comments cannot be read, and copy the error into error.
+    Otherwise error is -. Change nothing.`);
 
-  if (merged.noted) {
-    return `Return: the merge of ${pr} is already noted on ${key}. Run no
-    transition and post nothing. Answer moved true only when ${key} has the
-    status that means its code is merged, and status with its current status.`;
+  switch (check.state) {
+    case "recorded":
+      return `Return: the merge of ${pr} is already noted on ${key}. Run no
+      transition and post nothing. Answer moved true only when ${key} has the
+      status that means its code is merged, and status with its current
+      status.`;
+    case "unreadable":
+      return `Return: the comments of ${key} could not be read, so no
+      transition ran and nothing was posted: ${check.error}. Answer moved
+      false and status -. Rerun to check again.`;
+    case "missing":
+      return runMove(pr=pr, key=key);
   }
-
-  /** Which transition of the ticket means that its code is merged? */
-  const transition: Transition = await request(`List the transitions of
-    ${key} with the Atlassian tools, with each name and its target status.
-    Pick the transition whose name or target status clearly means the code
-    is merged, in this team's workflow. Read the names; never guess. If two
-    or more could fit, or none clearly does, set fits to false. If an
-    Atlassian call fails, set fits to false. Change nothing.`);
-
-  if (!transition.fits) {
-    return noteNoTransition(pr=pr, key=key);
-  }
-
-  /** Did the transition run, and is the ticket in its new status? */
-  const moved: Moved = await request(`Run the transition with id
-    ${transition.id}, named "${transition.name}", on ${key}, with the
-    Atlassian tools. Then read the status of ${key}. Set moved to true only
-    when ${key} now has the status that this transition leads to. Set status
-    to that status name. Run no other transition.`);
-
-  return `Post one comment on ${key}, with the Atlassian tools: 🤖 ${pr}
-  merged as <the full merge commit sha of ${pr}, from gh pr view ${pr} --json
-  mergeCommit>. Answer moved with the value you set in the step before, and
-  status ${moved.status}.`;
 }
