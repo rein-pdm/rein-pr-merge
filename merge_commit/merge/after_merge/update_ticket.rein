@@ -1,4 +1,5 @@
 import { move } from "./update_ticket/move";
+import { noteOpen } from "./update_ticket/note_open";
 
 interface Input {
   /** The link of the merged pull request. */
@@ -53,11 +54,7 @@ export default async function updateTicket({ pr }: Input) {
     links to -. Change nothing else.`);
 
   if (open.open) {
-    return `Do not move ${key.key}: it is not moved while pull requests are
-    still open: ${open.links}. Post one comment on ${key.key}, with the
-    Atlassian tools: 🤖 Not moved after ${pr} merged. Still open:
-    ${open.links}. Answer moved false and status with the current status of
-    ${key.key}.`;
+    return noteOpen(pr=pr, key=key.key, links=open.links);
   }
 
   return move(pr=pr, key=key.key);

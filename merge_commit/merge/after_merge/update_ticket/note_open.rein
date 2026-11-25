@@ -1,0 +1,30 @@
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+  /** The Jira key whose ticket does not move, such as ABC-123. */
+  key: string;
+  /** The links of the open pull requests, comma-separated, or -. */
+  links: string;
+}
+
+/**
+ * Explain that the ticket does not move while pull requests are still open.
+ * Post that note once on the ticket: a rerun that finds the note posts nothing.
+ */
+export default async function noteOpen({ pr, key, links }: Input) {
+  /** Is the not-moved note already on ${key} for ${pr}? Read only. */
+  const noted: boolean = await request(`Read the comments of ${key} with the
+    Atlassian tools. Answer yes only if one of them starts with
+    🤖 Not moved after ${pr} merged. Otherwise answer no. Change nothing.`);
+
+  if (noted) {
+    return `Do not move ${key}: it is not moved while pull requests are
+    still open: ${links}. The note is already on ${key}: do not post it
+    again. Answer moved false and status with the current status of ${key}.`;
+  }
+
+  return `Do not move ${key}: it is not moved while pull requests are
+  still open: ${links}. Post one comment on ${key}, with the Atlassian
+  tools: 🤖 Not moved after ${pr} merged. Still open: ${links}. Answer
+  moved false and status with the current status of ${key}.`;
+}

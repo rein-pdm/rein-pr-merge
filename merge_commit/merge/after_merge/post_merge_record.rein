@@ -15,6 +15,19 @@ interface Posted {
  * answered false, and never undoes the merge.
  */
 export default async function postMergeRecord({ pr }: Input) {
+  /** Is the merge record already on ${pr}? Read only: change nothing. */
+  const recorded: boolean = await request(`Run these two lines, and nothing
+    else, from the folder where pr-merge is installed:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/has-merge-record.sh" ${pr}
+    It prints one JSON line: {"recorded": true} or {"recorded": false}.
+    Answer yes only when it prints {"recorded": true}. Otherwise answer no.`);
+
+  if (recorded) {
+    return `Return: the merge record of ${pr} is already on it. Do not post
+    it again. Answer posted true. The merge stands.`;
+  }
+
   /** Did the merge record comment get posted? */
   const done: Posted = await request(`Post the merge record of ${pr}, which
     is merged. Step 1: write the reasons for this merge to a new file made

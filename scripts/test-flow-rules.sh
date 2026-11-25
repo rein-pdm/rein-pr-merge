@@ -137,26 +137,28 @@ TK="$A.ticket={\"moved\":false,\"status\":\"-\"}"
 # The merge record step answers first: it asks the agent to post the record.
 RDONE="$A.record>$A/post_merge_record.done={\"posted\":true}"
 REC="$A.record={\"posted\":true}"
+# The record check answers first: no record on the PR, so the post runs.
+RECK="$A.record>$A/post_merge_record.recorded=false"
 expect "no release changes no installed tool" \
   'Change no installed program or tool' --entry "$A" \
-  --answer "$A.new_release=false" --answer "$RDONE" --answer "$REC" --answer "$TK"
+  --answer "$A.new_release=false" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
 expect "a new release is already installed by the release step" \
   'The release step already installed this release' --entry "$A" \
-  --answer "$A.new_release=true" --answer "$RDONE" --answer "$REC" --answer "$TK"
+  --answer "$A.new_release=true" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
 # The merge record comes first, right after the merge and before the ticket.
 expect "the merge record step runs before the ticket step" \
   "\"key\":\"$A.record>$A/post_merge_record.done\"" --entry "$A" \
-  --answer "$A.new_release=false"
+  --answer "$A.new_release=false" --answer "$RECK"
 expect "the record step posts the script output with --body-file" \
-  'gh pr comment PR --body-file' --entry "$A" --answer "$A.new_release=false"
+  'gh pr comment PR --body-file' --entry "$A" --answer "$A.new_release=false" --answer "$RECK"
 expect "the record step keeps the reasons off the command line" \
   'reasons on the command line' --entry "$A" \
-  --answer "$A.new_release=false"
+  --answer "$A.new_release=false" --answer "$RECK"
 expect "a posted record goes on to the ticket step" \
-  "\"key\":\"$A.ticket>$A/update_ticket.key\"" --entry "$A" --answer "$A.new_release=false" \
+  "\"key\":\"$A.ticket>$A/update_ticket.key\"" --entry "$A" --answer "$A.new_release=false" --answer "$RECK" \
   --answer "$RDONE" --answer "$REC"
 expect "a failed record never stops the merge result" 'say so' --entry "$A" \
-  --answer "$A.new_release=false" \
+  --answer "$A.new_release=false" --answer "$RECK" \
   --answer "$A.record>$A/post_merge_record.done={\"posted\":false}" \
   --answer "$A.record={\"posted\":false}" --answer "$TK"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
@@ -174,11 +176,13 @@ expect "a key with a fitting transition moves the ticket" \
 expect "an open sibling PR does not move the ticket" \
   'Do not move ABC-1' --entry $U \
   --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
-  --answer "$U.open={\"open\":true,\"links\":\"https://x/1\"}"
+  --answer "$U.open={\"open\":true,\"links\":\"https://x/1\"}" \
+  --answer "$U/note_open.noted=false"
 never "an open sibling PR posts no merged comment" 'merged as' \
   'Do not move ABC-1' --entry $U \
   --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
-  --answer "$U.open={\"open\":true,\"links\":\"https://x/1\"}"
+  --answer "$U.open={\"open\":true,\"links\":\"https://x/1\"}" \
+  --answer "$U/note_open.noted=false"
 expect "no fitting transition comments and stops" 'no fitting transition' \
   --entry $U --answer "$U.key={\"found\":true,\"key\":\"ABC-1\"}" \
   --answer "$U.open={\"open\":false,\"links\":\"-\"}" \
@@ -844,16 +848,39 @@ never "a merged PR never reaches the author gate" '"key":"main.own_pr"' \
 never "a merged PR never reaches a merge" '"key":"merge_commit/merge/merge_checked' \
   "\"key\":\"$FREL\"" $MG
 expect "a merged PR asks whether the release made a new release" \
-  "\"key\":\"$F.new_release\"" $MG --answer "$REL" --answer "$RET"
+  "\"key\":\"$F.new_release\"" $MG --answer "$REL" --answer "$RET" --answer "$RECK"
 expect "a merged PR records the merge before the ticket" \
   "\"key\":\"$A.record>$A/post_merge_record.done\"" $MG \
-  --answer "$REL" --answer "$RET" --answer "$F.new_release=false"
+  --answer "$REL" --answer "$RET" --answer "$RECK" --answer "$F.new_release=false"
 expect "a merged PR with no release changes no installed tool" \
-  'Change no installed program or tool' $MG --answer "$REL" --answer "$RET" \
+  'Change no installed program or tool' $MG --answer "$REL" --answer "$RET" --answer "$RECK" \
   --answer "$F.new_release=false" --answer "$RDONE" --answer "$REC" --answer "$TK"
 expect "a merged PR with a release says it is installed" \
   'The release step already installed this release' $MG --answer "$REL" \
-  --answer "$RET" --answer "$F.new_release=true" --answer "$RDONE" \
+  --answer "$RET" --answer "$RECK" --answer "$F.new_release=true" --answer "$RDONE" \
   --answer "$REC" --answer "$TK"
+
+# The record and the not-moved note are each posted once. A PR that already
+# has one gets its check first, and no post instruction after a yes.
+RECKEY="$A.record>$A/post_merge_record.recorded"
+expect "the record check runs before the record post" \
+  "\"key\":\"$RECKEY\"" --entry "$A" --answer "$A.new_release=false"
+expect "a recorded merge is not posted again" 'is already on it' \
+  --entry "$A" --answer "$A.new_release=false" --answer "$RECKEY=true"
+never "a recorded merge never reaches the record post" \
+  'gh pr comment PR --body-file' 'is already on it' --entry "$A" \
+  --answer "$A.new_release=false" --answer "$RECKEY=true"
+expect "a missing record is posted" 'gh pr comment PR --body-file' \
+  --entry "$A" --answer "$A.new_release=false" --answer "$RECKEY=false"
+TKEY="$U/note_open.noted"
+TICKET="--entry $U --answer $U.key={\"found\":true,\"key\":\"ABC-1\"}"
+OPEN_PR="--answer $U.open={\"open\":true,\"links\":\"https://x/1\"}"
+expect "an open sibling PR asks whether the not-moved note is on the ticket" \
+  "\"key\":\"$TKEY\"" $TICKET $OPEN_PR
+never "a ticket with its not-moved note posts no note again" \
+  'Post one comment on ABC-1' 'The note is already on ABC-1' $TICKET $OPEN_PR \
+  --answer "$TKEY=true"
+expect "a ticket without its not-moved note posts it" \
+  'Post one comment on ABC-1' $TICKET $OPEN_PR --answer "$TKEY=false"
 
 exit $fail
