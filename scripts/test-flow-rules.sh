@@ -41,19 +41,19 @@ expect() {
 }
 # A stacked pull request never merges into its parent branch.
 expect "stacked waits for the parent" 'skipped PR: waits for the parent' \
-  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=true
+  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=true
 # A child of a parent already merged is pointed at the default branch now.
 expect "a merged parent points the child at the default branch now" \
-  'If the parent is merged already, point' --entry main --answer main.own_pr=true \
+  'If the parent is merged already, point' --entry main --answer main.merged=false --answer main.own_pr=true \
   --answer main/prepare.stacked_on_parent=true
 expect "not stacked checks the PR text first" '"key":"main/prepare.text"' \
-  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false
+  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false
 expect "matching PR text goes on to the tracker question" \
   '"key":"track_points.own"' \
-  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED"
 expect "the merge keeps its branch for the delete step" \
-  'Keep its branch in the merge' --entry main --answer main.own_pr=true \
+  'Keep its branch in the merge' --entry main --answer main.merged=false --answer main.own_pr=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' \
   --answer "$NOT_ASKED" \
@@ -65,7 +65,7 @@ expect "the merge keeps its branch for the delete step" \
 # work in GitHub issues gets one follow-up issue per PR, not one per point.
 expect "open points go to issue-creation for one follow-up issue" \
   'track_points/project/github_issue.issue>@issue-creation/track_follow_ups/github' \
-  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" \
   --answer "$GI_POINTS"
@@ -122,11 +122,11 @@ path_step() {
   rein step --root . --json --input pr=PR --entry $entry "$@"
 }
 never "a stale PR text is edited before the merge" 'open one' \
-  'gh pr edit' --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  'gh pr edit' --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":true}'
 expect "an edited PR text goes on to track points" \
   '"key":"track_points.own"' \
-  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":true}' \
   --answer edit_pr_text.edited=true --answer "$NOT_ASKED"
 
@@ -360,7 +360,7 @@ path_never "another author's draft not asked never reaches make_ready" \
 # A draft by a trusted author goes through the same checks as the agent's own,
 # so it reaches make_ready and is marked ready.
 expect "a draft by a trusted author reaches make_ready" \
-  'Run gh pr ready PR' --entry main \
+  'Run gh pr ready PR' --entry main --answer main.merged=false \
   --answer main.own_pr=false --answer main.merge_asked=false \
   --answer main.trusted_author=true \
   --answer main/prepare.stacked_on_parent=false \
@@ -382,7 +382,7 @@ expect "a non-draft after the owner's mark merges at the checked sha" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false \
   --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
 expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
-  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_JIRA" --answer track_points/jira.tracked=true
 
@@ -621,7 +621,7 @@ never "a ready PR with a merge order never reaches the merge" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=true
 never "a merge order never reaches the merge on the main path" \
   '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
-  --entry main --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  --entry main --answer main.merged=false --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
@@ -645,7 +645,7 @@ expect "a wait whose claim is not released says so" 'could not be released' \
 # author gate: main.rein runs it first. Only your own account's PR, or one the
 # user asked to merge, goes on. Another author's PR is skipped with one note.
 expect "an own PR reaches the merge" \
-  '"key":"merge_commit/merge/merge_checked.checked"' --entry main \
+  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer main.merged=false \
   --answer main.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_ISSUE" --answer "$GI_LINKED" \
@@ -653,19 +653,19 @@ expect "an own PR reaches the merge" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 never "an own PR is never asked whether the user asked" \
   '"key":"main.merge_asked"' '"key":"main/prepare.stacked_on_parent"' \
-  --entry main --answer main.own_pr=true
+  --entry main --answer main.merged=false --answer main.own_pr=true
 expect "a PR by another author is first asked whether the user asked" \
-  '"key":"main.merge_asked"' --entry main --answer main.own_pr=false
+  '"key":"main.merge_asked"' --entry main --answer main.merged=false --answer main.own_pr=false
 never "a PR by another author never reaches the merge unless asked or trusted" \
   '"key":"merge_commit/merge/merge_checked.checked"' \
   '"key":"merge_commit/skip_other_author.noted"' \
-  --entry main --answer main.own_pr=false --answer main.merge_asked=false \
+  --entry main --answer main.merged=false --answer main.own_pr=false --answer main.merge_asked=false \
   --answer main.trusted_author=false
 expect "a PR by another author is asked whether the author is trusted" \
-  '"key":"main.trusted_author"' --entry main \
+  '"key":"main.trusted_author"' --entry main --answer main.merged=false \
   --answer main.own_pr=false --answer main.merge_asked=false
 expect "a trusted author's PR in a personal repo reaches the merge" \
-  '"key":"merge_commit/merge/merge_checked.checked"' --entry main \
+  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer main.merged=false \
   --answer main.own_pr=false --answer main.merge_asked=false \
   --answer main.trusted_author=true \
   --answer main/prepare.stacked_on_parent=false \
@@ -674,7 +674,7 @@ expect "a trusted author's PR in a personal repo reaches the merge" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 expect "a PR by another author that the user asked to merge reaches the merge" \
-  '"key":"merge_commit/merge/merge_checked.checked"' --entry main \
+  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer main.merged=false \
   --answer main.own_pr=false --answer main.merge_asked=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
@@ -830,4 +830,30 @@ never "a refusal whose note is not posted never asks the owner" 'Ask the user' \
   --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}" \
   --answer "$MO/not_merged.released=false"
+# A merged PR outside this program goes to the after-merge path, never to a
+# merge: the release step runs first, then the after-merge steps.
+F=finish_merged
+MG="--entry main --answer main.merged=true"
+FREL="$F.release>merge_commit/merge/merge_checked/merge_once/release_program.done"
+REL="$FREL={\"outcome\":\"skipped\"}"
+RET="$F.release={\"outcome\":\"skipped\"}"
+expect "a merged PR goes to the release step first" \
+  "\"key\":\"$FREL\"" $MG
+never "a merged PR never reaches the author gate" '"key":"main.own_pr"' \
+  "\"key\":\"$FREL\"" $MG
+never "a merged PR never reaches a merge" '"key":"merge_commit/merge/merge_checked' \
+  "\"key\":\"$FREL\"" $MG
+expect "a merged PR asks whether the release made a new release" \
+  "\"key\":\"$F.new_release\"" $MG --answer "$REL" --answer "$RET"
+expect "a merged PR records the merge before the ticket" \
+  "\"key\":\"$A.record>$A/post_merge_record.done\"" $MG \
+  --answer "$REL" --answer "$RET" --answer "$F.new_release=false"
+expect "a merged PR with no release changes no installed tool" \
+  'Change no installed program or tool' $MG --answer "$REL" --answer "$RET" \
+  --answer "$F.new_release=false" --answer "$RDONE" --answer "$REC" --answer "$TK"
+expect "a merged PR with a release says it is installed" \
+  'The release step already installed this release' $MG --answer "$REL" \
+  --answer "$RET" --answer "$F.new_release=true" --answer "$RDONE" \
+  --answer "$REC" --answer "$TK"
+
 exit $fail

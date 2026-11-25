@@ -1,5 +1,6 @@
 import { prepare } from "./main/prepare";
 import { skipOtherAuthor } from "./merge_commit/skip_other_author";
+import { finishMerged } from "./finish_merged";
 
 interface Input {
   /** The link of the pull request to merge. */
@@ -7,14 +8,23 @@ interface Input {
 }
 
 /**
- * The author gate runs first, before any other step acts on the pull request.
- * Only the account this agent acts as, a pull request the user asked to merge,
- * or a pull request by a trusted author in the user's own personal repository
- * (a merged pull request before, or trusted in the user's private people repo)
- * goes on to the checks and the merge. Any other pull request gets one skip
- * note for its head, then the claim is released.
+ * A merged pull request goes to the after-merge path first, and never to a
+ * merge. The author gate runs next, before any other step acts on an open
+ * pull request. Only the account this agent acts as, a pull request the user
+ * asked to merge, or a pull request by a trusted author in the user's own
+ * personal repository (a merged pull request before, or trusted in the user's
+ * private people repo) goes on to the checks and the merge. Any other pull
+ * request gets one skip note for its head, then the claim is released.
  */
 export default async function mergeNow({ pr }: Input) {
+  /** Is the PR already merged? Read only: change nothing. */
+  const merged: boolean = await request(`Read the state of ${pr} with
+    \`gh pr view ${pr} --json state\`. Yes only when it is MERGED.`);
+
+  if (merged) {
+    return finishMerged(pr=pr);
+  }
+
   /** Is the author of the PR the GitHub account you act as? */
   const own_pr: boolean = await request(`Run scripts/own-pr.sh ${pr} from the
     folder where pr-merge is installed. Answer yes only if it prints exactly

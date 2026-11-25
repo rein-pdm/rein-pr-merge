@@ -55,6 +55,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   - Otherwise it finds the transition that means code merged, in the team's own workflow (`update_ticket/move.rein`). It never guesses: with none, it comments and returns `no fitting transition`.
   - It runs the transition, then comments `🤖 <pull request> merged as <sha>.` on the ticket. It returns the ticket's status, and whether it moved.
 - After a merge, the local copies are updated. An installed tool changes only with a new release, and only by its documented release install (`merge_commit/merge/after_merge.rein`).
+- A pull request that was merged outside this program (by hand, or by another merge) gets the same after-merge steps, and never a merge. `main` asks first whether it is merged. Then `finish_merged.rein` runs the release step, then `merge_commit/merge/after_merge.rein`: the merge record, the ticket and the local copies. This path does not read the existing comments first. The caller, pr-handling, skips a pull request whose merge record is already on it (`scripts/merge-record.sh`), so the path runs once per merge.
 
 ## Results
 
