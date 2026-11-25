@@ -134,12 +134,31 @@ expect "an edited PR text goes on to track points" \
 A=merge_commit/merge/after_merge
 # The ticket step answers first: no Jira key, so the ticket does not move.
 TK="$A.ticket={\"moved\":false,\"status\":\"-\"}"
+# The merge record step answers first: it asks the agent to post the record.
+RDONE="$A.record>$A/post_merge_record.done={\"posted\":true}"
+REC="$A.record={\"posted\":true}"
 expect "no release changes no installed tool" \
   'Change no installed program or tool' --entry "$A" \
-  --answer "$A.new_release=false" --answer "$TK"
+  --answer "$A.new_release=false" --answer "$RDONE" --answer "$REC" --answer "$TK"
 expect "a new release is already installed by the release step" \
   'The release step already installed this release' --entry "$A" \
-  --answer "$A.new_release=true" --answer "$TK"
+  --answer "$A.new_release=true" --answer "$RDONE" --answer "$REC" --answer "$TK"
+# The merge record comes first, right after the merge and before the ticket.
+expect "the merge record step runs before the ticket step" \
+  "\"key\":\"$A.record>$A/post_merge_record.done\"" --entry "$A" \
+  --answer "$A.new_release=false"
+expect "the record step posts the script output with --body-file" \
+  'gh pr comment PR --body-file' --entry "$A" --answer "$A.new_release=false"
+expect "the record step keeps the reasons off the command line" \
+  'reasons on the command line' --entry "$A" \
+  --answer "$A.new_release=false"
+expect "a posted record goes on to the ticket step" \
+  "\"key\":\"$A.ticket>$A/update_ticket.key\"" --entry "$A" --answer "$A.new_release=false" \
+  --answer "$RDONE" --answer "$REC"
+expect "a failed record never stops the merge result" 'say so' --entry "$A" \
+  --answer "$A.new_release=false" \
+  --answer "$A.record>$A/post_merge_record.done={\"posted\":false}" \
+  --answer "$A.record={\"posted\":false}" --answer "$TK"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
 # open sibling PR does not move; no fitting transition comments and stops.
 U=merge_commit/merge/after_merge/update_ticket
@@ -575,18 +594,18 @@ expect "the release question answers yes only for released" \
 expect "a released program is already installed by the release step" \
   'The release step already installed this release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
-  --answer "$RL_DONE" --answer "$RL" --answer "$MO.new_release=true" --answer "$TK"
+  --answer "$RL_DONE" --answer "$RL" --answer "$MO.new_release=true" --answer "$RDONE" --answer "$REC" --answer "$TK"
 for rel in skipped failed; do
   expect "a $rel release changes no installed tool" \
     'Change no installed program or tool' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\"}" \
-    --answer "$MO.release={\"outcome\":\"$rel\"}" --answer "$MO.new_release=false" --answer "$TK"
+    --answer "$MO.release={\"outcome\":\"$rel\"}" --answer "$MO.new_release=false" --answer "$RDONE" --answer "$REC" --answer "$TK"
 done
 expect "no new release changes no installed tool" \
   'Change no installed program or tool' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
-  --answer "$RL_DONE" --answer "$RL" --answer "$MO.new_release=false" --answer "$TK"
+  --answer "$RL_DONE" --answer "$RL" --answer "$MO.new_release=false" --answer "$RDONE" --answer "$REC" --answer "$TK"
 never "a merge that did not finish never reaches the branch step" 'delete_branch' 'merge failed:' \
   --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MO.result={\"merged\":false,\"reason\":\"head moved\",\"refused\":false,\"evidence\":\"-\"}" --answer "$M.merge_after=false"
