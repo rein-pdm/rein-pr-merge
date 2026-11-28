@@ -9,5 +9,6 @@ scripts/test-has-merge-record.sh || exit 1
 scripts/test-pr-state.sh || exit 1
 scripts/test-release-note.sh || exit 1
 scripts/test-squash-message.sh || exit 1
+scripts/sabotage-squash-haiku.sh || exit 1
 scripts/test-release-rein-program.sh
 exit $?

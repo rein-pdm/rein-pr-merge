@@ -9,7 +9,8 @@ mkdir "$tmp/bin"
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 case "$*" in
-  "pr view "*"--json title,number,commits") cat "$FAKE_DIR/pr.json" ;;
+  "pr view "*"--json title,number") echo '{"title":"feat: x","number":7}' ;;
+  "api --paginate --slurp repos/o/r/pulls/7/commits") cat "$FAKE_DIR/commits.json" ;;
   "pr view "*"--json headRefOid"*) echo "$FAKE_SHA" ;;
   "pr merge "*) printf '%s\n' "$@" >"$FAKE_DIR/merge-args"
     for a in "$@"; do
@@ -27,8 +28,13 @@ SHA=1111111111111111111111111111111111111111
 PR=https://github.com/o/r/pull/7
 H='Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>'
 O='Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
-# pr COMMITS_JSON: write the PR the stub returns.
-pr() { printf '{"title":"feat: x","number":7,"commits":%s}\n' "$1" >"$tmp/pr.json"; }
+# pr COMMITS_JSON: write the commits the stub returns, as REST pages of
+# full messages. Each commit is given as a headline and a body.
+pr() {
+  printf '%s\n' "$1" | jq '[map({commit: {message:
+    (.messageHeadline + (if .messageBody != "" then "\n\n" + .messageBody else "" end))}})]' \
+    >"$tmp/commits.json"
+}
 msg() {
   PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAKE_SHA="$SHA" "$@" \
     bash scripts/squash-message.sh "$PR"
@@ -102,6 +108,43 @@ pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\nCo-Authored-By:
 out=$(msg env)
 is "a tab after the key still matches" "feat: x (#7)
 why"
+
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"$H\"}]"
+out=$(msg env)
+is "one commit with only a Haiku trailer has an empty body" "feat: x (#7)"
+
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\nCo-Authored-By: Claude 3.5 Haiku <n@a.com>\\nCo-Authored-By: claude-haiku-4-5 <n@a.com>\"}]"
+out=$(msg env)
+is "other Haiku name forms are removed" "feat: x (#7)
+why"
+
+pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\n$H\\nCo-Authored-By: Claudette Smith <claude@x.com>\"}]"
+out=$(msg env PR_MERGE_COAUTHOR="$O")
+is "a non-Claude name with claude in it does not block PR_MERGE_COAUTHOR" "feat: x (#7)
+why
+
+Co-Authored-By: Claudette Smith <claude@x.com>
+$O"
+
+long='feat: a long first line that runs well past the seventy characters GitHub keeps in a headline'
+pr "[{\"messageHeadline\":\"a\",\"messageBody\":\"one\"},{\"messageHeadline\":\"$long\",\"messageBody\":\"two\"}]"
+out=$(msg env)
+is "a long commit headline stays whole" "feat: x (#7)
+* a
+
+one
+
+* $long
+
+two"
+
+pages='[[{"commit":{"message":"a"}}],[{"commit":{"message":"b"}}]]'
+printf '%s\n' "$pages" >"$tmp/commits.json"
+out=$(msg env)
+is "commits on every page are read" "feat: x (#7)
+* a
+
+* b"
 
 # merge-gated.sh: --subject, --body-file and --match-head-commit are passed.
 pr "[{\"messageHeadline\":\"feat: x\",\"messageBody\":\"why\\n\\n$H\"}]"
