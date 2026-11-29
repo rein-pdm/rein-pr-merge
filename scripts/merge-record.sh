@@ -13,6 +13,9 @@ repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 number="${BASH_REMATCH[3]}"
 pr="https://github.com/$repo/pull/$number"
 agent=$2 model=$3 trigger=$4 why_file=$5
+# The runner sets these, not the agent: a non-empty value wins over the argument.
+[[ -z "${PR_MERGE_AGENT:-}" ]] || agent=$PR_MERGE_AGENT
+[[ -z "${PR_MERGE_MODEL:-}" ]] || model=$PR_MERGE_MODEL
 here="$(cd "$(dirname "$0")" && pwd)"
 
 pv="$(gh pr view "$pr" --json state,mergedAt,mergedBy,mergeCommit,headRefOid,baseRefName,reviewDecision,latestReviews,labels)" || {

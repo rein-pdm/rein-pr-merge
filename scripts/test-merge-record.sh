@@ -94,6 +94,14 @@ has "Actions env prints the run URL" 'https://github.com/o/r/actions/runs/99'
 has "a session id prints" 'Claude session: sess-42'
 [ -n "$SAMPLE_OUT" ] && printf '%s\n' "$out" >"$SAMPLE_OUT"
 
+out=$(record PR_MERGE_MODEL=qwen-env PR_MERGE_AGENT=pi-env)
+has "env model wins over the argument" 'Model: qwen-env'
+lacks "env model replaces the argument" 'Model: model-x'
+has "env agent wins over the argument" 'Agent: pi-env'
+out=$(record PR_MERGE_MODEL= PR_MERGE_AGENT=)
+has "empty env model falls back to the argument" 'Model: model-x'
+has "empty env agent falls back to the argument" 'Agent: agent-1'
+
 out=$(bash scripts/merge-record.sh 2>&1); code=$?
 [ "$code" = 2 ] && has "no arguments print usage" 'usage: merge-record.sh' ||
   { echo "FAIL no arguments exit $code, want 2"; fail=1; }
