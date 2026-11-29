@@ -12,7 +12,7 @@
 #     changelog version <X.Y.Z> below cargo version <V> |
 #     first release needs a tag or a CHANGELOG heading to compare with |
 #     release workflow does not take the version from the tag |
-#     tag v<version> exists
+#     v<version> already tagged at <short sha> | tag v<version> exists
 #   released: v<version>
 #   released: v<version> (tag only, release.yml publishes)
 #   failed: <reason>            (exit 1; the caller never retries)
@@ -415,7 +415,17 @@ if [[ -z "$kind" ]]; then
       fi
     done <<<"$(changelog_versions <<<"$now_log")"
     if [[ -z "$new_versions" ]]; then
-      echo "skipped: version $version not bumped"
+      # A peer PR may have bumped and tagged this version first: name its tag.
+      # A missing tag answers 404 or 422 (No commit found for SHA).
+      if tag_sha="$(gh api "repos/$repo/commits/v$version" --jq .sha \
+        2>"$errs")"; then
+        echo "skipped: v$version already tagged at ${tag_sha:0:7}"
+      elif grep -Eq 'HTTP (404|422)' "$errs"; then
+        echo "skipped: version $version not bumped"
+      else
+        echo "failed: read tag v$version: $(tr '\n' ' ' <"$errs")"
+        exit 1
+      fi
       exit 0
     fi
     cargo_ver="$version"
