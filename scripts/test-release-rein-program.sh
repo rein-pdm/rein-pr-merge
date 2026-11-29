@@ -17,6 +17,10 @@ case "$*" in
   *" --jq .merge_commit_sha") echo "$FAKE_SHA" ;;
   *" --jq .base.ref") echo "$FAKE_BASE" ;;
   *" --jq .default_branch") echo "$FAKE_DEFAULT" ;;
+  *"/commits/v"*" --jq .sha")
+    [ "$FAKE_TAG" = exists ] && { echo 1c83bed0000000000000000000000000000000a; exit 0; }
+    [ "$FAKE_TAG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   *"/commits/"*" --jq .parents[0].sha") echo 1111111111111111111111111111111111111111 ;;
   *"/contents/Cargo.toml?ref=1111111111111111111111111111111111111111"*)
     [ "$FAKE_BASE_CARGO" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
@@ -401,6 +405,11 @@ check "a rust version not bumped from the parent is skipped" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" \
   FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
 no_write "a rust version not bumped makes no tag and no install"
+check "an unchanged rust version with its tag names the tag" \
+  'skipped: v0.1.6 already tagged at 1c83bed' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_WF" FAKE_TAG=exists
+no_write "an already tagged version makes no tag and no install"
 check "an unbumped rust version takes the new CHANGELOG heading" \
   'released: v0.2.0 (tag only, release.yml publishes)' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_NEW" \
