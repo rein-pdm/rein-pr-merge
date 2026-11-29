@@ -416,10 +416,11 @@ if [[ -z "$kind" ]]; then
     done <<<"$(changelog_versions <<<"$now_log")"
     if [[ -z "$new_versions" ]]; then
       # A peer PR may have bumped and tagged this version first: name its tag.
+      # A missing tag answers 404 or 422 (No commit found for SHA).
       if tag_sha="$(gh api "repos/$repo/commits/v$version" --jq .sha \
         2>"$errs")"; then
         echo "skipped: v$version already tagged at ${tag_sha:0:7}"
-      elif grep -q 'HTTP 404' "$errs"; then
+      elif grep -Eq 'HTTP (404|422)' "$errs"; then
         echo "skipped: version $version not bumped"
       else
         echo "failed: read tag v$version: $(tr '\n' ' ' <"$errs")"
