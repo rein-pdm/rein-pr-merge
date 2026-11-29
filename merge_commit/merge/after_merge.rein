@@ -1,6 +1,7 @@
 import { postMergeRecord } from "./after_merge/post_merge_record";
 import { updateTicket } from "./after_merge/update_ticket";
 import { releaseClaim } from "./after_merge/release_claim";
+import { refreshDocs } from "./after_merge/refresh_docs";
 import { updateCopies } from "./after_merge/update_copies";
 
 interface Input {
@@ -44,6 +45,10 @@ export default async function afterMerge({ pr, release }: Input) {
 
   /** Were the local copies brought up to date? */
   const copies: Copies = await updateCopies(pr=pr, release=release);
+
+  if (release === "released") {
+    return refreshDocs(pr=pr, status=ticket.status);
+  }
 
   return releaseClaim(pr=pr, status=ticket.status, release=release);
 }

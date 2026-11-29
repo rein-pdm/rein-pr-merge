@@ -61,6 +61,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   - `main` reads the state with `scripts/pr-state.sh`: `merged` goes to the after-merge path, `closed` is skipped, and `unreadable` merges nothing and says why.
   - `finish_merged.rein` passes the release outcome on: `released` makes a new release, and `failed` is named in the result line.
   - `after_merge.rein` posts the merge record, moves the ticket, updates the local copies, then releases the claim.
+  - After a `released` merge, `merge_commit/merge/after_merge/refresh_docs.rein` checks with `scripts/is-language-repo.sh` whether the repo is `rein-lang/rein`. Only then it releases the claim first, and hands off `post-release` as its last step, so the docs and examples follow the release. Every other merge ends as before.
   - Each comment is read first, and posted once. The merge record is checked by `scripts/has-merge-record.sh`. The release comment is checked by `scripts/release-note.sh`. It counts only comments of this account, and posts only for a claim of this account that is still active. Its line `- After-merge: <pr>` marks it, so an older skip note never counts. The Jira comments are read through the Atlassian tools.
   - Any read that fails posts nothing and says why, so a rerun checks again.
 
