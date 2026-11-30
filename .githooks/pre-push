@@ -7,6 +7,7 @@ scripts/test-trusted-author.sh || exit 1
 scripts/test-merge-record.sh || exit 1
 scripts/test-has-merge-record.sh || exit 1
 scripts/test-pr-state.sh || exit 1
+scripts/test-has-ci.sh || exit 1
 scripts/test-release-note.sh || exit 1
 scripts/test-squash-message.sh || exit 1
 scripts/sabotage-squash-haiku.sh || exit 1
