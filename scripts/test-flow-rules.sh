@@ -135,6 +135,8 @@ expect "an edited PR text goes on to track points" \
 # An installed tool changes only with a new release, never from a path.
 A=merge_commit/merge/after_merge
 CPS_S="$A.copies={\"done\":true}"
+# The update of the PRs on the same base starts detached after the copies.
+KIDS="--answer $A.children>$A/update_base_children.run={\"started\":true} --answer $A.children={\"started\":true}"
 RELN="$A/release_claim.note={\"state\":\"missing\",\"error\":\"-\"}"
 # The ticket step answers first: no Jira key, so the ticket does not move.
 TK="$A.ticket={\"moved\":false,\"status\":\"-\"}"
@@ -162,9 +164,18 @@ expect "a posted record goes on to the ticket step" \
   "\"key\":\"$A.ticket>$A/update_ticket.key\"" --entry "$A" --answer "$A.release=skipped" --answer "$RECK" \
   --answer "$RDONE" --answer "$REC"
 expect "a failed record never stops the merge result" 'say so' --entry "$A" \
-  --answer "$A.release=skipped" --answer "$RECK" --answer "$CPS_S" --answer "$RELN" \
+  --answer "$A.release=skipped" --answer "$RECK" --answer "$CPS_S" $KIDS --answer "$RELN" \
   --answer "$A.record>$A/post_merge_record/post_record.done={\"posted\":false}" \
   --answer "$A.record={\"posted\":false}" --answer "$TK"
+expect "the copies step goes on to the detached update of the PRs on the base" \
+  'update-base-children.sh' --entry "$A" --answer "$A.release=skipped" \
+  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$CPS_S"
+expect "a failed start of the update never stops the merge result" 'say so' \
+  --entry "$A" --answer "$A.release=skipped" --answer "$RECK" --answer "$CPS_S" \
+  --answer "$RELN" --answer "$A.record>$A/post_merge_record/post_record.done={\"posted\":false}" \
+  --answer "$A.record={\"posted\":false}" --answer "$TK" \
+  --answer "$A.children>$A/update_base_children.run={\"started\":false}" \
+  --answer "$A.children={\"started\":false}"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
 # open sibling PR does not move; no fitting transition comments and stops.
 U=merge_commit/merge/after_merge/update_ticket
@@ -966,27 +977,27 @@ RN_UNREAD="$A/release_claim.note={\"state\":\"unreadable\",\"error\":\"gh: HTTP 
 expect "a release comment is checked before it is posted" \
   "\"key\":\"$A/release_claim.note\"" --entry "$A" \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" \
-  --answer "$REC" --answer "$TK" --answer "$CPS_S"
+  --answer "$REC" --answer "$TK" --answer "$CPS_S" $KIDS
 expect "a release comment already on the PR is not posted again" \
   'comment is already on it' --entry "$A" --answer "$A.release=skipped" \
   --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" \
-  --answer "$CPS_S" --answer "$RN_REC"
+  --answer "$CPS_S" $KIDS --answer "$RN_REC"
 never "a recorded release comment is never posted" \
   'post a comment, 🤖 Released' 'comment is already on it' --entry "$A" \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" \
-  --answer "$REC" --answer "$TK" --answer "$CPS_S" --answer "$RN_REC"
+  --answer "$REC" --answer "$TK" --answer "$CPS_S" $KIDS --answer "$RN_REC"
 expect "a missing release comment is posted" 'post a comment, 🤖 Released' \
   --entry "$A" --answer "$A.release=skipped" --answer "$RECK" \
-  --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$CPS_S" \
+  --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$CPS_S" $KIDS \
   --answer "$RELN"
 expect "an unreadable release comment check posts nothing and says why" \
   'none was posted: gh: HTTP 500' --entry "$A" --answer "$A.release=skipped" \
   --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" \
-  --answer "$CPS_S" --answer "$RN_UNREAD"
+  --answer "$CPS_S" $KIDS --answer "$RN_UNREAD"
 never "an unreadable release comment check never posts" \
   'post a comment, 🤖 Released' 'none was posted: gh: HTTP 500' --entry "$A" \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" \
-  --answer "$REC" --answer "$TK" --answer "$CPS_S" --answer "$RN_UNREAD"
+  --answer "$REC" --answer "$TK" --answer "$CPS_S" $KIDS --answer "$RN_UNREAD"
 
 # The Jira comments are read first. An unreadable read posts nothing, runs no
 # transition, and says why.
@@ -1023,18 +1034,18 @@ RN_UNCL="$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}"
 expect "a PR with no active claim of this account posts no release comment" \
   'No claim of this' --entry "$A" --answer "$A.release=skipped" \
   --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" \
-  --answer "$CPS_S" --answer "$RN_UNCL"
+  --answer "$CPS_S" $KIDS --answer "$RN_UNCL"
 never "an unclaimed PR never posts a release comment" \
   'post a comment, 🤖 Released' 'No claim of this' --entry "$A" \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" \
-  --answer "$REC" --answer "$TK" --answer "$CPS_S" --answer "$RN_UNCL"
+  --answer "$REC" --answer "$TK" --answer "$CPS_S" $KIDS --answer "$RN_UNCL"
 expect "a failed release is named in the result line" \
   'name that failure in the result line' --entry "$A" \
   --answer "$A.release=failed" --answer "$RECK" --answer "$RDONE" \
-  --answer "$REC" --answer "$TK" --answer "$CPS_S" --answer "$RELN"
+  --answer "$REC" --answer "$TK" --answer "$CPS_S" $KIDS --answer "$RELN"
 never "a failed release posts the same release comment as a success" \
   'with the new release' 'name that failure' --entry "$A" \
   --answer "$A.release=failed" --answer "$RECK" --answer "$RDONE" \
-  --answer "$REC" --answer "$TK" --answer "$CPS_S" --answer "$RELN"
+  --answer "$REC" --answer "$TK" --answer "$CPS_S" $KIDS --answer "$RELN"
 
 exit $fail
