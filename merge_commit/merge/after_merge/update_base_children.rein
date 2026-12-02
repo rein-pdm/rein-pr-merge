@@ -1,0 +1,36 @@
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+}
+
+interface Started {
+  /** Did the bundled script print its started line? */
+  started: boolean;
+}
+
+/**
+ * Start the bundled script that updates each open pull request based on the
+ * branch the merged pull request went into, when it has no conflicts. The
+ * script runs detached: the agent does not wait for it, and its answer is
+ * recorded only. It never stops or undoes the merge path.
+ */
+export default async function updateBaseChildren({ pr }: Input) {
+  /** Did the update script start? */
+  const run: Started = await request(`Start the bundled script that updates
+    the open pull requests based on the branch ${pr} merged into. It skips
+    each one with conflicts. It runs detached and returns at once. Run these
+    two lines, and nothing else:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/update-base-children.sh" "${pr}"
+    Answer started true when it prints a line that starts with started:.
+    Answer started false when it prints anything else, or the permission
+    layer refuses it. Do not wait for it, read its log, or retry it.`);
+
+  if (run.started) {
+    return `Return: the update of the pull requests based on the branch of
+      ${pr} started. Answer started true. The merge stands.`;
+  }
+
+  return `Return: the update of the pull requests based on the branch of ${pr}
+    did not start. Answer started false. The merge stands.`;
+}

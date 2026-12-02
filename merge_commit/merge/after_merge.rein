@@ -3,6 +3,7 @@ import { updateTicket } from "./after_merge/update_ticket";
 import { releaseClaim } from "./after_merge/release_claim";
 import { refreshDocs } from "./after_merge/refresh_docs";
 import { updateCopies } from "./after_merge/update_copies";
+import { updateBaseChildren } from "./after_merge/update_base_children";
 
 interface Input {
   /** The link of the merged pull request. */
@@ -25,6 +26,11 @@ interface Posted {
   posted: boolean;
 }
 
+interface Started {
+  /** Did the update of the open pull requests on the same base start? */
+  started: boolean;
+}
+
 interface Copies {
   /** Were the local copies handled as asked: updated, or named as left out? */
   done: boolean;
@@ -33,6 +39,7 @@ interface Copies {
 /**
  * Post the merge record comment, then move the Jira ticket of the merged
  * pull request, then bring every local copy up to date after a merge, then
+ * start the detached update of the open pull requests on the same base, then
  * release the claim. A merge record that fails to post never undoes the
  * merge.
  */
@@ -45,6 +52,9 @@ export default async function afterMerge({ pr, release }: Input) {
 
   /** Were the local copies brought up to date? */
   const copies: Copies = await updateCopies(pr=pr, release=release);
+
+  /** Did the detached update of the open pull requests on the base start? */
+  const children: Started = await updateBaseChildren(pr=pr);
 
   if (release === "released") {
     return refreshDocs(pr=pr, status=ticket.status);
