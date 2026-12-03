@@ -57,6 +57,35 @@ checks="$({
 
 reviews="$(j '.latestReviews[]? | "- \(.author.login): \(.state)"')"
 [[ -n "$reviews" ]] || reviews="- none"
+
+# The counted agent review: the same rules as rein-pr-handling scripts/pr-state.sh.
+# A COMMENTED review by the authenticated login, at the head, with a verdict.
+# A failed read is "unknown", never "none counted": the record still prints.
+me="$(gh api user --jq .login 2>/dev/null | tr '[:upper:]' '[:lower:]')" || me=""
+all_reviews="$(gh api --paginate "repos/$repo/pulls/$number/reviews" 2>/dev/null | jq -s 'add // []')" || all_reviews=""
+agent_rules='
+def body_lines: [(.body // "") | split("\n")[] | sub("^\\s+"; "")];
+def body_has($re): body_lines | any(test($re; "i"));
+def exact_line($re): body_lines | any(test($re));
+def first_line: body_lines | map(select(length > 0)) | .[0] // "";
+def is_self: first_line | startswith("🤖 Self-review:");
+def crit:
+  body_has("^Verdict:\\s*critical problems")
+  or body_has("^Critical problems:\\s*found");
+def clean:
+  exact_line("^Verdict: no critical problems\\s*$")
+  and (is_self | not);
+[.[] | select(.commit_id == $head and .state == "COMMENTED"
+  and ((.user.login // "") | ascii_downcase) == $me and (crit or clean))]
+| max_by(.submitted_at) // empty
+| "\(if crit then "critical problems" else "no critical problems" end) by \(.user.login) at \(.submitted_at) (\(.html_url))"
+'
+agent_review="unknown (could not read reviews)"
+if [[ -n "$me" && -n "$all_reviews" ]]; then
+  agent_review="$(jq -r --arg head "$head_sha" --arg me "$me" "$agent_rules" <<<"$all_reviews")" ||
+    agent_review="unknown (could not read reviews)"
+  [[ -n "$agent_review" ]] || agent_review="none counted"
+fi
 labels="$(j '[.labels[].name] | join(", ")')"
 version="$(jq -r .version "$here/../package.json" 2>/dev/null || echo unknown)"
 
@@ -100,6 +129,7 @@ $who
 
 **Why**
 - Review decision: $(j '.reviewDecision | if . == "" or . == null then "none" else . end')
+- Agent review: $agent_review
 - Labels: ${labels:-none}
 - Latest reviews:
 $(sed 's/^/  /' <<<"$reviews")

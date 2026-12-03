@@ -10,6 +10,8 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 case "$*" in
   "pr view "*) cat "$FAKE_DIR/pr.json" ;;
+  "api user"*) [ -z "$FAIL_USER" ] || { echo "HTTP 500" >&2; exit 1; }; echo Me ;;
+  *"/reviews") [ -z "$FAIL_REVIEWS" ] || { echo "HTTP 500" >&2; exit 1; }; cat "$FAKE_DIR/reviews.json" ;;
   *"/check-runs") cat "$FAKE_DIR/runs.json" ;;
   *"/status") cat "$FAKE_DIR/status.json" ;;
   *"/commits/"*) cat "$FAKE_DIR/commit.json" ;;
@@ -29,12 +31,18 @@ no_ci_no_reviews() {
   echo "{$BASE,\"reviewDecision\":\"\",\"latestReviews\":[],\"labels\":[]}" >"$tmp/pr.json"
   echo '{"check_runs":[]}' >"$tmp/runs.json"
   echo '{"statuses":[]}' >"$tmp/status.json"
+  echo '[]' >"$tmp/reviews.json"
 }
 # with_ci_and_reviews: one check run, one status, one review, one label.
 with_ci_and_reviews() {
   echo "{$BASE,\"reviewDecision\":\"APPROVED\",\"latestReviews\":[{\"author\":{\"login\":\"alice\"},\"state\":\"APPROVED\"}],\"labels\":[{\"name\":\"ready\"}]}" >"$tmp/pr.json"
   echo '{"check_runs":[{"name":"build","conclusion":"success","status":"completed"}]}' >"$tmp/runs.json"
   echo '{"statuses":[{"context":"ci/x","state":"failure"}]}' >"$tmp/status.json"
+  # Agent review by me at the head (counted), a later one by alice (not counted).
+  cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"$HEAD","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/r1","body":"🤖 Agent review (separate reviewer session)\nVerdict: no critical problems"},
+ {"user":{"login":"alice"},"commit_id":"$HEAD","state":"COMMENTED","submitted_at":"2026-11-25T09:30:00Z","html_url":"https://x/r2","body":"Verdict: critical problems"}]
+JSON
 }
 # record [VAR=value ...]: run the script with the stub gh and a clean env.
 record() {
@@ -63,6 +71,7 @@ out=$(record)
   { echo "FAIL the body does not start with the marker"; fail=1; }
 has "no CI says local gate" 'no CI; local gate'
 has "no reviews says none" '- none'
+has "no agent review says none counted" 'Agent review: none counted'
 has "no why file still prints" '(the agent gave no reasons)'
 has "merged at is the GitHub time" '2026-11-25T10:00:00Z (UTC)'
 has "merged by is the GitHub login" 'Merged by: bob'
@@ -84,6 +93,9 @@ has "the review decision prints" 'Review decision: APPROVED'
 has "labels print" 'Labels: ready'
 has "the why file text prints" '- version-only rule: passed'
 has "the checks are collapsed" '<details>'
+has "the counted agent review prints with its time" \
+  'Agent review: no critical problems by me at 2026-11-25T09:00:00Z'
+lacks "a verdict by another login is not counted" 'by alice'
 
 out=$(record GITHUB_ACTIONS=true GITHUB_WORKFLOW=merge RUNNER_NAME=pi-1 \
   GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=99 \
@@ -101,6 +113,34 @@ has "env agent wins over the argument" 'Agent: pi-env'
 out=$(record PR_MERGE_MODEL= PR_MERGE_AGENT=)
 has "empty env model falls back to the argument" 'Model: model-x'
 has "empty env agent falls back to the argument" 'Agent: agent-1'
+
+# one_review BODY: one COMMENTED review by me at the head, text BODY.
+one_review() {
+  cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"$HEAD","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/r1","body":"$1"}]
+JSON
+}
+one_review "Verdict: no critical problems"
+out=$(record)
+has "the exact clean verdict line counts" 'Agent review: no critical problems by me'
+one_review "No critical problems."
+out=$(record)
+has "a bare No critical problems. does not count" 'Agent review: none counted'
+one_review "verdict: no critical problems"
+out=$(record)
+has "a lowercase clean verdict does not count" 'Agent review: none counted'
+
+out=$(record FAIL_USER=1); code=$?
+[ "$code" = 0 ] || { echo "FAIL a failed login read exits $code, want 0"; fail=1; }
+has "a failed login read still prints the record" '🤖 Merge record'
+has "a failed login read says the agent review is unknown" \
+  'Agent review: unknown (could not read reviews)'
+out=$(record FAIL_REVIEWS=1); code=$?
+[ "$code" = 0 ] || { echo "FAIL a failed reviews read exits $code, want 0"; fail=1; }
+has "a failed reviews read still prints the record" '🤖 Merge record'
+has "a failed reviews read says the agent review is unknown" \
+  'Agent review: unknown (could not read reviews)'
+lacks "a failed reviews read does not say none counted" 'none counted'
 
 out=$(bash scripts/merge-record.sh 2>&1); code=$?
 [ "$code" = 2 ] && has "no arguments print usage" 'usage: merge-record.sh' ||

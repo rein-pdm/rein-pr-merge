@@ -9,6 +9,7 @@
 # and deletes it.
 # A squash merge takes its subject and body from scripts/squash-message.sh.
 # Prints merged on success. Any refusal or error prints refused and exits 1.
+# A merge whose outcome cannot be read prints unknown and exits 1.
 # A usage error prints nothing on stdout and exits 2.
 set -euo pipefail
 
@@ -34,6 +35,46 @@ case "$method" in
     ;;
 esac
 
+# True when the PR is merged at the pinned head. A retried merge may have
+# merged before its answer failed, so this is asked before a refusal.
+# Returns 2 when the PR cannot be read: the merge may have landed.
+merged_at_pin() {
+  local view state head
+  view="$(gh pr view "$url" --json state,mergeCommit,headRefOid \
+    --jq '.state + " " + .headRefOid')" || return 2
+  read -r state head <<<"$view"
+  [[ "$state" == MERGED && "$head" == "$sha" ]]
+}
+
+# One merge call. A transient 401 or 5xx gets one more try after 2 seconds.
+# Any other failure stops at once: it is GitHub's answer, not a glitch.
+merge_pr() {
+  local out try retried=0
+  for try in 1 2; do
+    if out="$(gh pr merge "$@" 2>&1)"; then
+      return 0
+    fi
+    if [[ $try -eq 2 ]] || ! grep -Eq 'HTTP (401|5[0-9]{2})' <<<"$out"; then
+      break
+    fi
+    retried=1
+    sleep 2
+  done
+  # After a retry, the last answer can be a refusal (405 "already merged")
+  # although an earlier attempt merged the PR.
+  if [[ $retried -eq 1 ]]; then
+    local pin=0
+    merged_at_pin || pin=$?
+    [[ $pin -ne 0 ]] || return 0
+    if [[ $pin -eq 2 ]]; then
+      echo "unknown: merge may have landed, check PR"
+      exit 1
+    fi
+  fi
+  echo "$out" >&2
+  return 1
+}
+
 head="$(gh pr view "$url" --json headRefOid --jq .headRefOid)"
 if [[ "$head" != "$sha" ]]; then
   echo "refused: the head moved to $head; $sha was checked"
@@ -55,9 +96,9 @@ if [[ "$method" == --squash ]]; then
   "$dir/squash-message.sh" "$url" >"$msg"
   subject="$(head -n 1 "$msg")"
   tail -n +2 "$msg" >"$body"
-  gh pr merge "$url" --squash --subject "$subject" --body-file "$body" \
+  merge_pr "$url" --squash --subject "$subject" --body-file "$body" \
     --match-head-commit "$sha"
 else
-  gh pr merge "$url" "$method" --match-head-commit "$sha"
+  merge_pr "$url" "$method" --match-head-commit "$sha"
 fi
 echo merged
