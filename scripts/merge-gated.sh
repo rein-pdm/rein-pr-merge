@@ -34,6 +34,23 @@ case "$method" in
     ;;
 esac
 
+# One merge call. A transient 401 or 5xx gets one more try after 2 seconds.
+# Any other failure stops at once: it is GitHub's answer, not a glitch.
+merge_pr() {
+  local out try
+  for try in 1 2; do
+    if out="$(gh pr merge "$@" 2>&1)"; then
+      return 0
+    fi
+    if [[ $try -eq 2 ]] || ! grep -Eq 'HTTP (401|5[0-9]{2})' <<<"$out"; then
+      break
+    fi
+    sleep 2
+  done
+  echo "$out" >&2
+  return 1
+}
+
 head="$(gh pr view "$url" --json headRefOid --jq .headRefOid)"
 if [[ "$head" != "$sha" ]]; then
   echo "refused: the head moved to $head; $sha was checked"
@@ -55,9 +72,9 @@ if [[ "$method" == --squash ]]; then
   "$dir/squash-message.sh" "$url" >"$msg"
   subject="$(head -n 1 "$msg")"
   tail -n +2 "$msg" >"$body"
-  gh pr merge "$url" --squash --subject "$subject" --body-file "$body" \
+  merge_pr "$url" --squash --subject "$subject" --body-file "$body" \
     --match-head-commit "$sha"
 else
-  gh pr merge "$url" "$method" --match-head-commit "$sha"
+  merge_pr "$url" "$method" --match-head-commit "$sha"
 fi
 echo merged
