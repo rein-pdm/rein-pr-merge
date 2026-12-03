@@ -34,8 +34,8 @@ case "$method" in
     ;;
 esac
 
-# True when the PR is merged at the pinned head. A 5xx can come after GitHub
-# merged the PR, so this is asked before the merge is refused.
+# True when the PR is merged at the pinned head. A retried merge may have
+# merged before its answer failed, so this is asked before a refusal.
 merged_at_pin() {
   local view state head
   view="$(gh pr view "$url" --json state,mergeCommit,headRefOid \
@@ -47,7 +47,7 @@ merged_at_pin() {
 # One merge call. A transient 401 or 5xx gets one more try after 2 seconds.
 # Any other failure stops at once: it is GitHub's answer, not a glitch.
 merge_pr() {
-  local out try
+  local out try retried=0
   for try in 1 2; do
     if out="$(gh pr merge "$@" 2>&1)"; then
       return 0
@@ -55,9 +55,12 @@ merge_pr() {
     if [[ $try -eq 2 ]] || ! grep -Eq 'HTTP (401|5[0-9]{2})' <<<"$out"; then
       break
     fi
+    retried=1
     sleep 2
   done
-  if grep -Eq 'HTTP 5[0-9]{2}' <<<"$out" && merged_at_pin; then
+  # After a retry, the last answer can be a refusal (405 "already merged")
+  # although an earlier attempt merged the PR.
+  if [[ $retried -eq 1 ]] && merged_at_pin; then
     return 0
   fi
   echo "$out" >&2

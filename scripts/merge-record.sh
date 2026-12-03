@@ -86,7 +86,10 @@ def clean:
 | max_by(.submitted_at) // empty
 | "\(if crit then "critical problems" else "no critical problems" end) by \(.user.login) at \(.submitted_at) (\(.html_url))"
 '
-agent_review="$(jq -r --arg head "$head_sha" --arg me "$me" "$agent_rules" <<<"$all_reviews")"
+agent_review="$(jq -r --arg head "$head_sha" --arg me "$me" "$agent_rules" <<<"$all_reviews")" || {
+  echo "merge-record.sh: cannot match the agent review of $pr" >&2
+  exit 1
+}
 [[ -n "$agent_review" ]] || agent_review="none counted"
 labels="$(j '[.labels[].name] | join(", ")')"
 version="$(jq -r .version "$here/../package.json" 2>/dev/null || echo unknown)"
