@@ -10,8 +10,8 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 case "$*" in
   "pr view "*) cat "$FAKE_DIR/pr.json" ;;
-  "api user"*) echo Me ;;
-  *"/reviews") cat "$FAKE_DIR/reviews.json" ;;
+  "api user"*) [ -z "$FAIL_USER" ] || { echo "HTTP 500" >&2; exit 1; }; echo Me ;;
+  *"/reviews") [ -z "$FAIL_REVIEWS" ] || { echo "HTTP 500" >&2; exit 1; }; cat "$FAKE_DIR/reviews.json" ;;
   *"/check-runs") cat "$FAKE_DIR/runs.json" ;;
   *"/status") cat "$FAKE_DIR/status.json" ;;
   *"/commits/"*) cat "$FAKE_DIR/commit.json" ;;
@@ -113,6 +113,31 @@ has "env agent wins over the argument" 'Agent: pi-env'
 out=$(record PR_MERGE_MODEL= PR_MERGE_AGENT=)
 has "empty env model falls back to the argument" 'Model: model-x'
 has "empty env agent falls back to the argument" 'Agent: agent-1'
+
+# one_review BODY: one COMMENTED review by me at the head, text BODY.
+one_review() {
+  cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"$HEAD","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/r1","body":"$1"}]
+JSON
+}
+one_review "Verdict: no critical problems"
+out=$(record)
+has "the exact clean verdict line counts" 'Agent review: no critical problems by me'
+one_review "No critical problems."
+out=$(record)
+has "a bare No critical problems. does not count" 'Agent review: none counted'
+one_review "verdict: no critical problems"
+out=$(record)
+has "a lowercase clean verdict does not count" 'Agent review: none counted'
+
+out=$(record FAIL_USER=1); code=$?
+[ "$code" = 1 ] || { echo "FAIL a failed login read exits $code, want 1"; fail=1; }
+has "a failed login read stops the record" 'cannot read the authenticated login'
+lacks "a failed login read prints no record" '🤖 Merge record'
+out=$(record FAIL_REVIEWS=1); code=$?
+[ "$code" = 1 ] || { echo "FAIL a failed reviews read exits $code, want 1"; fail=1; }
+has "a failed reviews read stops the record" 'cannot read the reviews of'
+lacks "a failed reviews read prints no record" '🤖 Merge record'
 
 out=$(bash scripts/merge-record.sh 2>&1); code=$?
 [ "$code" = 2 ] && has "no arguments print usage" 'usage: merge-record.sh' ||

@@ -1,7 +1,8 @@
 #!/bin/sh
-# Offline checks of scripts/merge-gated.sh: the one retry of the merge call.
-# A stub gh on PATH answers from MODE; fake has-ci and squash-message scripts
-# sit beside a copy of the merge script, so no GitHub call is made.
+# Offline checks of scripts/merge-gated.sh: the one retry of the merge call and
+# the merged check after a 5xx. A stub gh on PATH answers from MODE, VIEW_STATE
+# and VIEW_HEAD; fake has-ci and squash-message scripts sit beside a copy of
+# the merge script, so no GitHub call is made.
 cd "$(dirname "$0")/.." || exit 1
 fail=0
 tmp=$(mktemp -d) || exit 1
@@ -14,8 +15,10 @@ chmod +x "$tmp/scripts"/*.sh
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 case "$*" in
+  "pr view "*"state,"*) echo "${VIEW_STATE:-OPEN} ${VIEW_HEAD:-$SHA}" ;;
   "pr view "*) echo "$SHA" ;;
   "pr merge "*)
+    echo "$*" >>"$FAKE_DIR/args"
     n=$(($(cat "$FAKE_DIR/calls" 2>/dev/null || echo 0) + 1))
     echo $n >"$FAKE_DIR/calls"
     case "$MODE" in
@@ -30,10 +33,13 @@ STUB
 chmod +x "$tmp/bin/gh"
 
 SHA=0123456789abcdef0123456789abcdef01234567
+OTHER=ffffffffffffffffffffffffffffffffffffffff
 PR=https://github.com/o/r/pull/7
-run() { # run MODE: one merge attempt, its output in out
-  rm -f "$tmp/calls"
-  out=$(env PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" SHA=$SHA MODE="$1" \
+run() { # run MODE [VAR=value ...]: one merge attempt, its output in out
+  mode=$1
+  shift
+  rm -f "$tmp/calls" "$tmp/args"
+  out=$(env PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" SHA=$SHA MODE="$mode" "$@" \
     bash "$tmp/scripts/merge-gated.sh" "$PR" "$SHA" 2>&1)
 }
 check() { # check NAME WANT_TEXT WANT_CALLS
@@ -51,4 +57,14 @@ check() { # check NAME WANT_TEXT WANT_CALLS
 run flaky;   check "a 401 is retried once, then it merges" merged 2
 run server;  check "a 502 is retried once, then it is refused" refused 2
 run refused; check "a GitHub refusal is not retried" refused 1
+run server VIEW_STATE=MERGED
+check "a 502, then the PR merged at the pinned head, reports merged" merged 2
+run server VIEW_STATE=MERGED VIEW_HEAD=$OTHER
+check "a 502, then the PR merged at another head, is refused" refused 2
+pins=$(grep -c -- "--match-head-commit $SHA" "$tmp/args")
+if [ "$pins" = 2 ]; then
+  echo "ok   the merge and its retry both keep the head pin"
+else
+  echo "FAIL the head pin is on $pins of 2 merge calls"; fail=1
+fi
 exit $fail
