@@ -15,7 +15,10 @@ chmod +x "$tmp/scripts"/*.sh
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 case "$*" in
-  "pr view "*"state,"*) echo x >>"$FAKE_DIR/views"; echo "${VIEW_STATE:-OPEN} ${VIEW_HEAD:-$SHA}" ;;
+  "pr view "*"state,"*)
+    echo x >>"$FAKE_DIR/views"
+    [ -z "$VIEW_FAIL" ] || { echo "HTTP 500" >&2; exit 1; }
+    echo "${VIEW_STATE:-OPEN} ${VIEW_HEAD:-$SHA}" ;;
   "pr view "*) echo "$SHA" ;;
   "pr merge "*)
     echo "$*" >>"$FAKE_DIR/args"
@@ -75,6 +78,8 @@ run mixed VIEW_STATE=MERGED
 check "a 502, then 405 already merged, with the PR merged at the pin, reports merged" merged 2
 run mixed VIEW_STATE=MERGED VIEW_HEAD=$OTHER
 check "a 502, then 405 already merged, with the PR merged at another head, is refused" refused 2
+run server VIEW_FAIL=1
+check "a 502, then the PR cannot be read, is unknown, not refused" unknown 2
 pins=$(grep -c -- "--match-head-commit $SHA" "$tmp/args")
 if [ "$pins" = 2 ]; then
   echo "ok   the merge and its retry both keep the head pin"

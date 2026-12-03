@@ -131,13 +131,16 @@ out=$(record)
 has "a lowercase clean verdict does not count" 'Agent review: none counted'
 
 out=$(record FAIL_USER=1); code=$?
-[ "$code" = 1 ] || { echo "FAIL a failed login read exits $code, want 1"; fail=1; }
-has "a failed login read stops the record" 'cannot read the authenticated login'
-lacks "a failed login read prints no record" '🤖 Merge record'
+[ "$code" = 0 ] || { echo "FAIL a failed login read exits $code, want 0"; fail=1; }
+has "a failed login read still prints the record" '🤖 Merge record'
+has "a failed login read says the agent review is unknown" \
+  'Agent review: unknown (could not read reviews)'
 out=$(record FAIL_REVIEWS=1); code=$?
-[ "$code" = 1 ] || { echo "FAIL a failed reviews read exits $code, want 1"; fail=1; }
-has "a failed reviews read stops the record" 'cannot read the reviews of'
-lacks "a failed reviews read prints no record" '🤖 Merge record'
+[ "$code" = 0 ] || { echo "FAIL a failed reviews read exits $code, want 0"; fail=1; }
+has "a failed reviews read still prints the record" '🤖 Merge record'
+has "a failed reviews read says the agent review is unknown" \
+  'Agent review: unknown (could not read reviews)'
+lacks "a failed reviews read does not say none counted" 'none counted'
 
 out=$(bash scripts/merge-record.sh 2>&1); code=$?
 [ "$code" = 2 ] && has "no arguments print usage" 'usage: merge-record.sh' ||

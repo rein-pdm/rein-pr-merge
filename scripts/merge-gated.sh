@@ -9,6 +9,7 @@
 # and deletes it.
 # A squash merge takes its subject and body from scripts/squash-message.sh.
 # Prints merged on success. Any refusal or error prints refused and exits 1.
+# A merge whose outcome cannot be read prints unknown and exits 1.
 # A usage error prints nothing on stdout and exits 2.
 set -euo pipefail
 
@@ -36,10 +37,11 @@ esac
 
 # True when the PR is merged at the pinned head. A retried merge may have
 # merged before its answer failed, so this is asked before a refusal.
+# Returns 2 when the PR cannot be read: the merge may have landed.
 merged_at_pin() {
   local view state head
   view="$(gh pr view "$url" --json state,mergeCommit,headRefOid \
-    --jq '.state + " " + .headRefOid')" || return 1
+    --jq '.state + " " + .headRefOid')" || return 2
   read -r state head <<<"$view"
   [[ "$state" == MERGED && "$head" == "$sha" ]]
 }
@@ -60,8 +62,14 @@ merge_pr() {
   done
   # After a retry, the last answer can be a refusal (405 "already merged")
   # although an earlier attempt merged the PR.
-  if [[ $retried -eq 1 ]] && merged_at_pin; then
-    return 0
+  if [[ $retried -eq 1 ]]; then
+    local pin=0
+    merged_at_pin || pin=$?
+    [[ $pin -ne 0 ]] || return 0
+    if [[ $pin -eq 2 ]]; then
+      echo "unknown: merge may have landed, check PR"
+      exit 1
+    fi
   fi
   echo "$out" >&2
   return 1

@@ -60,15 +60,9 @@ reviews="$(j '.latestReviews[]? | "- \(.author.login): \(.state)"')"
 
 # The counted agent review: the same rules as rein-pr-handling scripts/pr-state.sh.
 # A COMMENTED review by the authenticated login, at the head, with a verdict.
-# A failed read stops the record: no "none counted" for an unknown review.
-me="$(gh api user --jq .login | tr '[:upper:]' '[:lower:]')" || {
-  echo "merge-record.sh: cannot read the authenticated login" >&2
-  exit 1
-}
-all_reviews="$(gh api --paginate "repos/$repo/pulls/$number/reviews" | jq -s 'add // []')" || {
-  echo "merge-record.sh: cannot read the reviews of $pr" >&2
-  exit 1
-}
+# A failed read is "unknown", never "none counted": the record still prints.
+me="$(gh api user --jq .login 2>/dev/null | tr '[:upper:]' '[:lower:]')" || me=""
+all_reviews="$(gh api --paginate "repos/$repo/pulls/$number/reviews" 2>/dev/null | jq -s 'add // []')" || all_reviews=""
 agent_rules='
 def body_lines: [(.body // "") | split("\n")[] | sub("^\\s+"; "")];
 def body_has($re): body_lines | any(test($re; "i"));
@@ -86,11 +80,12 @@ def clean:
 | max_by(.submitted_at) // empty
 | "\(if crit then "critical problems" else "no critical problems" end) by \(.user.login) at \(.submitted_at) (\(.html_url))"
 '
-agent_review="$(jq -r --arg head "$head_sha" --arg me "$me" "$agent_rules" <<<"$all_reviews")" || {
-  echo "merge-record.sh: cannot match the agent review of $pr" >&2
-  exit 1
-}
-[[ -n "$agent_review" ]] || agent_review="none counted"
+agent_review="unknown (could not read reviews)"
+if [[ -n "$me" && -n "$all_reviews" ]]; then
+  agent_review="$(jq -r --arg head "$head_sha" --arg me "$me" "$agent_rules" <<<"$all_reviews")" ||
+    agent_review="unknown (could not read reviews)"
+  [[ -n "$agent_review" ]] || agent_review="none counted"
+fi
 labels="$(j '[.labels[].name] | join(", ")')"
 version="$(jq -r .version "$here/../package.json" 2>/dev/null || echo unknown)"
 
