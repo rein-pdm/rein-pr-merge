@@ -10,25 +10,37 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$LOG"
 case "$*" in
-  *"state=open"*) printf '%s\n' "$FAKE_CHILDREN" ;;
+  *"state=open"*)
+    [ "$FAKE_LIST_FAIL" = true ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    printf '%s\n' "$FAKE_ROWS" ;;
+  "api user --jq .login") echo me ;;
+  *"pull/9 --json author"*) echo stranger ;;
+  *"--json author"*) echo me ;;
+  "search prs"*) echo 0 ;;
+  *"people.json"*) echo "gh: HTTP 404" >&2; exit 1 ;;
   *" --jq .merged") echo "$FAKE_MERGED" ;;
   *" --jq .base.ref") echo main ;;
-  *"pulls/5 --jq .mergeable") echo true ;;
+  *"pulls/5 --jq .mergeable"|*"pulls/10 --jq .mergeable") echo true ;;
   *"pulls/6 --jq .mergeable") echo false ;;
   *"pulls/8 --jq .mergeable") echo null ;;
-  *"pulls/8/update-branch") echo "gh: HTTP 422" >&2; exit 1 ;;
+  *"pulls/10/update-branch") echo "gh: HTTP 422" >&2; exit 1 ;;
   *"update-branch") exit 0 ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
 chmod +x "$tmp/bin/gh"
 
+# 5 clean, 6 conflicts, 8 mergeable never known, 9 other author,
+# 10 refused by GitHub, 11 on another base.
+ROWS="$(printf '5\tmain\n6\tmain\n8\tmain\n9\tmain\n10\tmain\n11\tdev\n')"
+
 # run <url> [VAR=value ...]: run the worker in the foreground.
 run() {
   url=$1; shift
   : >"$tmp/log"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
-    FAKE_CHILDREN="$(printf '5\n6\n8\n')" UPDATE_BASE_CHILDREN_WORKER=1 "$@" \
+    FAKE_ROWS="$ROWS" FAKE_LIST_FAIL=false UPDATE_BASE_CHILDREN_WORKER=1 \
+    UPDATE_BASE_CHILDREN_WAIT=0 "$@" \
     bash scripts/update-base-children.sh "$url" 2>&1)
   code=$?
 }
@@ -39,28 +51,52 @@ has() {
     *) echo "FAIL $1: want '$2', got: $out"; fail=1 ;;
   esac
 }
+# no_call <name> <text>: no gh call of the last run holds the text.
+no_call() {
+  if grep -q -- "$2" "$tmp/log"; then echo "FAIL $1"; fail=1
+  else echo "ok   $1"; fi
+}
 
 PR=https://github.com/o/r/pull/7
 run ""
 has "no URL prints usage" 'usage: update-base-children.sh'
 run "$PR" FAKE_MERGED=false
 has "a PR that is not merged is skipped" 'skipped: not merged'
-if grep -q update-branch "$tmp/log"; then
-  echo "FAIL a PR that is not merged updated a branch"; fail=1
-else echo "ok   a PR that is not merged updates no branch"; fi
+no_call "a PR that is not merged updates no branch" update-branch
 run "$PR"
 has "a clean child is updated" 'updated: #5'
 has "a child with conflicts is skipped" 'skipped: #6 conflicts'
-has "a refused update is logged and the run goes on" 'failed: #8'
+has "a child whose mergeable stays null is skipped" 'skipped: #8 unknown mergeable'
+has "a child of another author is skipped" 'skipped: #9 other author'
+has "a refused update is logged and the run goes on" 'failed: #10'
 has "the run ends with its base" 'done: base main'
-if grep -q 'pulls/6/update-branch' "$tmp/log"; then
-  echo "FAIL a child with conflicts was updated"; fail=1
-else echo "ok   a child with conflicts gets no update call"; fi
-[ "$code" = 0 ] && echo "ok   a failed child never fails the run" ||
-  { echo "FAIL exit $code"; fail=1; }
+no_call "a child with conflicts gets no update call" 'pulls/6/update-branch'
+no_call "a null mergeable gets no update call" 'pulls/8/update-branch'
+no_call "another author's child gets no update call" 'pulls/9/update-branch'
+no_call "a child on another base is never read" 'pulls/11'
+if [ "$(grep -c 'pulls/8 --jq .mergeable' "$tmp/log")" = 5 ]; then
+  echo "ok   a null mergeable is read 5 times"
+else
+  echo "FAIL a null mergeable is not read 5 times"; fail=1
+fi
+if [ "$code" = 0 ]; then echo "ok   a failed child never fails the run"
+else echo "FAIL exit $code"; fail=1; fi
+run "$PR" FAKE_LIST_FAIL=true
+has "a failed list call is named in the log" 'failed: error at line'
 
+# The launcher detaches the worker, which writes its lines to the log.
 : >"$tmp/log"
 out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=false \
-  FAKE_CHILDREN= TMPDIR="$tmp" bash scripts/update-base-children.sh "$PR")
+  FAKE_ROWS= TMPDIR="$tmp" bash scripts/update-base-children.sh "$PR")
 has "the launcher returns at once with its log" "started: log $tmp/"
+log=$(printf '%s\n' "$out" | sed 's/^started: log //')
+i=0
+while [ $i -lt 50 ] && ! grep -q 'skipped: not merged' "$log" 2>/dev/null; do
+  sleep 0.1; i=$((i + 1))
+done
+if grep -q 'skipped: not merged' "$log"; then
+  echo "ok   the detached worker writes its result to the log"
+else
+  echo "FAIL the detached worker wrote no result"; fail=1
+fi
 exit $fail
