@@ -490,13 +490,14 @@ never "a created ticket never opens a GitHub issue" \
 path_never "the ticket path never opens a GitHub issue, at any step" \
   'track_points/project/github_issue' track_points "$NOT_ASKED" "$OWN_NONE" \
   "$HIST_GD" "$POINTS_ON" "$CREATED" "track_points/jira.tracked=true"
-# A failed Jira search: issue-creation asks the user and creates nothing, so
-# this step never asks for a new ticket itself.
+# A failed Jira search: issue-creation refuses and creates nothing, so this
+# step creates no ticket and skips the project.
 never "a failed Jira search never asks for a new ticket" \
-  '@issue-creation/track_follow_ups/jira/create' 'failed, so no ticket was made' \
+  '@issue-creation/track_follow_ups/jira/create' 'no Jira ticket could be created' \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
   --answer "$HIST_GD" --answer "$POINTS_ON" \
-  --answer "$CT.issue>@issue-creation/track_follow_ups/jira.search={\"searched\":false,\"found\":false,\"key\":\"-\",\"url\":\"-\",\"known\":false}"
+  --answer "$CT.issue>@issue-creation/track_follow_ups/jira.search={\"searched\":false,\"found\":false,\"key\":\"-\",\"url\":\"-\",\"known\":false}" \
+  --answer "$NOT_CREATED"
 never "a Jira route with no open point creates no ticket" '@issue-creation' \
   'track_points/project/note_no_points.noted' --entry track_points \
   --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_GD" \
