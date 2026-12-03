@@ -57,10 +57,11 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   - Otherwise it finds the transition that means code merged, in the team's own workflow (`update_ticket/move.rein`). It never guesses: with none, it comments and returns `no fitting transition`.
   - It runs the transition, then comments `🤖 <pull request> merged as <sha>.` on the ticket. It returns the ticket's status, and whether it moved.
 - After a merge, the local copies are updated. An installed tool changes only with a new release, and only by its documented release install (`merge_commit/merge/after_merge.rein`).
+- After the local copies, the agent starts `scripts/update-base-children.sh` and does not wait for it (`merge_commit/merge/after_merge/update_base_children.rein`). The script runs detached. It updates each open pull request whose base is the branch the merged pull request went into, with the GitHub update-branch API. It updates only pull requests of this account or of a trusted author (`scripts/own-pr.sh`, `scripts/trusted-author.sh`), so it never pushes to another account's branch. It skips each one with conflicts, and each one whose mergeable state GitHub has not computed after 5 reads. It writes one line per pull request to a log in `$TMPDIR`, and removes its logs older than 7 days. A failed start or a failed update never stops or undoes the merge.
 - A pull request that was merged outside this program (by hand, or by another merge) gets the same after-merge steps, and never a merge:
   - `main` reads the state with `scripts/pr-state.sh`: `merged` goes to the after-merge path, `closed` is skipped, and `unreadable` merges nothing and says why.
   - `finish_merged.rein` passes the release outcome on: `released` makes a new release, and `failed` is named in the result line.
-  - `after_merge.rein` posts the merge record, moves the ticket, updates the local copies, then releases the claim.
+  - `after_merge.rein` posts the merge record, moves the ticket, updates the local copies, starts the update of the pull requests on the same base, then releases the claim.
   - After a `released` merge, `merge_commit/merge/after_merge/refresh_docs.rein` checks with `scripts/is-language-repo.sh` whether the repo is `rein-lang/rein`. It releases the claim in every case. Only for `rein-lang/rein`, and only after the claim is released, does it hand off `post-release` as its last step, so the docs and examples follow the release. A claim that is not released stops the hand-off. Every other merge ends as before.
   - Each comment is read first, and posted once. The merge record is checked by `scripts/has-merge-record.sh`. The release comment is checked by `scripts/release-note.sh`. It counts only comments of this account, and posts only for a claim of this account that is still active. Its line `- After-merge: <pr>` marks it, so an older skip note never counts. The Jira comments are read through the Atlassian tools.
   - Any read that fails posts nothing and says why, so a rerun checks again.
@@ -77,7 +78,7 @@ The agent needs the GitHub CLI (`gh`), logged in, and the Atlassian tools for a 
 
 ## Develop
 
-Run `git config core.hooksPath .githooks` once. Pushes then run `rein check .`, `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end, and `scripts/test-delete-merged-branch.sh`, which checks the branch script with a stub `gh`. `scripts/sabotage-owner-must-know.sh`, `scripts/sabotage-stacked-criterion.sh`, `scripts/sabotage-merge-after.sh` and `scripts/sabotage-author-gate.sh`, `scripts/sabotage-trusted-author-gate.sh` and `scripts/sabotage-freeze-hold.sh` each remove one guarded branch from a copy and check that a walk fails.
+Run `git config core.hooksPath .githooks` once. Pushes then run `rein check .`, `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end, and `scripts/test-delete-merged-branch.sh` and `scripts/test-update-base-children.sh`, which check the branch scripts with a stub `gh`. `scripts/sabotage-owner-must-know.sh`, `scripts/sabotage-stacked-criterion.sh`, `scripts/sabotage-merge-after.sh` and `scripts/sabotage-author-gate.sh`, `scripts/sabotage-trusted-author-gate.sh` and `scripts/sabotage-freeze-hold.sh` each remove one guarded branch from a copy and check that a walk fails.
 
 ## License
 
