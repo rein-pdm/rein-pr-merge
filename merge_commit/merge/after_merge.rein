@@ -9,9 +9,10 @@ interface Input {
   /** The link of the merged pull request. */
   pr: string;
   /** The answer of the release step: released when this merge made a new
-   * release of an installed program or tool, skipped when it made none, and
+   * release of an installed program or tool, skipped when it made none,
+   * deferred when this part of a split stack waits for its last part, and
    * failed when the release step failed. */
-  release: "released" | "skipped" | "failed";
+  release: "released" | "skipped" | "failed" | "deferred";
 }
 
 interface Moved {

@@ -11,6 +11,7 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$LOG"
 case "$*" in
+  *"/issues/"*"/comments "*) printf '%b' "$FAKE_COMMENTS" ;;
   *" --jq .merged")
     [ "$FAKE_MERGED" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "$FAKE_MERGED" ;;
@@ -254,6 +255,12 @@ check "a non-PR URL prints usage and exits 2" 'usage: release-rein-program.sh' 2
   "https://example.com/x"
 check "a PR that is not merged is skipped" 'skipped: not merged' 0 "$PR" \
   FAKE_MERGED=false
+check "a part of a split stack that is not the last defers" \
+  'deferred: part 1 of 2' 0 "$PR" FAKE_COMMENTS='🤖 Split: part 1 of 2 of https://github.com/o/r/pull/3\n'
+no_write "a deferred part makes no tag and no install"
+check "the last part of a split stack releases" 'released: v0.15.0' 0 "$PR" \
+  FAKE_COMMENTS='🤖 Split: part 2 of 2 of https://github.com/o/r/pull/3\n'
+check "a PR with no split comment is not deferred" 'released: v0.15.0' 0 "$PR"
 check "a stacked PR merged into its parent is skipped" \
   'skipped: not merged into main' 0 "$PR" FAKE_BASE=feat/parent
 no_write "a stacked PR merged into its parent makes no tag and no install"

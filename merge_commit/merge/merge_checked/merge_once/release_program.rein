@@ -5,8 +5,8 @@ interface Input {
 
 interface Done {
   /** The first word of the last line the release script printed: released,
-   * skipped or failed. */
-  outcome: "released" | "skipped" | "failed";
+   * skipped, failed or deferred. */
+  outcome: "released" | "skipped" | "failed" | "deferred";
 }
 
 /**
@@ -26,9 +26,10 @@ export default async function releaseProgram({ pr }: Input) {
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
       bash "$P/scripts/release-rein-program.sh" "${pr}"
     Answer outcome with the first word of the LAST line the script prints,
-    not the first line: released, skipped or failed. If the permission layer
-    refuses the script, answer failed. Do not run any other command to tag
-    or install, and do not retry.`);
+    not the first line: released, skipped, failed or deferred. A deferred
+    answer means this part of a split stack waits for its last part. If the
+    permission layer refuses the script, answer failed. Do not run any other
+    command to tag or install, and do not retry.`);
 
   return `Return: the release of ${pr} is ${done.outcome}. Answer outcome with
     the value you set in the step before. The merge stands.`;

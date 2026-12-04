@@ -148,6 +148,11 @@ RECK="$A.record>$A/post_merge_record.check={\"state\":\"missing\",\"error\":\"-\
 expect "no release changes no installed tool" \
   'Change no installed' --entry "$A" \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
+# A part of a split stack waits for its last part: no release, no install.
+expect "a deferred part makes no release and says the last part releases" \
+  'the last part releases the stack' --entry "$A" \
+  --answer "$A.release=deferred" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" \
+  --answer "$CPS_S" $KIDS --answer "$RELN"
 expect "a new release is already installed by the release step" \
   'already installed this release' --entry "$A" \
   --answer "$A.release=released" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"

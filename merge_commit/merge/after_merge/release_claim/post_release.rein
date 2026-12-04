@@ -3,8 +3,8 @@ interface Input {
   pr: string;
   /** The status the Jira ticket has now, or -. */
   status: string;
-  /** The answer of the release step: released, skipped or failed. */
-  release: "released" | "skipped" | "failed";
+  /** The answer of the release step: released, skipped, failed or deferred. */
+  release: "released" | "skipped" | "failed" | "deferred";
 }
 
 /**
@@ -25,6 +25,13 @@ export default async function postRelease({ pr, status, release }: Input) {
       Return: merged ${pr}. Ticket status: ${status}. If the merge record
       was not posted, say so. Add each copy you did not update, with its
       path and why, or say that none was left out.`;
+    case "deferred":
+      return `Then release your claim on ${pr}: post a comment, 🤖 Released
+      by <your session id or name>, with the line - After-merge: ${pr}.
+      Return: merged ${pr}. Ticket status: ${status}. This part of a split
+      stack made no release: the last part releases the stack. If the merge
+      record was not posted, say so. Add each copy you did not update, with
+      its path and why, or say that none was left out.`;
     case "failed":
       return `Then release your claim on ${pr}: post a comment, 🤖 Released
       by <your session id or name>, with the line - After-merge: ${pr}.

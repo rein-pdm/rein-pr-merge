@@ -5,8 +5,8 @@ interface Input {
   pr: string;
   /** The status the Jira ticket has now, or -. */
   status: string;
-  /** The answer of the release step: released, skipped or failed. */
-  release: "released" | "skipped" | "failed";
+  /** The answer of the release step: released, skipped, failed or deferred. */
+  release: "released" | "skipped" | "failed" | "deferred";
 }
 
 interface Note {

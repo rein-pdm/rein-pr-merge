@@ -17,8 +17,8 @@ interface Branch {
 
 interface Release {
   /** The first word of the last line the release script printed: released,
-   * skipped or failed. */
-  outcome: "released" | "skipped" | "failed";
+   * skipped, failed or deferred. */
+  outcome: "released" | "skipped" | "failed" | "deferred";
 }
 
 interface MergeResult {

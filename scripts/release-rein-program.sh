@@ -5,6 +5,7 @@
 # Usage: release-rein-program.sh <pr-url>
 # Prints one line per step, then one result line. The first word of the result
 # is released, skipped or failed:
+#   deferred: part N of M, not the last part (the last part releases the stack)
 #   skipped: not merged | not merged into <default> |
 #     not a rein program or a rust release | no workflow releases on v* tags |
 #     not an own repo (<owner>) | version <version> not bumped |
@@ -256,6 +257,24 @@ default="$(gh api "repos/$repo" --jq .default_branch)"
 if [[ "$base" != "$default" ]]; then
   echo "skipped: not merged into $default"
   exit 0
+fi
+
+# A split part releases only with the last part of its stack: the merge commit
+# of an earlier part is partial, and a tag on it would block the last part's
+# release. The part's own 🤖 Split: part N of M comment gives its place.
+if ! split="$(gh api --paginate "repos/$repo/issues/$number/comments" \
+  --jq '.[].body' 2>"$errs")"; then
+  echo "failed: read comments: $(tr '\n' ' ' <"$errs")"
+  exit 1
+fi
+place="$(sed -nE 's/^🤖 Split: part ([0-9]+) of ([0-9]+).*/\1 \2/p' \
+  <<<"$split" | head -1)"
+if [[ -n "$place" ]]; then
+  read -r index total <<<"$place"
+  if (( index < total )); then
+    echo "deferred: part $index of $total, the last part releases the stack"
+    exit 0
+  fi
 fi
 
 sha="$(gh api "repos/$repo/pulls/$number" --jq .merge_commit_sha)"
