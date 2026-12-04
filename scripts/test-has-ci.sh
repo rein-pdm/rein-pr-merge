@@ -46,7 +46,7 @@ check() {
   shift 2
   out=$(env PATH="$tmp/bin:$PATH" FAKE_HEAD="$HEAD_SHA" FAKE_PR_SHAS="$HEAD_SHA" \
     FAKE_SUITES=0 FAKE_STATUSES=0 FAKE_RUNS= FAKE_WF=yes FAKE_COMMITTED="$OLD" \
-    "$@" bash scripts/has-ci.sh "$PR" 2>/dev/null)
+    "$@" bash scripts/has-ci.sh "${REF:-$PR}" 2>/dev/null)
   if [ "$out" = "$want" ]; then echo "ok   $name"; else
     echo "FAIL $name: want $want, got: $out"; fail=1; fi
 }
@@ -61,13 +61,14 @@ check "a fresh head with no checks falls back to the repo: no checks" \
 check "a repo with no workflows is false" false FAKE_WF=no FAKE_SUITES=1
 
 out=$(env PATH="$tmp/bin:$PATH" FAKE_HEAD="$HEAD_SHA" FAKE_FAIL=suites \
-  bash scripts/has-ci.sh "$PR" 2>/dev/null); status=$?
+  bash scripts/has-ci.sh "${REF:-$PR}" 2>/dev/null); status=$?
 if [ "$status" -ne 0 ] && [ -z "$out" ]; then
   echo "ok   an API error on the head is nonzero with no stdout"
 else
   echo "FAIL an API error on the head: status $status, out: $out"; fail=1
 fi
 
+REF=owner/repo#1 check "a short ref reads like the URL" true FAKE_SUITES=1
 out=$(bash scripts/has-ci.sh not-a-link 2>/dev/null); status=$?
 if [ "$status" -eq 2 ] && [ -z "$out" ]; then
   echo "ok   a bad link is a usage error"

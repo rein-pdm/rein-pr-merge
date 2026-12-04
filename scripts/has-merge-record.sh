@@ -7,11 +7,12 @@
 # is valid.
 set -uo pipefail
 
-url_re='^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$'
-if [[ ! "${1:-}" =~ $url_re ]]; then
-  echo "usage: has-merge-record.sh <pr-url>" >&2
+dir="$(cd "$(dirname "$0")" && pwd)"
+if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
+  echo "usage: has-merge-record.sh <pr-url | owner/repo#N>" >&2
   exit 2
 fi
+[[ "$ref" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
 owner=${BASH_REMATCH[1]}
 repo=${BASH_REMATCH[2]}
 number=${BASH_REMATCH[3]}
