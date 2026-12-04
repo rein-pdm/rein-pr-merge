@@ -13,6 +13,7 @@
 #     first release needs a tag or a CHANGELOG heading to compare with |
 #     release workflow does not take the version from the tag |
 #     v<version> already tagged at <short sha> | tag v<version> exists
+#   warning: merged change is unreleased; version <version> not bumped
 #   released: v<version>
 #   released: v<version> (tag only, release.yml publishes)
 #   failed: <reason>            (exit 1; the caller never retries)
@@ -426,6 +427,7 @@ if [[ -z "$kind" ]]; then
         echo "failed: read tag v$version: $(tr '\n' ' ' <"$errs")"
         exit 1
       fi
+      echo "warning: merged change is unreleased; version $version not bumped"
       exit 0
     fi
     cargo_ver="$version"

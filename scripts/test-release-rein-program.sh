@@ -409,6 +409,10 @@ check "an unchanged rust version with its tag names the tag" \
   'skipped: v0.1.6 already tagged at 1c83bed' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \
   FAKE_WORKFLOW_BODY="$TAG_WF" FAKE_TAG=exists
+check "an unchanged rust version with its tag warns it is unreleased" \
+  'warning: merged change is unreleased; version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_WF" FAKE_TAG=exists
 no_write "an already tagged version makes no tag and no install"
 check "a tag lookup error fails" 'failed: read tag v0.1.6' 1 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \
