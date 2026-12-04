@@ -2,27 +2,36 @@
 # Fire and forget: after a merge, update every open PR whose base is the
 # branch the merged PR went into, when that PR has no conflicts and its author
 # is the gh account or a trusted author (own-pr.sh, trusted-author.sh).
-# Usage: update-base-children.sh <pr-url | owner/repo#N>
+# Usage: update-base-children.sh <pr-url | owner/repo#N> [skip numbers]
+# The optional skip list holds PR numbers, separated by commas or spaces. Each
+# listed PR is skipped without a read or an update.
 # Prints one line, "started: log <path>", and returns at once. The work runs
 # detached and writes one line per PR to the log:
-#   updated: #N | skipped: #N conflicts | skipped: #N unknown mergeable
-#   skipped: #N other author | failed: #N <reason>
+#   updated: #N | conflict: #N | skipped: #N listed | skipped: #N conflicts
+#   skipped: #N unknown mergeable | skipped: #N other author | failed: #N <reason>
 # then "done: base <branch>", or "failed: error at line N" on an API error.
 # A failed update never fails the caller: GitHub refuses a PR with conflicts.
 set -euo pipefail
 
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
-  echo "usage: update-base-children.sh <pr-url | owner/repo#N>" >&2
+  echo "usage: update-base-children.sh <pr-url | owner/repo#N> [skip numbers]" >&2
   exit 2
 fi
+skip="${2:-}"
+if [[ -n "$skip" && ! "$skip" =~ ^[0-9]+([ ,]+[0-9]+)*$ ]]; then
+  echo "usage: update-base-children.sh <pr-url | owner/repo#N> [skip numbers]" >&2
+  exit 2
+fi
+read -ra skip_nums <<<"${skip//,/ }"
+skip="${skip_nums[*]:-}"
 
 if [[ "${UPDATE_BASE_CHILDREN_WORKER:-}" != 1 ]]; then
   # Logs older than 7 days are removed, so they do not pile up.
   find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'update-base-children.*' -mtime +7 \
     -delete 2>/dev/null || true
   log="$(mktemp "${TMPDIR:-/tmp}/update-base-children.XXXXXX")"
-  UPDATE_BASE_CHILDREN_WORKER=1 nohup setsid bash "$0" "$url" \
+  UPDATE_BASE_CHILDREN_WORKER=1 nohup setsid bash "$0" "$url" "$skip" \
     >"$log" 2>&1 </dev/null &
   echo "started: log $log"
   exit 0
@@ -47,6 +56,10 @@ rows="$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" \
 while IFS=$'\t' read -r child child_base; do
   [[ -n "$child" && "$child_base" == "$base" ]] || continue
   child_url="https://github.com/$repo/pull/$child"
+  if [[ " $skip " == *" $child "* ]]; then
+    echo "skipped: #$child listed"
+    continue
+  fi
   # Never push to another account's branch, unless its author is trusted.
   if [[ "$("$dir/own-pr.sh" "$child_url")" != true &&
     "$("$dir/trusted-author.sh" "$child_url" || true)" != true ]]; then
@@ -65,7 +78,7 @@ while IFS=$'\t' read -r child child_base; do
     continue
   fi
   if [[ "$mergeable" == false ]]; then
-    echo "skipped: #$child conflicts"
+    echo "conflict: #$child"
     continue
   fi
   if err="$(gh api -X PUT "repos/$repo/pulls/$child/update-branch" 2>&1 >/dev/null)"; then
