@@ -30,6 +30,11 @@ case "$*" in
   *"user/memberships/orgs/"*)
     [ "$FAKE_ROLE" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     echo "$FAKE_ROLE" ;;
+  *"/contents/package.json?ref=1111111111111111111111111111111111111111"*)
+    base=${FAKE_BASE_PKG:-$FAKE_PKG}
+    [ "$base" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    [ "$base" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    printf '%s' "$base" | base64 ;;
   *"/contents/package.json?"*)
     [ "$FAKE_PKG" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     [ "$FAKE_PKG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
@@ -122,6 +127,7 @@ chmod +x "$tmp/bin/gh" "$tmp/bin/rein" "$tmp/bin/cargo"
 PR=https://github.com/o/r/pull/7
 SHA=0123456789abcdef0123456789abcdef01234567
 REIN_PKG='{"name":"p","version":"0.15.0","engines":{"rein":"^0.1.2"},"files":["**/*.rein"]}'
+OLD_REIN_PKG='{"name":"p","version":"0.14.0","engines":{"rein":"^0.1.2"},"files":["**/*.rein"]}'
 FILES_PKG='{"name":"p","version":"0.15.0","files":["lib/","x.rein"]}'
 NOT_REIN_PKG='{"name":"p","version":"0.15.0","engines":{"node":">=20"},"files":["dist/"]}'
 # Cargo.toml and workflow fixtures of the Rust case, with real newlines.
@@ -199,6 +205,7 @@ check() {
     FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
     FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
   code=$?
+  out_last=$(printf '%s\n' "$out" | tail -n 1)
   case $out in
     *"$want"*) hit=yes ;;
     *) hit=no ;;
@@ -209,6 +216,22 @@ check() {
     echo "FAIL $name: want '$want' exit $want_code, got exit $code: $out"
     fail=1
   fi
+}
+
+# last_is <name> <prefix>: the last output line of the last check starts with prefix.
+last_is() {
+  case $out_last in
+    "$2"*) echo "ok   $1" ;;
+    *) echo "FAIL $1: want last line '$2', got '$out_last'"; fail=1 ;;
+  esac
+}
+
+# lacks <name> <text>: the output of the last check does not hold text.
+lacks() {
+  case $out in
+    *"$2"*) echo "FAIL $1: output holds '$2'"; fail=1 ;;
+    *) echo "ok   $1" ;;
+  esac
 }
 
 # no_write <name>: the last run made no tag write and no install.
@@ -272,6 +295,16 @@ check "a .rein entry in files alone is a rein program" 'released: v0.15.0' 0 "$P
 check "an existing tag is skipped and never moved" 'skipped: tag v0.15.0 exists' 0 \
   "$PR" FAKE_TAG=exists
 no_write "an existing tag makes no tag write and no install"
+check "an unbumped rein version with its tag warns it is unreleased" \
+  'warning: merged change is unreleased; version 0.15.0 not bumped' 0 "$PR" \
+  FAKE_TAG=exists FAKE_BASE_PKG="$REIN_PKG"
+last_is "the rein tag skip stays the last line" 'skipped: tag v0.15.0 exists'
+check "a bumped rein version with its tag does not warn" 'skipped: tag v0.15.0 exists' 0 \
+  "$PR" FAKE_TAG=exists FAKE_BASE_PKG="$OLD_REIN_PKG"
+lacks "a bumped rein version with its tag has no warning" 'warning:'
+check "a base package.json read error with an existing tag fails" \
+  'failed: read base package.json' 1 "$PR" FAKE_TAG=exists FAKE_BASE_PKG=error
+no_write "a failed base read makes no tag write and no install"
 check "an API error on the tag read fails" 'failed: read tag v0.15.0' 1 "$PR" \
   FAKE_TAG=error
 no_write "a failed tag read makes no tag write and no install"
@@ -404,11 +437,21 @@ check "a rust version bumped from the parent is released" 'released: v0.1.6' 0 "
 check "a rust version not bumped from the parent is skipped" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" \
   FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+last_is "the rust not-bumped skip stays the last line" 'skipped: version 0.1.6 not bumped'
+check "a rust version not bumped from the parent warns it is unreleased" \
+  'warning: merged change is unreleased; version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_WF"
 no_write "a rust version not bumped makes no tag and no install"
 check "an unchanged rust version with its tag names the tag" \
   'skipped: v0.1.6 already tagged at 1c83bed' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \
   FAKE_WORKFLOW_BODY="$TAG_WF" FAKE_TAG=exists
+check "an unchanged rust version with its tag warns it is unreleased" \
+  'warning: merged change is unreleased; version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_WF" FAKE_TAG=exists
+last_is "the rust tagged skip stays the last line" 'skipped: v0.1.6 already tagged at 1c83bed'
 no_write "an already tagged version makes no tag and no install"
 check "a tag lookup error fails" 'failed: read tag v0.1.6' 1 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \

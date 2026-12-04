@@ -18,6 +18,9 @@
 #   failed: <reason>            (exit 1; the caller never retries)
 # Step lines before the result: tagged: v<version> on <sha>, and
 # note: ignored new headings: <X.Y.Z, ...> when a merge adds several headings.
+# When a merge leaves the version unchanged and its tag exists, a line
+# warning: merged change is unreleased; version <version> not bumped comes
+# before the skipped result, which stays the last line.
 # A Rein program has a rein engine or a .rein entry in files in package.json.
 # A Rust release has a version in Cargo.toml ([workspace.package], else
 # [package], else the one version of its [workspace] members) and a workflow
@@ -419,13 +422,16 @@ if [[ -z "$kind" ]]; then
       # A missing tag answers 404 or 422 (No commit found for SHA).
       if tag_sha="$(gh api "repos/$repo/commits/v$version" --jq .sha \
         2>"$errs")"; then
-        echo "skipped: v$version already tagged at ${tag_sha:0:7}"
+        result="skipped: v$version already tagged at ${tag_sha:0:7}"
       elif grep -Eq 'HTTP (404|422)' "$errs"; then
-        echo "skipped: version $version not bumped"
+        result="skipped: version $version not bumped"
       else
         echo "failed: read tag v$version: $(tr '\n' ' ' <"$errs")"
         exit 1
       fi
+      # The warning comes before the result line, which stays the last line.
+      echo "warning: merged change is unreleased; version $version not bumped"
+      echo "$result"
       exit 0
     fi
     cargo_ver="$version"
@@ -492,6 +498,30 @@ fi
 
 # A 404 means the tag is free; any other error stops the release.
 if gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>"$errs"; then
+  if [[ "$kind" == rein ]]; then
+    # A rein program has no CHANGELOG check: compare its package.json version
+    # with the parent of the merge commit, as the rust path does with Cargo.toml.
+    if ! parent="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha \
+      2>"$errs")"; then
+      echo "failed: read parent of $sha: $(tr '\n' ' ' <"$errs")"
+      exit 1
+    fi
+    if base_pkg="$(gh api "repos/$repo/contents/package.json?ref=$parent" \
+      --jq .content 2>"$errs")"; then
+      base_version="$(printf '%s' "$base_pkg" | base64 -d | node -e '
+        const p = JSON.parse(require("fs").readFileSync(0, "utf8"));
+        console.log(p.version || "");
+      ')"
+    elif grep -q 'HTTP 404' "$errs"; then
+      base_version=""
+    else
+      echo "failed: read base package.json: $(tr '\n' ' ' <"$errs")"
+      exit 1
+    fi
+    if [[ "$base_version" == "$version" ]]; then
+      echo "warning: merged change is unreleased; version $version not bumped"
+    fi
+  fi
   echo "skipped: tag $tag exists"
   exit 0
 fi
