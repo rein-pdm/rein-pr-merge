@@ -56,6 +56,10 @@ for caller in "${callers[@]}"; do
   ((left > 30)) && left=30
   timeout "$left" rein check "$caller" >"$out" 2>&1
   code=$?
+  if [[ $code -eq 124 ]]; then
+    echo "caller check failed: $name rein check timed out"
+    continue
+  fi
   if [[ $code -eq 0 ]] && ! grep -q 'error:' "$out"; then
     echo "caller ok: $name"
     continue

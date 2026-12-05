@@ -194,6 +194,9 @@ expect "a caller past the budget prints caller check skipped" \
 expect "the last caller past the budget is skipped too" \
   'caller check skipped: c-broken time budget'
 notlogged "a skipped caller runs no rein check" "rein check $slow/b-ok/"
+expect "a rein check that times out prints caller check failed" \
+  'caller check failed: a-slow rein check timed out'
+creates "a timed out rein check opens no issue" 0
 
 out=$(bash scripts/check-callers.sh p 2>&1)
 code=$?
