@@ -573,4 +573,8 @@ if [[ "$found" != "$version" ]]; then
   exit 1
 fi
 echo "installed: $tag"
+# A Rein program's caller lines come before released:, which stays the last line.
+if [[ "$kind" == rein ]]; then
+  "$(dirname "$0")/check-callers.sh" "$pkg_name" "$version" || true
+fi
 echo "released: $tag"

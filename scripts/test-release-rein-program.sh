@@ -190,10 +190,12 @@ printf '%s\n' "$MEMBER_CORE" >"$tmp/poly-differ/core/Cargo.toml"
 printf '%s\n' "$MEMBER_SDK_NEW" >"$tmp/poly-differ/packages/sdk-rust/Cargo.toml"
 
 # check <name> <text the output must hold> <exit code> <url> [VAR=value ...]
+# The programs dir is $programs, else an empty dir, so no caller is checked.
 check() {
   name=$1 want=$2 want_code=$3 url=$4
   shift 4
   : >"$tmp/log"
+  mkdir -p "$tmp/empty"
   rm -f "$tmp/log.rein" "$tmp/log.tries" "$tmp/log.cargo" "$tmp/log.ctries"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
@@ -203,7 +205,8 @@ check() {
     FAKE_BASE_SHA=1111111111111111111111111111111111111111 \
     FAKE_LOGIN=o FAKE_ROLE=missing \
     FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
-    FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
+    FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" \
+    REIN_PROGRAMS_DIR="${programs:-$tmp/empty}" "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
   code=$?
   out_last=$(printf '%s\n' "$out" | tail -n 1)
   case $out in
