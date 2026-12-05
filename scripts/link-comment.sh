@@ -17,12 +17,14 @@ repo="${url#https://github.com/}"
 repo="${repo%%/pull/*}"
 num="${url##*/}"
 # The link must end at the issue number, so /issues/7 never matches /issues/70.
-re="${issue//./\\.}([^0-9]|\$)"
+# A short #N reference in the same repository counts too.
+inum="${issue##*/}"
+re="(${issue//./\\.}|#${inum})([^0-9]|\$)"
 login="$(gh api user --jq .login)" || exit 1
 comments="$(gh api --paginate "repos/$repo/issues/$num/comments")" || exit 1
 found="$(printf '%s' "$comments" | jq -rs --arg l "$login" --arg re "$re" '
-  [.[][] | select(.user.login == $l and (.body | startswith("🤖"))
-    and (.body | test($re)))] | length > 0')" || exit 1
+  [.[][] | (.body // "") as $b | select(.user.login == $l
+    and ($b | startswith("🤖")) and ($b | test($re)))] | length > 0')" || exit 1
 if [ "$found" = true ]; then
   echo present
 else

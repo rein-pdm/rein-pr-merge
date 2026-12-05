@@ -19,10 +19,10 @@ interface Added {
 /**
  * Add the open review points of a pull request to its found follow-up issue,
  * as checklist lines, then link the issue. A line that links the issue itself
- * is dropped (a link to issue 90 is kept for issue 9), so the issue never
- * links to itself. add-checklist-lines.sh skips a line already in the issue,
- * so a rerun adds nothing twice, and an empty list still updates. A point
- * that is not added skips the pull request.
+ * is dropped by a plain text match (a link to issue 90 is kept for issue 9),
+ * so the issue never links to itself. add-checklist-lines.sh skips a line
+ * already in the issue, so a rerun adds nothing twice, and an empty list
+ * still updates. A point that is not added skips the pull request.
  */
 export default async function addExisting({ pr, url, body }: Input) {
   /** Were the points added to the found issue? */
@@ -31,8 +31,9 @@ export default async function addExisting({ pr, url, body }: Input) {
     ~/.config/rein/programs/npm/node_modules/issue-creation)"\`.
     Make \`B\` with \`mktemp\`. Write these lines into "$B", one per line, with
     your file-writing tool, not a shell command: ${body}. Run
-    \`grep -vE "${url}([^0-9]|$)" "$B" \\
-    | bash "$I/scripts/add-checklist-lines.sh" "${url}"\`, then remove "$B".
+    \`awk -v u="${url}" '{ i = index($0, u) } !i || substr($0, i + length(u),
+    1) ~ /[0-9]/' "$B" | bash "$I/scripts/add-checklist-lines.sh" "${url}"\`,
+    then remove "$B".
     Answer added yes only when it printed \`updated ${url}\`.`);
 
   if (!added.added) {

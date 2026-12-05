@@ -101,6 +101,18 @@ printf '%s\n' '[{"user":{"login":"me"},"body":"🤖 Tracked in https://github.co
 link "$PR" "$ISSUE"
 check "a link to issue 70 does not count for issue 7" "absent" 0
 
+printf '%s\n' '[{"user":{"login":"me"},"body":"🤖 Tracked in #7."}]' >"$tmp/comments.json"
+link "$PR" "$ISSUE"
+check "a short #7 reference counts" "present" 0
+
+printf '%s\n' '[{"user":{"login":"me"},"body":"🤖 Tracked in #70"}]' >"$tmp/comments.json"
+link "$PR" "$ISSUE"
+check "a short #70 reference does not count for issue 7" "absent" 0
+
+printf '%s\n' '[{"user":{"login":"me"},"body":null},{"user":{"login":"me"},"body":"🤖 see #7"}]' >"$tmp/comments.json"
+link "$PR" "$ISSUE"
+check "a null comment body is skipped, not an error" "present" 0
+
 printf '%s\n' '[]' >"$tmp/comments.json"
 link "$PR" "$ISSUE"
 check "no comment is absent" "absent" 0

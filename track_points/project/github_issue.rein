@@ -52,11 +52,12 @@ export default async function githubIssue({ pr }: Input) {
   const points: Points = await request(`Read every review and review comment
     on ${pr}. Leave out issue comments that start with 🤖 or 🧭, such as the
     link to the follow-up issue, but keep the points of reviews, also an
-    agent review that starts with 🤖. Leave out any line that links an issue
-    titled Review follow-ups. open is yes only when a review point is open,
-    as its field says. place is the owner/name of the repository of ${pr}.
-    body has one line per open point: the point, its file and line, and a link
-    to the review. body is - when no point is open.`);
+    agent review that starts with 🤖. Leave out any line that links the
+    follow-up issue of ${pr}, titled Review follow-ups for its number. open is
+    yes only when a review point is open, as its field says. place is the
+    owner/name of the repository of ${pr}. body has one line per open point:
+    the point, its file and line, and a link to the review. body is - when no
+    point is open.`);
 
   if (!points.open) {
     return noteNoPoints(pr=pr);
