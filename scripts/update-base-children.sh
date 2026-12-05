@@ -33,6 +33,9 @@ fi
 trap 'echo "failed: error at line $LINENO"; exit 1' ERR
 wait_s="${UPDATE_BASE_CHILDREN_WAIT:-3}"
 me="${REIN_SESSION_ID:-${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}}"
+# No session id: no claim can be this run's, not even one with an unreadable
+# session field, so every active claim counts as another session's.
+[[ -n "$me" ]] || me="-no-session-"
 # The claim status rules of rein-pr-handling's scripts/claim.sh read_status.
 claim_status='
   [.[] | select(startswith("🤖 Claimed by") or startswith("🤖 Released by"))]
@@ -59,7 +62,6 @@ base="$(gh api "repos/$repo/pulls/$number" --jq .base.ref)"
 # Rows are number, base, head branch and head repo, tab-separated.
 rows="$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" \
   --jq '.[] | [.number, .base.ref, .head.ref, (.head.repo.full_name // "")] | @tsv')"
-bases="$(cut -f2 <<<"$rows")"
 # An unknown default branch counts as long-lived for every head.
 default="$(gh api "repos/$repo" --jq .default_branch 2>/dev/null || true)"
 while IFS=$'\t' read -r child child_base child_head child_head_repo; do
@@ -71,15 +73,17 @@ while IFS=$'\t' read -r child child_base child_head child_head_repo; do
     echo "skipped: #$child other author"
     continue
   fi
-  if [[ "$child_head_repo" != "$repo" ]]; then
+  if [[ "${child_head_repo,,}" != "${repo,,}" ]]; then
     echo "skipped: #$child fork head"
     continue
   fi
-  # A protected branch, or a branch that another PR or the default uses as base.
+  # A long-lived head: the default branch, a protected branch, or a usual
+  # long-lived name. A stacked parent's feature branch still updates.
+  # shortcut: the name list is a guess; read a repo setting if one appears.
   protected_path="repos/$repo/branches/$(jq -rn --arg b "$child_head" '$b | @uri')"
   protected="$(gh api "$protected_path" --jq .protected 2>/dev/null || echo true)"
-  if [[ -z "$default" || "$child_head" == "$default" || "$protected" != false ]] ||
-    grep -qxF -- "$child_head" <<<"$bases"; then
+  if [[ -z "$default" || "$child_head" == "$default" || "$protected" != false ||
+    "$child_head" =~ ^(main|master|develop|development|dev|staging|stage|production|prod|release|releases?/.*)$ ]]; then
     echo "skipped: #$child long-lived head $child_head"
     continue
   fi

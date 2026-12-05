@@ -24,7 +24,7 @@ case "$*" in
   *"/branches/feat%2Fprot --jq .protected") echo true ;;
   *"/branches/feat%2Fdown --jq .protected") echo "gh: HTTP 500" >&2; exit 1 ;;
   *"/branches/"*" --jq .protected") echo false ;;
-  *"pulls/5 --jq .mergeable"|*"pulls/10 --jq .mergeable") echo true ;;
+  *"pulls/5 --jq .mergeable"|*"pulls/10 --jq .mergeable"|*"pulls/18 --jq .mergeable"|*"pulls/20 --jq .mergeable") echo true ;;
   *"pulls/6 --jq .mergeable") echo false ;;
   *"pulls/8 --jq .mergeable") echo null ;;
   *"/issues/"*"/comments"*)
@@ -41,13 +41,15 @@ chmod +x "$tmp/bin/gh"
 # 5 clean, 6 conflicts, 8 mergeable never known, 9 other author,
 # 10 refused by GitHub, 11 on another base, 12 head is the default branch,
 # 13 head is the base of PR 14, 15 protected head, 16 fork head,
-# 17 head whose protection read fails.
+# 17 head whose protection read fails, 18 head is the base of PR 19 (a
+# stacked parent, still updated), 20 head repo in another letter case.
 # Row fields: number, base, head, head repo.
 ROWS="$(printf '%s\n' \
   '5	main	feat/a	o/r' '6	main	feat/b	o/r' '8	main	feat/c	o/r' \
   '9	main	feat/d	o/r' '10	main	feat/e	o/r' '11	dev	feat/f	o/r' \
   '12	main	main	o/r' '13	main	staging	o/r' '14	staging	feat/g	o/r' \
-  '15	main	feat/prot	o/r' '16	main	feat/fork	x/r' '17	main	feat/down	o/r')"
+  '15	main	feat/prot	o/r' '16	main	feat/fork	x/r' '17	main	feat/down	o/r' \
+  '18	main	feat/parent	o/r' '19	feat/parent	feat/kid	o/r' '20	main	feat/case	O/R')"
 
 # run <url> [VAR=value ...]: run the worker in the foreground. No session id
 # is set unless the test sets one.
@@ -103,9 +105,9 @@ has "a failed list call is named in the log" 'failed: error at line'
 
 # claims <child> <json array of comment bodies>: the comments of a child.
 claims() { printf '%s' "$2" >"$tmp/comments-$1"; }
-# held <session> <until>: a claim of session S1 until a time.
+# held <session> <until>: a claim of that session until a time.
 held() {
-  printf '["🤖 Claimed by agent agent (session S1, host h, code session S1) until %s (20 min). Reason: handle the pull request."]' "$2"
+  printf '["🤖 Claimed by agent agent (session %s, host h, code session %s) until %s (20 min). Reason: handle the pull request."]' "$1" "$1" "$2"
 }
 rm -f "$tmp"/comments-* "$tmp"/fail-*
 claims 5 "$(held S1 2099-01-01T00:00:00Z)"
@@ -122,6 +124,9 @@ has "a child with an expired claim of another session is updated" 'updated: #5'
 claims 5 "$(held S1 2099-01-01T00:00:00Z | sed 's/\]$/,"🤖 Released by session S1 (code session S1)"]/')"
 run "$PR" REIN_SESSION_ID=S2
 has "a child whose claim was released is updated" 'updated: #5'
+claims 5 '["🤖 Claimed by agent agent until 2099-01-01T00:00:00Z (20 min)."]'
+run "$PR"
+has "an active claim with no readable session and no session id is skipped" 'skipped: #5 claimed'
 touch "$tmp/fail-5"
 run "$PR" REIN_SESSION_ID=S2
 has "a child whose comments cannot be read is skipped" 'skipped: #5 claim unreadable'
@@ -130,7 +135,9 @@ no_call "an unreadable child gets no update call" 'pulls/5/update-branch'
 rm -f "$tmp"/comments-* "$tmp"/fail-*
 run "$PR"
 has "a head that is the default branch is skipped" 'skipped: #12 long-lived head main'
-has "a head that is the base of another open PR is skipped" 'skipped: #13 long-lived head staging'
+has "a long-lived branch name is skipped" 'skipped: #13 long-lived head staging'
+has "a stacked parent head is updated" 'updated: #18'
+has "a head repo in another letter case is not a fork" 'updated: #20'
 has "a protected head is skipped" 'skipped: #15 long-lived head feat/prot'
 has "a head whose protection read fails is skipped" 'skipped: #17 long-lived head feat/down'
 has "a fork head is skipped" 'skipped: #16 fork head'
