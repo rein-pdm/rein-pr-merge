@@ -598,7 +598,8 @@ expect "a refused permission on the branch step answers failed, no retry" \
 RL_DONE="$MO.release>$MO/release_program.done={\"outcome\":\"released\"}"
 RL="$MO.release={\"outcome\":\"released\"}"
 # A released outcome runs the pin step first. Its answer is recorded only.
-PIN="$MO/release_program/pin_readme.pin={\"line\":\"released: v0.15.0\"}"
+PIN_KEY="$MO.release>$MO/release_program/pin_readme.pin"
+PIN="$PIN_KEY={\"line\":\"released: v0.15.0\"}"
 # The release step runs right after the branch step, before the release
 # question, and its answer is recorded only: each outcome goes on to it.
 expect "the branch step is followed by the release step" \
@@ -640,6 +641,32 @@ for rel in skipped failed; do
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\"}" \
     --answer "$MO.release={\"outcome\":\"$rel\"}" --answer "$RDONE" --answer "$REC" --answer "$TK"
 done
+# The pin step runs after a released release only. Its script and tag are named.
+expect "a released release runs the pin step" \
+  "\"key\":\"$PIN_KEY\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$RL_DONE"
+expect "the pin step names the pin script" \
+  '$P/scripts/pin-readme.sh' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$RL_DONE"
+for rel in skipped failed; do
+  never "a $rel release never runs the pin step" "\"key\":\"$PIN_KEY\"" \
+    "\"key\":\"$REC_FIRST\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
+    --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+    --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\"}" \
+    --answer "$MO.release={\"outcome\":\"$rel\"}"
+done
+
+# The release step tells the run to restart after its own install.
+expect "the release step holds the restart rule" 'the program changed' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
+expect "the restart rule starts pr-merge again on the same PR" \
+  'start pr-merge again on the same PR' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
 never "a merge that did not finish never reaches the branch step" 'delete_branch' 'merge failed:' \
   --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MO.result={\"merged\":false,\"reason\":\"head moved\",\"refused\":false,\"evidence\":\"-\"}" --answer "$M.merge_after=false"
