@@ -24,28 +24,37 @@ is() {
   if [ "$2" = "$3" ]; then echo "ok   $1"
   else echo "FAIL $1: want '$3', got '$2'"; fail=1; fi
 }
-out=$(run "OPEN feat/merged")
+out=$(run "OPEN false feat/merged")
 is "an open PR removes nothing" "$out" "none"
 touch "$tmp/wt-merged/dirt"
-out=$(run "MERGED feat/merged")
+out=$(run "MERGED false feat/merged")
 is "a dirty merged worktree stays" "$out" "dirty $tmp/wt-merged"
 rm "$tmp/wt-merged/dirt"
-out=$(run "MERGED feat/merged")
+out=$(run "MERGED false feat/merged")
 is "the clean merged worktree is removed" "$out" "removed $tmp/wt-merged"
 if [ -d "$tmp/wt-live" ]; then echo "ok   the other clean worktree stays"
 else echo "FAIL the other worktree was removed"; fail=1; fi
-out=$(run "MERGED main")
+out=$(run "MERGED false main")
 is "the main checkout is never removed" "$out" "none"
 if [ -d "$c/.git" ]; then echo "ok   the main checkout stays"
 else echo "FAIL the main checkout was removed"; fail=1; fi
-out=$(run "MERGED feat/gone")
+out=$(run "MERGED false feat/gone")
 is "no worktree on the branch removes nothing" "$out" "none"
-out=$(run "MERGED feat/live")
+out=$(run "MERGED true feat/live")
+is "a fork head with the same branch name removes nothing" "$out" "none"
+printf 'build/\n' >"$tmp/wt-live/.gitignore"
+git -C "$tmp/wt-live" add .gitignore
+git -C "$tmp/wt-live" -c user.email=t@t -c user.name=t commit -q -m ignore
+mkdir "$tmp/wt-live/build" && touch "$tmp/wt-live/build/out"
+out=$(run "MERGED false feat/live")
+is "ignored files count as dirty" "$out" "dirty $tmp/wt-live"
+rm -r "$tmp/wt-live/build"
+out=$(run "MERGED false feat/live")
 is "it removes the worktree of whichever branch merged" "$out" "removed $tmp/wt-live"
 out=$(bash scripts/remove-merged-worktree.sh bad 2>&1)
 code=$?
 is "a bad ref exits 2" "$code" "2"
-out=$(env PATH="$tmp/bin:$PATH" FAKE_PR="MERGED x" \
+out=$(env PATH="$tmp/bin:$PATH" FAKE_PR="MERGED false x" \
   bash scripts/remove-merged-worktree.sh o/r#7 "$tmp/none" 2>&1)
 is "a missing clone removes nothing" "$out" "no clone $tmp/none"
 exit $fail

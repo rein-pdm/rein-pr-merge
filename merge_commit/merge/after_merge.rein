@@ -63,7 +63,8 @@ export default async function afterMerge({ pr, release, line }: Input) {
   const worktree: Worktree = await removeWorktree(pr=pr);
 
   /** Were the local copies brought up to date? */
-  const copies: Copies = await updateCopies(pr=pr, release=release, line=line);
+  const copies: Copies = await updateCopies(pr=pr, release=release, line=line,
+    worktree=worktree.line);
 
   /** Did the detached update of the open pull requests on the base start? */
   const children: Started = await updateBaseChildren(pr=pr);

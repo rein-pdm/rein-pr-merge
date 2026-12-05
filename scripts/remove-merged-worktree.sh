@@ -5,6 +5,8 @@
 # Usage: remove-merged-worktree.sh <pr-url | owner/repo#N> [clone-path]
 # The clone defaults to $CODE_ROOT/<owner>/<repo> (CODE_ROOT=~/dev/git/github).
 # Prints one line: removed <path> | dirty <path> | none | no clone <path>.
+# A fork head is never matched: a local branch of the same name is not it.
+# Ignored files (such as a live session's build output) count as dirty.
 # A bad ref exits 2. A failed read exits 1 with nothing removed.
 set -uo pipefail
 dir="$(cd "$(dirname "$0")" && pwd)"
@@ -20,10 +22,13 @@ if ! git -C "$clone" rev-parse --git-dir >/dev/null 2>&1; then
   echo "no clone $clone"
   exit 0
 fi
-pr="$(gh pr view "$url" --json state,headRefName --jq '"\(.state) \(.headRefName)"')" || exit 1
+pr="$(gh pr view "$url" --json state,isCrossRepository,headRefName \
+  --jq '"\(.state) \(.isCrossRepository) \(.headRefName)"')" || exit 1
 state="${pr%% *}"
-head="${pr#* }"
-if [[ "$state" != MERGED || -z "$head" ]]; then
+rest="${pr#* }"
+fork="${rest%% *}"
+head="${rest#* }"
+if [[ "$state" != MERGED || "$fork" != false || -z "$head" ]]; then
   echo none
   exit 0
 fi
@@ -42,7 +47,7 @@ if [[ -z "$path" || "$path" == "$main" ]]; then
   echo none
   exit 0
 fi
-if [[ -n "$(git -C "$path" status --porcelain 2>/dev/null)" ]]; then
+if [[ -n "$(git -C "$path" status --porcelain --ignored 2>/dev/null)" ]]; then
   echo "dirty $path"
   exit 0
 fi
