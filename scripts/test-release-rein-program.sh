@@ -344,7 +344,7 @@ check "a rust tag at this merge commit is released" \
 logged "the rust earlier tag installs by its tag" \
   'cargo install --git https://github.com/o/r --tag v0.1.6 --locked r'
 check "a tag-only release at this merge commit is released" \
-  'released: v0.2.0 (tag only, release.yml publishes)' 0 "$PR" FAKE_TAG=here \
+  'released: v0.2.0 (tag only, release.yml publishes; tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
   FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
   FAKE_LOG="$LOG_NEW" FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF \
   FAKE_TAG_NAMES="v0.2.0 v0.1.6" FAKE_WORKFLOW_BODY="$REF_WF"

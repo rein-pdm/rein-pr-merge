@@ -16,6 +16,7 @@
 #   released: v<version>
 #   released: v<version> (tag only, release.yml publishes)
 #   released: v<version> (tagged earlier at this merge commit)
+#   released: v<version> (tag only, release.yml publishes; tagged earlier at this merge commit)
 #   failed: <reason>            (exit 1; the caller never retries)
 # A tag already at this merge commit is this release: it is installed when
 # missing, and the result says it was tagged earlier.
@@ -445,7 +446,7 @@ if [[ -z "$kind" ]]; then
     # answers 404 or 422, as above; any other error stops the run.
     if tag_at="$(gh api "repos/$repo/commits/v$version" --jq .sha 2>"$errs")"; then
       if [[ "$tag_at" == "$sha" ]]; then
-        echo "released: v$version (tag only, release.yml publishes)"
+        echo "released: v$version (tag only, release.yml publishes; tagged earlier at this merge commit)"
         exit 0
       fi
     elif ! grep -Eq 'HTTP (404|422)' "$errs"; then
