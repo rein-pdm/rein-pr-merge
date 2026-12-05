@@ -26,7 +26,9 @@ case "$*" in
     [ -f "$LOG.conflicted" ] && { src=$FAKE_RETRY_README_FILE sha=b2; }
     printf '{"path":"README.md","sha":"%s","content":"%s"}\n' "$sha" \
       "$(base64 <"$src" | tr -d '\n')" ;;
-  "api repos/o/r/pulls?state=open&head=o:docs/pin-"*) echo "$FAKE_OPEN_PR" ;;
+  "api repos/o/r/pulls?state=all&head=o:docs/pin-"*)
+    [ -n "$FAKE_PR_STATE" ] && printf '%s\t%s\t%s\n' "$FAKE_PR_STATE" "${FAKE_PR_MERGED:--}" "$FAKE_PR_URL"
+    exit 0 ;;
   "api repos/o/r/git/ref/heads/docs/pin-"*)
     [ "$FAKE_BRANCH" = exists ] && { echo '{}'; exit 0; }
     [ "$FAKE_BRANCH" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
@@ -79,7 +81,8 @@ check() {
     "$tmp/log.conflicted"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_README=ok \
     FAKE_README_FILE="$tmp/old.md" FAKE_BRANCH=absent FAKE_HEAD=abc123 \
-    FAKE_REF=ok FAKE_PUT=ok FAKE_PR=ok FAKE_REIN_JSON=ok FAKE_OPEN_PR= \
+    FAKE_REF=ok FAKE_PUT=ok FAKE_PR=ok FAKE_REIN_JSON=ok FAKE_PR_STATE= \
+    FAKE_PR_URL= FAKE_PR_MERGED= \
     FAKE_RETRY_README_FILE="$tmp/old.md" \
     FAKE_BRANCH_README=ok FAKE_BRANCH_README_FILE="$tmp/old.md" \
     "$@" bash scripts/pin-readme.sh "$pr" "$tag" 2>&1)
@@ -149,8 +152,19 @@ check "a pin already at the tag is skipped" 'skipped: pin already v0.2.0' 0 "$UR
 no_write "a pin already at the tag makes no write"
 check "an existing pin branch with an open PR is skipped" \
   'skipped: pin PR open https://github.com/o/r/pull/77' 0 "$URL" v0.2.0 \
-  FAKE_BRANCH=exists FAKE_OPEN_PR=https://github.com/o/r/pull/77
+  FAKE_BRANCH=exists FAKE_PR_STATE=open FAKE_PR_URL=https://github.com/o/r/pull/77
 no_write "an existing pin branch with an open PR makes no write"
+logged "the PR list covers every state" \
+  'repos/o/r/pulls?state=all&head=o:docs/pin-v0.2.0'
+check "an existing pin branch with a closed PR is skipped" \
+  'skipped: pin PR closed https://github.com/o/r/pull/77' 0 "$URL" v0.2.0 \
+  FAKE_BRANCH=exists FAKE_PR_STATE=closed FAKE_PR_URL=https://github.com/o/r/pull/77
+no_write "an existing pin branch with a closed PR makes no write"
+check "an existing pin branch with a merged PR is skipped" \
+  'skipped: pin PR merged https://github.com/o/r/pull/77' 0 "$URL" v0.2.0 \
+  FAKE_BRANCH=exists FAKE_PR_STATE=closed FAKE_PR_MERGED=2026-12-01T10:00:00Z \
+  FAKE_PR_URL=https://github.com/o/r/pull/77
+no_write "an existing pin branch with a merged PR makes no write"
 check "an existing pin branch with the tag in its README gets its PR" \
   'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_BRANCH=exists \
   FAKE_BRANCH_README_FILE="$tmp/same.md"

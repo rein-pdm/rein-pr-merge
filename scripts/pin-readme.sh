@@ -6,11 +6,13 @@
 # Prints one result line and exits 0. Its first word is opened, skipped or failed:
 #   opened <url>
 #   skipped: not a rein program | skipped: no pin | skipped: pin already <tag>
-#   skipped: pin PR open <url>
+#   skipped: pin PR open <url> | skipped: pin PR closed <url> |
+#     skipped: pin PR merged <url>
 #   failed: <reason>
 # A usage error prints usage and exits 2. A failed README commit deletes the
 # branch this run made. A failed PR open leaves its branch: the next run commits
-# the pin to that branch when its README lacks the tag, then opens the PR.
+# the pin to that branch when its README lacks the tag, then opens the PR. A
+# branch with a PR of any state is not reused.
 set -Eeuo pipefail
 
 errs="$(mktemp)"
@@ -133,17 +135,24 @@ elif ! grep -q 'HTTP 404' "$errs"; then
 fi
 
 if [[ "$existing" == yes ]]; then
-  # An earlier run made the branch: its PR is open, or that run failed before it.
-  if ! open_pr="$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$branch" \
-    --jq '.[0].html_url // ""' 2>"$errs")"; then
+  # An earlier run made the branch. A PR from it, of any state, answers for it.
+  if ! pr_line="$(gh api "repos/$repo/pulls?state=all&head=${repo%%/*}:$branch" \
+    --jq '(map(select(.state == "open")) + map(select(.state != "open")))[0] // empty | [.state, (.merged_at // "-"), .html_url] | @tsv' 2>"$errs")"; then
     echo "failed: read PRs of $branch: $(tr '\n' ' ' <"$errs")"
     exit 0
   fi
-  if [[ -n "$open_pr" ]]; then
-    echo "skipped: pin PR open $open_pr"
+  if [[ -n "$pr_line" ]]; then
+    IFS=$'\t' read -r pr_state pr_merged pr_url <<<"$pr_line"
+    if [[ "$pr_state" == open ]]; then
+      echo "skipped: pin PR open $pr_url"
+    elif [[ "$pr_merged" != "-" ]]; then
+      echo "skipped: pin PR merged $pr_url"
+    else
+      echo "skipped: pin PR closed $pr_url"
+    fi
     exit 0
   fi
-  # No PR is open: the pin must be on the branch before its PR opens.
+  # No PR from the branch: the pin must be on the branch before its PR opens.
   if ! gh api "repos/$repo/contents/$path?ref=$branch" >"$tmp/branch.json" 2>"$errs"; then
     echo "failed: read $path on $branch: $(tr '\n' ' ' <"$errs")"
     exit 0
