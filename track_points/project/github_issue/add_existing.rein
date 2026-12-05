@@ -31,8 +31,9 @@ export default async function addExisting({ pr, url, body }: Input) {
     ~/.config/rein/programs/npm/node_modules/issue-creation)"\`.
     Make \`B\` with \`mktemp\`. Write these lines into "$B", one per line, with
     your file-writing tool, not a shell command: ${body}. Run
-    \`awk -v u="${url}" '{ i = index($0, u) } !i || substr($0, i + length(u),
-    1) ~ /[0-9]/' "$B" | bash "$I/scripts/add-checklist-lines.sh" "${url}"\`,
+    \`awk -v u="${url}" '{ s = $0; d = 0; while ((i = index(s, u)) > 0) {
+    s = substr(s, i + length(u)); if (s !~ /^[0-9]/) { d = 1; break } } }
+    !d' "$B" | bash "$I/scripts/add-checklist-lines.sh" "${url}"\`,
     then remove "$B".
     Answer added yes only when it printed \`updated ${url}\`.`);
 

@@ -1,7 +1,6 @@
-import { main as issue_creation } from "issue-creation";
 import { noteNoPoints } from "./note_no_points";
 import { addExisting } from "./github_issue/add_existing";
-import { linkIssue } from "./github_issue/link_issue";
+import { createIssue } from "./github_issue/create_issue";
 import { skipProject } from "./skip";
 
 interface Input {
@@ -24,23 +23,14 @@ interface Points {
 
 /** The open follow-up issue of the pull request, if one exists. */
 interface Found {
+  /** Did the script print existing <url> or none, and exit 0? */
+  read: boolean;
   /** Was an open follow-up issue found? */
   found: boolean;
   /** Its link, or -. */
   url: string;
 }
 
-/** The one follow-up issue of the pull request, created or reused. */
-interface Issue {
-  /** Was the issue created now? */
-  created: boolean;
-  /** Was an open issue reused, and not created? */
-  reused: boolean;
-  /** Its key: `owner/repo#number`. */
-  key: string;
-  /** Its link. */
-  url: string;
-}
 
 /**
  * Track all open review points in one follow-up issue for the pull
@@ -67,23 +57,18 @@ export default async function githubIssue({ pr }: Input) {
    * line. */
   const found: Found = await request(`Set \`P\` with
     \`P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"\`.
-    Run \`bash "$P/scripts/follow-up-issue.sh" ${pr}\`. found is yes only when
-    it prints existing <url>, and url is that link. Else found is no and url
-    is -.`);
+    Run \`bash "$P/scripts/follow-up-issue.sh" ${pr}\`. read is no when it
+    exits nonzero. found is yes only when it prints existing <url>, and url is
+    that link. Else found is no and url is -.`);
+
+  if (!found.read) {
+    return skipProject(pr=pr, reason=`its follow-up issue could not be looked
+    up`);
+  }
 
   if (found.found) {
     return addExisting(pr=pr, url=found.url, body=points.body);
   }
 
-  /** The follow-up issue of the pull request, created or reused. */
-  const issue: Issue = await issue_creation(kind="follow_up",
-    tracker="github", place=points.place, source=pr, title=`-`,
-    body=points.body, repos=`-`, comment=`-`);
-
-  if (!issue.created && !issue.reused) {
-    return skipProject(pr=pr, reason=`the open review points could not be
-    tracked in one follow-up issue`);
-  }
-
-  return linkIssue(pr=pr, url=issue.url);
+  return createIssue(pr=pr, place=points.place, body=points.body);
 }

@@ -1,6 +1,7 @@
 #!/bin/sh
-# Offline checks of scripts/follow-up-issue.sh. A stub gh on PATH answers from
-# JSON files in a temp dir, so no GitHub call is made.
+# Offline checks of scripts/follow-up-issue.sh and scripts/link-comment.sh.
+# A stub gh on PATH answers from JSON files in a temp dir, so no GitHub call
+# is made.
 cd "$(dirname "$0")/.." || exit 1
 fail=0
 tmp=$(mktemp -d) || exit 1
@@ -109,7 +110,11 @@ printf '%s\n' '[{"user":{"login":"me"},"body":"🤖 Tracked in #70"}]' >"$tmp/co
 link "$PR" "$ISSUE"
 check "a short #70 reference does not count for issue 7" "absent" 0
 
-printf '%s\n' '[{"user":{"login":"me"},"body":null},{"user":{"login":"me"},"body":"🤖 see #7"}]' >"$tmp/comments.json"
+printf '%s\n' '[{"user":{"login":"me"},"body":"🤖 Review done, see #7 for context"}]' >"$tmp/comments.json"
+link "$PR" "$ISSUE"
+check "a short #7 in an unrelated 🤖 comment does not count" "absent" 0
+
+printf '%s\n' '[{"user":{"login":"me"},"body":null},{"user":{"login":"me"},"body":"🤖 tracked in #7"}]' >"$tmp/comments.json"
 link "$PR" "$ISSUE"
 check "a null comment body is skipped, not an error" "present" 0
 

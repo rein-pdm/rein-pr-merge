@@ -16,14 +16,14 @@ NO_ISSUES="track_points/project.tracker={\"github_issues\":false,\"checked\":tru
 UNREADABLE="track_points/project.tracker={\"github_issues\":false,\"checked\":false}"
 GI=track_points/project/github_issue
 GI_POINTS="$GI.points={\"open\":true,\"place\":\"owner/repo\",\"body\":\"- L1 a.ts:1 link\"}"
-GI_ISSUE="$GI.issue={\"created\":true,\"reused\":false,\"key\":\"owner/repo#7\",\"url\":\"https://github.com/owner/repo/issues/7\"}"
+GI_ISSUE="track_points/project/github_issue/create_issue.issue={\"created\":true,\"reused\":false,\"key\":\"owner/repo#7\",\"url\":\"https://github.com/owner/repo/issues/7\"}"
 GI_LINK=track_points/project/github_issue/link_issue
 GI_LINKED="$GI_LINK.linked={\"tracked\":true}"
 # The found-issue step answers first: no open issue with the title or the source line.
-GI_FOUND_NO="$GI.found={\"found\":false,\"url\":\"-\"}"
+GI_FOUND_NO="$GI.found={\"read\":true,\"found\":false,\"url\":\"-\"}"
 # The link check answers before the post: a comment already there, or none.
-GI_PRESENT="$GI_LINK.present={\"present\":true}"
-GI_ABSENT="$GI_LINK.present={\"present\":false}"
+GI_PRESENT="$GI_LINK.present={\"read\":true,\"present\":true}"
+GI_ABSENT="$GI_LINK.present={\"read\":true,\"present\":false}"
 # owner <ready_asked> <merge_untracked> [critical_open]: the typed answer of
 # track_points.owner. critical_open defaults to false.
 owner() {
@@ -72,7 +72,7 @@ expect "the merge keeps its branch for the delete step" \
 # Open review points go to the PR's tracker. Only a repo that tracks its
 # work in GitHub issues gets one follow-up issue per PR, not one per point.
 expect "open points go to issue-creation for one follow-up issue" \
-  'track_points/project/github_issue.issue>@issue-creation/track_follow_ups/github' \
+  'track_points/project/github_issue/create_issue.issue>@issue-creation/track_follow_ups/github' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" \
@@ -219,7 +219,7 @@ expect "post rule: issue link comment" "$RULE" \
 # The GitHub route: the open points, then the one follow-up issue that
 # issue-creation creates or reuses, then the comment that links it.
 GI_NONE="$GI.points={\"open\":false,\"place\":\"owner/repo\",\"body\":\"-\"}"
-GI_NOT_ISSUE="$GI.issue={\"created\":false,\"reused\":false,\"key\":\"-\",\"url\":\"-\"}"
+GI_NOT_ISSUE="track_points/project/github_issue/create_issue.issue={\"created\":false,\"reused\":false,\"key\":\"-\",\"url\":\"-\"}"
 GI_NOT_LINKED="$GI_LINK.linked={\"tracked\":false}"
 expect "the link check names the issue from issue-creation" \
   'link-comment.sh\" PR https://github.com/owner/repo/issues/7' --entry $GI \
@@ -258,7 +258,10 @@ expect "a no-point comment not posted ends skipped" 'was not posted' \
 # An open issue found by its title or source line takes the points as
 # checklist lines, and no new issue is made. A failed add skips the pull request.
 ADD=track_points/project/github_issue/add_existing
-GI_FOUND="$GI.found={\"found\":true,\"url\":\"https://github.com/owner/repo/issues/9\"}"
+GI_FOUND_FAIL="$GI.found={\"read\":false,\"found\":false,\"url\":\"-\"}"
+expect "a failed follow-up lookup skips the PR, never opens a second issue" \
+  'could not be looked' --entry $GI --answer "$GI_POINTS" --answer "$GI_FOUND_FAIL"
+GI_FOUND="$GI.found={\"read\":true,\"found\":true,\"url\":\"https://github.com/owner/repo/issues/9\"}"
 ADDED="$ADD.added={\"added\":true}"
 NOT_ADDED="$ADD.added={\"added\":false}"
 expect "an issue found by its title or source line is added to" \

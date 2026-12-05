@@ -9,6 +9,8 @@ interface Input {
 }
 
 interface Present {
+  /** Did the script print present or absent, and exit 0? */
+  read: boolean;
   /** Is a 🤖 comment of the account already on the pull request that links
    * the follow-up issue? */
   present: boolean;
@@ -29,8 +31,12 @@ export default async function linkIssue({ pr, url }: Input) {
    * request? */
   const present: Present = await request(`Set \`P\` with
     \`P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"\`.
-    Run \`bash "$P/scripts/link-comment.sh" ${pr} ${url}\`. present is yes
-    only when it prints present.`);
+    Run \`bash "$P/scripts/link-comment.sh" ${pr} ${url}\`. read is no when
+    it exits nonzero. present is yes only when it prints present.`);
+
+  if (!present.read) {
+    return skipProject(pr=pr, reason=`its link comment could not be checked`);
+  }
 
   if (present.present) {
     return mergeCommit(pr=pr);
