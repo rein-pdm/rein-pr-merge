@@ -12,6 +12,7 @@ cat >"$tmp/bin/rein" <<'STUB'
 echo "rein $*" >>"$LOG"
 case "$2" in
   *noisy*) echo "notes: some error text"; echo "error: bad call"; exit 1 ;;
+  *slow*) exec sleep 5 ;;
   *broken*|*nodep*) echo "error: missing argument \`owner_decision\` in call to \`@p\`"; exit 1 ;;
 esac
 echo "ok"
@@ -173,6 +174,26 @@ if grep -q 'error: bad call' "$tmp/log.body" && ! grep -q 'some error text' "$tm
 else
   echo "FAIL the issue body takes a line without error:"; fail=1
 fi
+
+# A run with a 2 s budget: a slow caller uses it up, so the callers after it are
+# skipped without a rein check.
+slow="$tmp/slow"
+mkdir -p "$slow/a-slow" "$slow/b-ok" "$slow/c-broken"
+for c in a-slow b-ok c-broken; do
+  printf '{"name":"%s","repository":"o/%s"}\n' "$c" "$c" >"$slow/$c/package.json"
+  printf 'use run from "p"\n' >"$slow/$c/main.rein"
+done
+: >"$tmp/log"
+rm -f "$tmp/log.n" "$tmp/log.title" "$tmp/log.body"
+out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" REIN_PROGRAMS_DIR="$slow" \
+  FAKE_EXISTING='[]' FAKE_LIST=ok FAKE_LOGIN=o CHECK_CALLERS_BUDGET=2 \
+  bash scripts/check-callers.sh p 0.15.0 2>&1)
+code=$?
+expect "a caller past the budget prints caller check skipped" \
+  'caller check skipped: b-ok time budget'
+expect "the last caller past the budget is skipped too" \
+  'caller check skipped: c-broken time budget'
+notlogged "a skipped caller runs no rein check" "rein check $slow/b-ok/"
 
 out=$(bash scripts/check-callers.sh p 2>&1)
 code=$?

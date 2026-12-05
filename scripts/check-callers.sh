@@ -20,6 +20,11 @@ out="$(mktemp)"
 err="$(mktemp)"
 trap 'rm -f "$body" "$out" "$err"' EXIT
 
+# The whole run stays within CHECK_CALLERS_BUDGET seconds (default 150), so the
+# release call does not time out. A check gets at most 30 s, or the time left.
+SECONDS=0
+budget="${CHECK_CALLERS_BUDGET:-150}"
+
 # A @scope folder holds the callers: its children are checked, not the folder.
 callers=()
 me="$(timeout 60 gh api user --jq .login 2>/dev/null)" || me=""
@@ -43,8 +48,13 @@ for caller in "${callers[@]}"; do
   esc="$(sed 's/[][\\.*^$+?(){}|]/\\&/g' <<<"$prog")"
   grep -rqE --include='*.rein' --exclude-dir=node_modules "from \"$esc(/[^\"]*)?\"" "$caller" || continue
 
-  # A hung check never blocks the release: it counts as failed after 120 s.
-  timeout 120 rein check "$caller" >"$out" 2>&1
+  left=$((budget - SECONDS))
+  if ((left <= 0)); then
+    echo "caller check skipped: $name time budget"
+    continue
+  fi
+  ((left > 30)) && left=30
+  timeout "$left" rein check "$caller" >"$out" 2>&1
   code=$?
   if [[ $code -eq 0 ]] && ! grep -q 'error:' "$out"; then
     echo "caller ok: $name"
