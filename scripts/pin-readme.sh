@@ -5,10 +5,11 @@
 # Usage: pin-readme.sh <pr-url | owner/repo#N> <tag>
 # Prints one result line and exits 0. Its first word is opened, skipped or failed:
 #   opened <url>
-#   skipped: no pin | skipped: pin already <tag> | skipped: branch exists
+#   skipped: not a rein program | skipped: no pin | skipped: pin already <tag>
+#   skipped: pin PR open <url>
 #   failed: <reason>
-# A usage error prints usage and exits 2. A failed PR open leaves its branch, so
-# the next run says skipped: branch exists.
+# A usage error prints usage and exits 2. A failed PR open leaves its branch; the
+# next run opens the PR from that branch when no PR is open from it.
 set -euo pipefail
 
 errs="$(mktemp)"
@@ -32,6 +33,11 @@ if ! default="$(gh api "repos/$repo" --jq .default_branch 2>"$errs")"; then
   echo "failed: read repo: $(tr '\n' ' ' <"$errs")"
   exit 0
 fi
+if ! gh api "repos/$repo/contents/rein.json" >/dev/null 2>"$errs"; then
+  grep -q 'HTTP 404' "$errs" && { echo "skipped: not a rein program"; exit 0; }
+  echo "failed: read rein.json: $(tr '\n' ' ' <"$errs")"
+  exit 0
+fi
 if ! readme="$(gh api "repos/$repo/readme" 2>"$errs")"; then
   grep -q 'HTTP 404' "$errs" && { echo "skipped: no pin"; exit 0; }
   echo "failed: read README: $(tr '\n' ' ' <"$errs")"
@@ -51,18 +57,22 @@ path="$(sed -n 1p <<<"$info")"
 readme_sha="$(sed -n 2p <<<"$info")"
 
 # Prints the tag of the first pin line, or nothing. When it names another tag,
-# writes new.md with every pin of that repo moved to $tag.
+# writes new.md with every pin of that repo moved to $tag. The repo part matches
+# in any case; the tag is [0-9A-Za-z.+-] and never ends with a dot.
 old="$(node -e '
   const fs = require("fs");
   const [repo, tag, src, dst] = process.argv.slice(1);
   const text = fs.readFileSync(src, "utf8");
-  const head = "rein install -g github:" + repo;
-  const esc = head.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const m = text.match(new RegExp(esc + "#(v[0-9][^ `\\n]*)"));
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const word = (s) => esc(s).replace(/[a-zA-Z]/g, (c) => "[" + c.toLowerCase() + c.toUpperCase() + "]");
+  const pat = esc("rein install -g github:") + word(repo) +
+    "#(v[0-9][0-9A-Za-z+-]*(?:\\.[0-9A-Za-z+-]+)*)";
+  const m = new RegExp(pat).exec(text);
   if (!m) process.exit(0);
   console.log(m[1]);
   if (m[1] !== tag) {
-    fs.writeFileSync(dst, text.split(head + "#" + m[1]).join(head + "#" + tag));
+    fs.writeFileSync(dst, text.replace(new RegExp(pat, "g"), (s, t) =>
+      t === m[1] ? s.slice(0, s.length - t.length) + tag : s));
   }
 ' "$repo" "$tag" "$tmp/readme.md" "$tmp/new.md")"
 if [[ -z "$old" ]]; then
@@ -74,30 +84,43 @@ if [[ "$old" == "$tag" ]]; then
   exit 0
 fi
 
+existing=""
 if gh api "repos/$repo/git/ref/heads/$branch" >/dev/null 2>"$errs"; then
-  echo "skipped: branch exists"
-  exit 0
+  existing=yes
 elif ! grep -q 'HTTP 404' "$errs"; then
   echo "failed: read branch $branch: $(tr '\n' ' ' <"$errs")"
   exit 0
 fi
 
-head="$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha 2>"$errs")" ||
-  { echo "failed: read $default: $(tr '\n' ' ' <"$errs")"; exit 0; }
-gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" -f "sha=$head" \
-  >/dev/null 2>"$errs" ||
-  { echo "failed: create $branch: $(tr '\n' ' ' <"$errs")"; exit 0; }
+if [[ "$existing" == yes ]]; then
+  # An earlier run made the branch: its PR is open, or that run failed before it.
+  if ! open_pr="$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$branch" \
+    --jq '.[0].html_url // ""' 2>"$errs")"; then
+    echo "failed: read PRs of $branch: $(tr '\n' ' ' <"$errs")"
+    exit 0
+  fi
+  if [[ -n "$open_pr" ]]; then
+    echo "skipped: pin PR open $open_pr"
+    exit 0
+  fi
+else
+  head="$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha 2>"$errs")" ||
+    { echo "failed: read $default: $(tr '\n' ' ' <"$errs")"; exit 0; }
+  gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" -f "sha=$head" \
+    >/dev/null 2>"$errs" ||
+    { echo "failed: create $branch: $(tr '\n' ' ' <"$errs")"; exit 0; }
 
-node -e '
-  const fs = require("fs");
-  const [file, sha, branch, message] = process.argv.slice(1);
-  const content = fs.readFileSync(file).toString("base64");
-  process.stdout.write(JSON.stringify({ message, content, sha, branch }));
-' "$tmp/new.md" "$readme_sha" "$branch" "docs(readme): pin the install to $tag" \
-  >"$tmp/put.json"
-gh api -X PUT "repos/$repo/contents/$path" --input "$tmp/put.json" \
-  >/dev/null 2>"$errs" ||
-  { echo "failed: commit $path: $(tr '\n' ' ' <"$errs")"; exit 0; }
+  node -e '
+    const fs = require("fs");
+    const [file, sha, branch, message] = process.argv.slice(1);
+    const content = fs.readFileSync(file).toString("base64");
+    process.stdout.write(JSON.stringify({ message, content, sha, branch }));
+  ' "$tmp/new.md" "$readme_sha" "$branch" "docs(readme): pin the install to $tag" \
+    >"$tmp/put.json"
+  gh api -X PUT "repos/$repo/contents/$path" --input "$tmp/put.json" \
+    >/dev/null 2>"$errs" ||
+    { echo "failed: commit $path: $(tr '\n' ' ' <"$errs")"; exit 0; }
+fi
 
 body="## Why
 

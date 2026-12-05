@@ -11,11 +11,16 @@ cat >"$tmp/bin/gh" <<'STUB'
 echo "$*" >>"$LOG"
 case "$*" in
   "api repos/o/r --jq .default_branch") echo main ;;
+  "api repos/o/r/contents/rein.json")
+    [ "$FAKE_REIN_JSON" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    [ "$FAKE_REIN_JSON" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    echo '{}' ;;
   "api repos/o/r/readme")
     [ "$FAKE_README" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     [ "$FAKE_README" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     printf '{"path":"README.md","sha":"r1","content":"%s"}\n' \
       "$(base64 <"$FAKE_README_FILE" | tr -d '\n')" ;;
+  "api repos/o/r/pulls?state=open&head=o:docs/pin-"*) echo "$FAKE_OPEN_PR" ;;
   "api repos/o/r/git/ref/heads/docs/pin-"*)
     [ "$FAKE_BRANCH" = exists ] && { echo '{}'; exit 0; }
     [ "$FAKE_BRANCH" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
@@ -45,6 +50,9 @@ printf '# r\n\nInstall: `rein install -g github:o/r#v0.2.0`\n' >"$tmp/same.md"
 printf '# r\n\nInstall: `rein install -g github:x/y#v0.1.0`\n' >"$tmp/other.md"
 printf '# r\n\nNo install line here.\n' >"$tmp/none.md"
 sed 's/#v0.1.0/#v0.2.0/' "$tmp/old.md" >"$tmp/expected.md"
+# A tag followed by a comma, and a repo part in other case.
+printf '# r\n\nInstall: rein install -g github:o/r#v0.1.0, then use it.\n' >"$tmp/comma.md"
+printf '# r\n\nInstall: rein install -g github:O/R#v0.1.0\n' >"$tmp/upper.md"
 
 URL=https://github.com/o/r/pull/7
 
@@ -56,7 +64,8 @@ check() {
   rm -f "$tmp/log.readme" "$tmp/log.branch" "$tmp/log.pr"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_README=ok \
     FAKE_README_FILE="$tmp/old.md" FAKE_BRANCH=absent FAKE_HEAD=abc123 \
-    FAKE_REF=ok FAKE_PUT=ok FAKE_PR=ok "$@" sh scripts/pin-readme.sh "$pr" "$tag" 2>&1)
+    FAKE_REF=ok FAKE_PUT=ok FAKE_PR=ok FAKE_REIN_JSON=ok FAKE_OPEN_PR= \
+    "$@" sh scripts/pin-readme.sh "$pr" "$tag" 2>&1)
   code=$?
   case $out in
     *"$want"*) hit=yes ;;
@@ -93,6 +102,12 @@ check "a tag without v is a usage error" 'usage: pin-readme.sh' 2 "$URL" "0.2.0"
 check "a bad PR is a usage error" 'usage: pin-readme.sh' 2 not-a-pr v0.2.0
 check "owner/repo#N is read as the PR" 'opened https://github.com/o/r/pull/91' 0 \
   o/r#7 v0.2.0
+check "a repo with no rein.json is not a rein program" \
+  'skipped: not a rein program' 0 "$URL" v0.2.0 FAKE_REIN_JSON=missing
+no_write "a repo with no rein.json makes no write"
+check "a rein.json read error fails" 'failed: read rein.json' 0 "$URL" v0.2.0 \
+  FAKE_REIN_JSON=error
+no_write "a failed rein.json read makes no write"
 check "a README with no pin line is skipped" 'skipped: no pin' 0 "$URL" v0.2.0 \
   FAKE_README_FILE="$tmp/none.md"
 no_write "a README with no pin makes no write"
@@ -106,9 +121,22 @@ no_write "a failed README read makes no write"
 check "a pin already at the tag is skipped" 'skipped: pin already v0.2.0' 0 "$URL" \
   v0.2.0 FAKE_README_FILE="$tmp/same.md"
 no_write "a pin already at the tag makes no write"
-check "an existing pin branch is skipped" 'skipped: branch exists' 0 "$URL" v0.2.0 \
-  FAKE_BRANCH=exists
-no_write "an existing pin branch makes no write"
+check "an existing pin branch with an open PR is skipped" \
+  'skipped: pin PR open https://github.com/o/r/pull/77' 0 "$URL" v0.2.0 \
+  FAKE_BRANCH=exists FAKE_OPEN_PR=https://github.com/o/r/pull/77
+no_write "an existing pin branch with an open PR makes no write"
+check "an existing pin branch with no open PR gets its PR" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_BRANCH=exists
+if grep -q -e '-X POST repos/o/r/git/refs' -e '-X PUT' "$tmp/log"; then
+  echo "FAIL an existing pin branch is not made or committed again"; fail=1
+else
+  echo "ok   an existing pin branch is not made or committed again"
+fi
+if grep -q '"head":"docs/pin-v0.2.0"' "$tmp/log.pr"; then
+  echo "ok   the PR is opened from the existing branch"
+else
+  echo "FAIL the PR is opened from the existing branch"; fail=1
+fi
 check "a branch read error fails" 'failed: read branch docs/pin-v0.2.0' 0 "$URL" \
   v0.2.0 FAKE_BRANCH=error
 no_write "a failed branch read makes no write"
@@ -118,6 +146,20 @@ check "a failed README commit fails" 'failed: commit README.md' 0 "$URL" v0.2.0 
   FAKE_PUT=fail
 check "a failed PR open fails" 'failed: open PR' 0 "$URL" v0.2.0 FAKE_PR=fail
 
+check "a pin followed by a comma moves its tag only" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_README_FILE="$tmp/comma.md"
+if grep -q -F 'github:o/r#v0.2.0, then' "$tmp/log.readme"; then
+  echo "ok   the tag stops before the comma"
+else
+  echo "FAIL the tag stops before the comma"; fail=1
+fi
+check "a pin with the repo part in other case is moved" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_README_FILE="$tmp/upper.md"
+if grep -q -F 'github:O/R#v0.2.0' "$tmp/log.readme"; then
+  echo "ok   the repo part matches in any case"
+else
+  echo "FAIL the repo part matches in any case"; fail=1
+fi
 check "a pin is opened as a PR" 'opened https://github.com/o/r/pull/91' 0 "$URL" \
   v0.2.0
 logged "the branch is made from the default head" \
