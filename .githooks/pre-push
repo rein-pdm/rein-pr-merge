@@ -3,6 +3,7 @@ command -v rein >/dev/null || { echo "rein not found; install it to push"; exit 
 rein check . || exit 1
 scripts/test-flow-rules.sh || exit 1
 scripts/test-delete-merged-branch.sh || exit 1
+scripts/test-remove-merged-worktree.sh || exit 1
 scripts/test-update-base-children.sh || exit 1
 scripts/test-trusted-author.sh || exit 1
 scripts/test-merge-record.sh || exit 1

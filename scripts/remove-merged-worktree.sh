@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Remove the one worktree of a local clone whose checked-out branch is the head
+# branch of a merged PR, only when it is clean. Every other worktree stays,
+# even a clean one: it may belong to a live session.
+# Usage: remove-merged-worktree.sh <pr-url | owner/repo#N> [clone-path]
+# The clone defaults to $CODE_ROOT/<owner>/<repo> (CODE_ROOT=~/dev/git/github).
+# Prints one line: removed <path> | dirty <path> | none | no clone <path>.
+# A bad ref exits 2. A failed read exits 1 with nothing removed.
+set -uo pipefail
+dir="$(cd "$(dirname "$0")" && pwd)"
+if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
+  echo "usage: remove-merged-worktree.sh <pr-url | owner/repo#N> [clone-path]" >&2
+  exit 2
+fi
+repo="${url#https://github.com/}"
+repo="${repo%%/pull/*}"
+root="${CODE_ROOT:-$HOME/dev/git/github}"
+clone="${2:-$root/$repo}"
+if ! git -C "$clone" rev-parse --git-dir >/dev/null 2>&1; then
+  echo "no clone $clone"
+  exit 0
+fi
+pr="$(gh pr view "$url" --json state,headRefName --jq '"\(.state) \(.headRefName)"')" || exit 1
+state="${pr%% *}"
+head="${pr#* }"
+if [[ "$state" != MERGED || -z "$head" ]]; then
+  echo none
+  exit 0
+fi
+main="$(git -C "$clone" worktree list --porcelain | sed -n '1s/^worktree //p')" || exit 1
+list="$(git -C "$clone" worktree list --porcelain)" || exit 1
+path=""
+cur=""
+while IFS= read -r line; do
+  case "$line" in
+    "worktree "*) cur="${line#worktree }" ;;
+    "branch refs/heads/$head") path="$cur" ;;
+  esac
+done <<<"$list"
+# The main checkout is never removed, even on the merged branch.
+if [[ -z "$path" || "$path" == "$main" ]]; then
+  echo none
+  exit 0
+fi
+if [[ -n "$(git -C "$path" status --porcelain 2>/dev/null)" ]]; then
+  echo "dirty $path"
+  exit 0
+fi
+git -C "$clone" worktree remove "$path" || exit 1
+echo "removed $path"

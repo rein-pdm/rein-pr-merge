@@ -1,0 +1,29 @@
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+}
+
+interface Removed {
+  /** The one line the bundled script printed: removed <path>, dirty <path>,
+   * none, no clone <path>, or the error. */
+  line: string;
+}
+
+/**
+ * Remove only the local worktree whose checked-out branch is the merged
+ * pull request's head branch, and only when it is clean. Every other
+ * worktree stays, even a clean one: it may belong to a live session. The
+ * answer is recorded only: it never stops or undoes the merge.
+ */
+export default async function removeWorktree({ pr }: Input) {
+  /** What did the worktree script print? */
+  const removed: Removed = await request(`Run these two lines once, and no
+    other command that removes a worktree:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/remove-merged-worktree.sh" "${pr}"
+    Answer line with the one line it prints, or the error. Remove no other
+    worktree, even a clean one.`);
+
+  return `Return: the worktree step of ${pr} printed: ${removed.line}. Answer
+    line with that value. The merge stands.`;
+}
