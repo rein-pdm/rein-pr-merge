@@ -20,9 +20,23 @@ out="$(mktemp)"
 err="$(mktemp)"
 trap 'rm -f "$body" "$out" "$err"' EXIT
 
-for caller in "$dir"/*/; do
-  [[ -d "$caller" ]] || continue
-  name="$(basename "$caller")"
+# A @scope folder holds the callers: its children are checked, not the folder.
+callers=()
+for top in "$dir"/*/; do
+  [[ -d "$top" ]] || continue
+  if [[ "$(basename "$top")" == @* ]]; then
+    for scoped in "$top"*/; do
+      [[ -d "$scoped" ]] && callers+=("$scoped")
+    done
+  else
+    callers+=("$top")
+  fi
+done
+
+for caller in "${callers[@]}"; do
+  # The name is "name", or "@scope/name" for a scoped caller.
+  rel="${caller#"$dir"/}"
+  name="${rel%/}"
   [[ "$name" == "$prog" ]] && continue
   # Escape the regex characters of the name. Match from "X" and from "X/sub".
   esc="$(sed 's/[][\\.*^$+?(){}|]/\\&/g' <<<"$prog")"

@@ -54,6 +54,7 @@ mkcaller broken-caller '{"name":"broken-caller","repository":{"url":"https://git
 mkcaller nodep-caller '{"name":"nodep-caller"}' p
 mkcaller unrelated-broken '{"name":"unrelated-broken","repository":"o/unrelated"}' other
 mkcaller sub-ok '{"name":"sub-ok","repository":"o/sub"}' p/tools
+mkcaller @s/scoped-ok '{"name":"@s/scoped-ok","repository":"o/scoped"}' p
 mkcaller p '{"name":"p","repository":"o/p"}' p
 
 # run: check-callers.sh p 0.15.0 over $dir, with the FAKE_* values set by the
@@ -123,6 +124,9 @@ else
 fi
 logged "the broken caller is checked with rein check" "rein check $dir/broken-caller/"
 expect "a subpath import caller is checked" 'caller ok: sub-ok'
+expect "a scoped caller is checked by its full name" 'caller ok: @s/scoped-ok'
+logged "the scoped caller is checked with rein check" "rein check $dir/@s/scoped-ok/"
+lacks "the @s folder itself prints no line" "caller check failed: @s"
 lacks "a caller that does not import p is not reported" "unrelated-broken"
 notlogged "a caller that does not import p is not checked" "rein check $dir/unrelated-broken/"
 notlogged "the program itself is not checked" "rein check $dir/p/"
