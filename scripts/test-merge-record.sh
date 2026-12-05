@@ -132,9 +132,22 @@ has "a lowercase clean verdict does not count" 'Agent review: none counted'
 one_review "Looks good, no verdict."
 out=$(record)
 has "a COMMENTED-only review by me prints in the latest reviews" '- me: COMMENTED at 1111111'
-one_review "Looks good, no verdict."
-out=$(record)
 has "no verdict at all says none counted" 'Agent review: none counted'
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"Alice"},"commit_id":"$HEAD","state":"APPROVED","submitted_at":"2026-11-25T08:00:00Z","html_url":"https://x/a1","body":""},
+ {"user":{"login":"Alice"},"commit_id":"$HEAD","state":"COMMENTED","submitted_at":"2026-11-25T08:30:00Z","html_url":"https://x/a2","body":"nit"},
+ {"user":{"login":"bob"},"commit_id":"$HEAD","state":"PENDING","html_url":"https://x/b1","body":""}]
+JSON
+out=$(record)
+has "a later comment does not hide an approval, and the login keeps its case" '- Alice: APPROVED at 1111111'
+lacks "a pending review does not print" 'bob: PENDING'
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"$HEAD","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/h1","body":"Verdict: critical problems"},
+ {"user":{"login":"me"},"commit_id":"3333333333333333333333333333333333333333","state":"COMMENTED","submitted_at":"2026-11-25T10:00:00Z","html_url":"https://x/e1","body":"Verdict: no critical problems"}]
+JSON
+out=$(record)
+has "the verdict at the head wins over a newer earlier-commit verdict" 'Agent review: critical problems by me at 2026-11-25T09:00:00Z'
+lacks "the head verdict has no earlier-commit note" 'before the merged head'
 cat >"$tmp/reviews.json" <<JSON
 [{"user":{"login":"me"},"commit_id":"3333333333333333333333333333333333333333","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/r3","body":"Verdict: no critical problems"}]
 JSON

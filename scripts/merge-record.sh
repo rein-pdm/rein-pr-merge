@@ -55,21 +55,26 @@ checks="$({
 })"
 [[ -n "$checks" ]] || checks="no CI; local gate"
 
-# The counted agent review: the same rules as rein-pr-handling scripts/pr-state.sh.
-# A COMMENTED review by the authenticated login, at the head, with a verdict.
+# The counted agent review: the verdict rules of rein-pr-handling scripts/pr-state.sh.
+# A COMMENTED review by the authenticated login with a verdict: the one at the
+# head first, else the latest at an earlier commit, marked as such.
 # A failed read is "unknown", never "none counted": the record still prints.
 me="$(gh api user --jq .login 2>/dev/null | tr '[:upper:]' '[:lower:]')" || me=""
 all_reviews="$(gh api --paginate "repos/$repo/pulls/$number/reviews" 2>/dev/null | jq -s 'add // []')" || all_reviews=""
 # The latest review per login, from the REST list. latestReviews leaves out
-# COMMENTED reviews on an own PR, so it is not read.
+# COMMENTED reviews on an own PR, so it is not read. Like latestReviews, a
+# later COMMENTED review never hides an approval or a change request, and a
+# PENDING review never prints.
 if [[ -z "$all_reviews" ]]; then
   reviews="- unknown (could not read reviews)"
 elif [[ "$(jq length <<<"$all_reviews")" -eq 0 ]]; then
   reviews="- none"
 else
-  reviews="$(jq -r 'group_by(.user.login // "" | ascii_downcase)
-    | map(max_by(.submitted_at)) | sort_by(.submitted_at)
-    | .[] | "- \(.user.login // "" | ascii_downcase): \(.state) at \(.commit_id[0:7])"' <<<"$all_reviews")" ||
+  reviews="$(jq -r 'map(select(.state != "PENDING"))
+    | group_by(.user.login // "" | ascii_downcase)
+    | map((map(select(.state != "COMMENTED")) | max_by(.submitted_at)) // max_by(.submitted_at))
+    | sort_by(.submitted_at)
+    | .[] | "- \(.user.login // ""): \(.state) at \((.commit_id // "")[0:7])"' <<<"$all_reviews")" ||
     reviews="- unknown (could not read reviews)"
 fi
 agent_rules='
