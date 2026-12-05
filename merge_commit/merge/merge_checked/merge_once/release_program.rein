@@ -32,7 +32,9 @@ export default async function releaseProgram({ pr }: Input) {
     not the first line: released, skipped or failed. Answer line with that
     same LAST line, verbatim, or - when it printed nothing. If the permission
     layer refuses the script, answer failed. Do not run any other command to tag
-    or install, and do not retry.`);
+    or install, and do not retry. Name each line it prints that starts with
+    caller broken: or caller check failed: in your result, so the owner sees
+    each caller that the release broke.`);
 
   return `Return: the release of ${pr} is ${done.outcome}. Answer outcome and
     line with the values you set in the step before. The merge stands.`;

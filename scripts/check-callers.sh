@@ -22,6 +22,7 @@ trap 'rm -f "$body" "$out" "$err"' EXIT
 
 # A @scope folder holds the callers: its children are checked, not the folder.
 callers=()
+me="$(timeout 60 gh api user --jq .login 2>/dev/null)" || me=""
 for top in "$dir"/*/; do
   [[ -d "$top" ]] || continue
   if [[ "$(basename "$top")" == @* ]]; then
@@ -40,9 +41,10 @@ for caller in "${callers[@]}"; do
   [[ "$name" == "$prog" ]] && continue
   # Escape the regex characters of the name. Match from "X" and from "X/sub".
   esc="$(sed 's/[][\\.*^$+?(){}|]/\\&/g' <<<"$prog")"
-  grep -rqE --include='*.rein' "from \"$esc(/[^\"]*)?\"" "$caller" || continue
+  grep -rqE --include='*.rein' --exclude-dir=node_modules "from \"$esc(/[^\"]*)?\"" "$caller" || continue
 
-  rein check "$caller" >"$out" 2>&1
+  # A hung check never blocks the release: it counts as failed after 120 s.
+  timeout 120 rein check "$caller" >"$out" 2>&1
   code=$?
   if [[ $code -eq 0 ]] && ! grep -q 'error:' "$out"; then
     echo "caller ok: $name"
@@ -67,7 +69,16 @@ for caller in "${callers[@]}"; do
     continue
   fi
 
-  if ! listed="$(gh issue list -R "$repo" --state open \
+  # Issues open only in the account's own repos, never in someone else's.
+  if [[ -z "$me" ]]; then
+    echo "caller check failed: $name cannot read the gh login"
+    continue
+  fi
+  if [[ "${repo%%/*}" != "$me" ]]; then
+    echo "caller check failed: $name not an own repo (${repo%%/*})"
+    continue
+  fi
+  if ! listed="$(timeout 60 gh issue list -R "$repo" --state open \
     --search "$title in:title" --json url,title 2>"$err")"; then
     echo "caller check failed: $name gh issue list failed: $(tr '\n' ' ' <"$err")"
     continue
@@ -85,7 +96,7 @@ for caller in "${callers[@]}"; do
       echo "$errors"
       echo '```'
     } >"$body"
-    if ! url="$(gh issue create -R "$repo" --title "$title" --body-file "$body" \
+    if ! url="$(timeout 60 gh issue create -R "$repo" --title "$title" --body-file "$body" \
       2>"$err")"; then
       echo "caller check failed: $name gh issue create failed: $(tr '\n' ' ' <"$err")"
       continue

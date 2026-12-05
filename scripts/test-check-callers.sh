@@ -22,6 +22,7 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "gh $*" >>"$LOG"
 case "$*" in
+  "api user --jq .login") echo "${FAKE_LOGIN-o}" ;;
   "issue list "*)
     [ "$FAKE_LIST" = fail ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "$FAKE_EXISTING" ;;
@@ -57,6 +58,7 @@ mkcaller unrelated-broken '{"name":"unrelated-broken","repository":"o/unrelated"
 mkcaller sub-ok '{"name":"sub-ok","repository":"o/sub"}' p/tools
 mkcaller @s/scoped-ok '{"name":"@s/scoped-ok","repository":"o/scoped"}' p
 mkcaller p '{"name":"p","repository":"o/p"}' p
+mkdir -p "$dir/ok-caller/node_modules/dep" && printf 'use run from "p"\n' >"$dir/ok-caller/node_modules/dep/x.rein"
 
 # run: check-callers.sh p 0.15.0 over $dir, with the FAKE_* values set by the
 # case. Sets out (output) and code (exit code).
@@ -64,7 +66,7 @@ run() {
   : >"$tmp/log"
   rm -f "$tmp/log.n" "$tmp/log.title" "$tmp/log.body"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" REIN_PROGRAMS_DIR="$dir" \
-    FAKE_EXISTING="$FAKE_EXISTING" FAKE_LIST="$FAKE_LIST" \
+    FAKE_EXISTING="$FAKE_EXISTING" FAKE_LIST="$FAKE_LIST" FAKE_LOGIN="${FAKE_LOGIN-o}" \
     bash scripts/check-callers.sh p 0.15.0 2>&1)
   code=$?
 }
@@ -112,6 +114,8 @@ expect "a caller that passes prints caller ok" 'caller ok: ok-caller'
 expect "a broken caller prints its new issue" \
   'caller broken: broken-caller https://github.com/o/issue/1'
 creates "a broken caller opens one issue" 1
+logged_not() { if grep -qF -- "$2" "$tmp/log"; then echo "FAIL $1"; fail=1; else echo "ok   $1"; fi; }
+logged_not "a nested node_modules import is not a caller" "rein check $dir/ok-caller/node_modules"
 if [ "$(cat "$tmp/log.title")" = "Breaks after p v0.15.0" ]; then
   echo "ok   the issue has the exact title"
 else
@@ -178,6 +182,17 @@ case $out in
     else echo "FAIL bad arguments exit $code, want 2"; fail=1; fi ;;
   *) echo "FAIL bad arguments print '$out'"; fail=1 ;;
 esac
+
+FAKE_EXISTING='[]'
+FAKE_LOGIN=someone-else
+run
+expect "a broken caller in another account's repo opens no issue" \
+  'caller check failed: broken-caller not an own repo (o)'
+FAKE_LOGIN=
+run
+expect "an unreadable login opens no issue" \
+  'caller check failed: broken-caller cannot read the gh login'
+FAKE_LOGIN=o
 
 if [ "$fail" = 0 ]; then
   echo "all check-callers checks passed"
