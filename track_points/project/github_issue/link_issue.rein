@@ -1,0 +1,31 @@
+import { mergeCommit } from "../../../merge_commit";
+import { skipProject } from "../skip";
+
+interface Input {
+  /** The link of the pull request to merge. */
+  pr: string;
+  /** The link of its follow-up issue. */
+  url: string;
+}
+
+interface Linked {
+  /** Was the comment on the pull request posted? */
+  tracked: boolean;
+}
+
+/**
+ * Post one comment on the pull request that links its follow-up issue, then
+ * merge. A comment that is not posted skips the pull request.
+ */
+export default async function linkIssue({ pr, url }: Input) {
+  /** The comment on the pull request that links the follow-up issue. */
+  const linked: Linked = await request(`Post one comment on ${pr} that links
+    ${url}. Start it with 🤖. tracked is yes only when the comment is posted.`);
+
+  if (!linked.tracked) {
+    return skipProject(pr=pr, reason=`the open review points could not be
+    tracked in one follow-up issue`);
+  }
+
+  return mergeCommit(pr=pr);
+}

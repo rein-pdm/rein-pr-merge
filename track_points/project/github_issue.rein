@@ -1,6 +1,7 @@
 import { main as issue_creation } from "issue-creation";
-import { mergeCommit } from "../../merge_commit";
 import { noteNoPoints } from "./note_no_points";
+import { addExisting } from "./github_issue/add_existing";
+import { linkIssue } from "./github_issue/link_issue";
 import { skipProject } from "./skip";
 
 interface Input {
@@ -21,6 +22,14 @@ interface Points {
   body: string;
 }
 
+/** The open follow-up issue of the pull request, if one exists. */
+interface Found {
+  /** Was an open follow-up issue found? */
+  found: boolean;
+  /** Its link, or -. */
+  url: string;
+}
+
 /** The one follow-up issue of the pull request, created or reused. */
 interface Issue {
   /** Was the issue created now? */
@@ -33,14 +42,10 @@ interface Issue {
   url: string;
 }
 
-interface Linked {
-  /** Was the comment on the pull request posted? */
-  tracked: boolean;
-}
-
 /**
  * Track all open review points in one follow-up issue for the pull
- * request, then merge. One issue per point grows the backlog.
+ * request, then merge. One issue per point grows the backlog. An open issue
+ * already linked to the pull request is reused, not created again.
  */
 export default async function githubIssue({ pr }: Input) {
   /** The open review points of the pull request, for its follow-up issue. */
@@ -54,6 +59,18 @@ export default async function githubIssue({ pr }: Input) {
     return noteNoPoints(pr=pr);
   }
 
+  /** The open follow-up issue of the pull request, by its title or source
+   * line. */
+  const found: Found = await request(`Set \`P\` with
+    \`P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"\`.
+    Run \`bash "$P/scripts/follow-up-issue.sh" ${pr}\`. found is yes only when
+    it prints existing <url>, and url is that link. Else found is no and url
+    is -.`);
+
+  if (found.found) {
+    return addExisting(pr=pr, url=found.url, body=points.body);
+  }
+
   /** The follow-up issue of the pull request, created or reused. */
   const issue: Issue = await issue_creation(kind="follow_up",
     tracker="github", place=points.place, source=pr, title=`-`,
@@ -64,15 +81,5 @@ export default async function githubIssue({ pr }: Input) {
     tracked in one follow-up issue`);
   }
 
-  /** The comment on the pull request that links the follow-up issue. */
-  const linked: Linked = await request(`Post one comment on ${pr} that links
-    ${issue.url}. Start it with 🤖. tracked is yes only when the comment is
-    posted.`);
-
-  if (!linked.tracked) {
-    return skipProject(pr=pr, reason=`the open review points could not be
-    tracked in one follow-up issue`);
-  }
-
-  return mergeCommit(pr=pr);
+  return linkIssue(pr=pr, url=issue.url);
 }
