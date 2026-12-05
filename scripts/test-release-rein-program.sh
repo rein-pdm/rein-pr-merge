@@ -78,6 +78,8 @@ case "$*" in
     for d in "$FAKE_MEMBER_DIR/$p"/*/; do
       if [ -d "$d" ]; then echo "$p/$(basename "$d")"; fi
     done ;;
+  *"issue list "*) echo '[]' ;;
+  *"issue create "*) echo https://github.com/o/caller/issues/3 ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -87,6 +89,11 @@ STUB
 cat >"$tmp/bin/rein" <<'STUB'
 #!/bin/sh
 echo "rein $*" >>"$LOG"
+# FAKE_CHECK=error makes rein check fail, as a broken caller does.
+if [ "$1" = check ]; then
+  [ "$FAKE_CHECK" = error ] && { echo "error: missing argument \`owner_decision\` in call to \`@p\`"; exit 1; }
+  exit 0
+fi
 if [ "$1" = list ]; then
   v=$(cat "$LOG.rein" 2>/dev/null || echo "$FAKE_INSTALLED")
   [ -n "$v" ] && echo "user  $v  ${FAKE_LIST_NAME:-p}  /fake/path"
@@ -192,10 +199,12 @@ printf '%s\n' "$MEMBER_CORE" >"$tmp/poly-differ/core/Cargo.toml"
 printf '%s\n' "$MEMBER_SDK_NEW" >"$tmp/poly-differ/packages/sdk-rust/Cargo.toml"
 
 # check <name> <text the output must hold> <exit code> <url> [VAR=value ...]
+# The programs dir is $programs, else an empty dir, so no caller is checked.
 check() {
   name=$1 want=$2 want_code=$3 url=$4
   shift 4
   : >"$tmp/log"
+  mkdir -p "$tmp/empty"
   rm -f "$tmp/log.rein" "$tmp/log.tries" "$tmp/log.cargo" "$tmp/log.ctries"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
@@ -205,7 +214,8 @@ check() {
     FAKE_BASE_SHA=1111111111111111111111111111111111111111 \
     FAKE_LOGIN=o FAKE_ROLE=missing \
     FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
-    FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
+    FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" \
+    REIN_PROGRAMS_DIR="${programs:-$tmp/empty}" "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
   code=$?
   out_last=$(printf '%s\n' "$out" | tail -n 1)
   case $out in
@@ -655,6 +665,15 @@ check "a virtual workspace with no member versions fails" \
   FAKE_CARGO="$VIRTUAL_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF" \
   FAKE_MEMBER_DIR="$tmp/poly-none"
 no_write "a virtual workspace with no member versions makes no tag and no install"
+
+# A rein release with a broken caller prints its caller line before released:.
+mkdir -p "$tmp/callers/caller"
+printf '%s\n' '{"name":"caller","repository":"github:o/caller"}' >"$tmp/callers/caller/package.json"
+printf 'use run from "p"\n' >"$tmp/callers/caller/main.rein"
+programs="$tmp/callers" check "a rein release prints the broken caller line" \
+  'caller broken: caller https://github.com/o/caller/issues/3' 0 "$PR" FAKE_CHECK=error
+programs=
+last_is "the released line stays last after the caller lines" "released: v0.15.0"
 
 if [ "$fail" = 0 ]; then
   echo "all release checks passed"
