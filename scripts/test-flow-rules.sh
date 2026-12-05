@@ -679,6 +679,17 @@ expect "the release step names the script and its two lines" \
 expect "the release step reads the last line the script prints" \
   'LAST line the script prints' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
+# The install and the caller checks can outlast the 120 s tool default, so the
+# release lines get a 10 minute command timeout. The JSON holds each line break
+# as \n, which sed turns into a space before the sentence is searched for.
+out=$(rein step --root . --json --input pr=PR --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
+  --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" | sed 's/\\n/ /g')
+case $out in
+  *'Run these two lines with a command timeout of at least 10 minutes (600000 ms in a Bash tool), and nothing else:'*)
+    echo "ok   the release step sets a 10 minute command timeout" ;;
+  *) echo "FAIL the release step sets no 10 minute command timeout: $out"; fail=1 ;;
+esac
 for outcome in deleted skipped failed; do
   expect "a $outcome branch step is followed by the release step" \
     "\"key\":\"$MO.release>$MO/release_program.done\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \

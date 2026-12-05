@@ -25,7 +25,8 @@ export default async function releaseProgram({ pr }: Input) {
     repo whose workflow publishes on v* tags (Cargo version, installed with
     cargo install from the tag). It tags the merge commit as v<version>, then
     installs that release. It skips any other repo, and a tag that exists.
-    Run these two lines, and nothing else:
+    Run these two lines with a command timeout of at least 10 minutes
+    (600000 ms in a Bash tool), and nothing else:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
       bash "$P/scripts/release-rein-program.sh" "${pr}"
     Answer outcome with the first word of the LAST line the script prints,
