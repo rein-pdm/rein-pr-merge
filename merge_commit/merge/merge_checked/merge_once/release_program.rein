@@ -30,7 +30,12 @@ export default async function releaseProgram({ pr }: Input) {
     Answer outcome with the first word of the LAST line the script prints,
     not the first line: released, skipped or failed. If the permission layer
     refuses the script, answer failed. Do not run any other command to tag
-    or install, and do not retry.`);
+    or install, and do not retry. If the release installed a new version of
+    a program this run or its caller runs, the next answer may fail with
+    "the program changed". The merge is done, so never merge again: stop
+    that run and start pr-merge again on the same PR. It takes the merged
+    path, finds the tag at this merge commit, records released, and finishes
+    the after-merge steps, which each post once.`);
 
   if (done.outcome === "released") {
     return pinReadme(pr=pr);
