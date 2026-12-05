@@ -10,15 +10,22 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 case "$*" in
   "issue list "*) [ -z "$FAIL_LIST" ] || { echo "HTTP 500" >&2; exit 1; }; cat "$FAKE_DIR/issues.json" ;;
+  "api user"*) [ -z "$FAIL_USER" ] || { echo "HTTP 500" >&2; exit 1; }; echo me ;;
+  "api --paginate "*) [ -z "$FAIL_COMMENTS" ] || { echo "HTTP 500" >&2; exit 1; }; cat "$FAKE_DIR/comments.json" ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
 chmod +x "$tmp/bin/gh"
 
 PR=https://github.com/o/r/pull/12
-# find <pr-ref>: run follow-up-issue.sh with the stub gh. Sets out and code.
+# find_issue <pr-ref>: run follow-up-issue.sh with the stub gh. Sets out and code.
 find_issue() {
   out=$(PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" bash scripts/follow-up-issue.sh "$1" 2>/dev/null)
+  code=$?
+}
+# link <pr-ref> <issue-url>: run link-comment.sh with the stub gh. Sets out and code.
+link() {
+  out=$(PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" bash scripts/link-comment.sh "$1" "$2" 2>/dev/null)
   code=$?
 }
 check() {
@@ -73,5 +80,51 @@ check "a bad ref exits 2" "" 2
 out=$(PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" bash scripts/follow-up-issue.sh 2>/dev/null)
 code=$?
 check "no ref exits 2" "" 2
+
+# link-comment.sh: a 🤖 comment of the login that links the issue is present.
+ISSUE=https://github.com/o/r/issues/7
+cat >"$tmp/comments.json" <<'JSON'
+[{"user":{"login":"me"},"body":"🤖 Tracked in https://github.com/o/r/issues/7"}]
+JSON
+link "$PR" "$ISSUE"
+check "a 🤖 comment of the login that links the issue is present" "present" 0
+
+printf '%s\n' '[{"user":{"login":"me"},"body":"Tracked in https://github.com/o/r/issues/7"}]' >"$tmp/comments.json"
+link "$PR" "$ISSUE"
+check "a comment without 🤖 at its start is absent" "absent" 0
+
+printf '%s\n' '[{"user":{"login":"alice"},"body":"🤖 Tracked in https://github.com/o/r/issues/7"}]' >"$tmp/comments.json"
+link "$PR" "$ISSUE"
+check "another author's 🤖 comment does not count" "absent" 0
+
+printf '%s\n' '[{"user":{"login":"me"},"body":"🤖 Tracked in https://github.com/o/r/issues/70"}]' >"$tmp/comments.json"
+link "$PR" "$ISSUE"
+check "a link to issue 70 does not count for issue 7" "absent" 0
+
+printf '%s\n' '[]' >"$tmp/comments.json"
+link "$PR" "$ISSUE"
+check "no comment is absent" "absent" 0
+
+# A comment on two pages is read whole: the link is on the second page.
+printf '%s\n' '[{"user":{"login":"bob"},"body":"x"}][{"user":{"login":"me"},"body":"🤖 see https://github.com/o/r/issues/7"}]' >"$tmp/comments.json"
+link "$PR" "$ISSUE"
+check "a link on a later page counts" "present" 0
+
+out=$(PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAIL_COMMENTS=1 bash scripts/link-comment.sh "$PR" "$ISSUE" 2>/dev/null)
+code=$?
+check "an API error on the comments exits 1" "" 1
+
+out=$(PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAIL_USER=1 bash scripts/link-comment.sh "$PR" "$ISSUE" 2>/dev/null)
+code=$?
+check "an API error on the login exits 1" "" 1
+
+link "$PR" "https://github.com/o/r/pull/7"
+check "a link that is not an issue exits 2" "" 2
+
+link "$PR" "https://github.com/o/r/issues/abc"
+check "an issue link with no number exits 2" "" 2
+
+link "not-a-pr" "$ISSUE"
+check "a bad PR ref exits 2" "" 2
 
 exit $fail
