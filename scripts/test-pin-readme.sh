@@ -1,0 +1,154 @@
+#!/bin/sh
+# Offline checks of scripts/pin-readme.sh. A stub gh on PATH answers from FAKE_*
+# variables and logs each call, so no GitHub call is made.
+cd "$(dirname "$0")/.." || exit 1
+fail=0
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin"
+cat >"$tmp/bin/gh" <<'STUB'
+#!/bin/sh
+echo "$*" >>"$LOG"
+case "$*" in
+  "api repos/o/r --jq .default_branch") echo main ;;
+  "api repos/o/r/readme")
+    [ "$FAKE_README" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    [ "$FAKE_README" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    printf '{"path":"README.md","sha":"r1","content":"%s"}\n' \
+      "$(base64 <"$FAKE_README_FILE" | tr -d '\n')" ;;
+  "api repos/o/r/git/ref/heads/docs/pin-"*)
+    [ "$FAKE_BRANCH" = exists ] && { echo '{}'; exit 0; }
+    [ "$FAKE_BRANCH" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  "api repos/o/r/git/ref/heads/main --jq .object.sha") echo "$FAKE_HEAD" ;;
+  "api -X POST repos/o/r/git/refs "*)
+    [ "$FAKE_REF" = fail ] && { echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; }
+    echo '{}' ;;
+  "api -X PUT repos/o/r/contents/README.md --input "*)
+    [ "$FAKE_PUT" = fail ] && { echo "gh: HTTP 409" >&2; exit 1; }
+    sed -n 's/.*"content":"\([^"]*\)".*/\1/p' "$6" | base64 -d >"$LOG.readme"
+    grep -o '"branch":"[^"]*"' "$6" >"$LOG.branch"
+    echo '{}' ;;
+  "api -X POST repos/o/r/pulls --input "*)
+    [ "$FAKE_PR" = fail ] && { echo "gh: HTTP 422" >&2; exit 1; }
+    cp "$6" "$LOG.pr"
+    echo "https://github.com/o/r/pull/91" ;;
+  *) echo "unexpected call: $*" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/bin/gh"
+
+# README.md of the default branch: one pin in backticks, or a pin of another
+# repo, or no pin line.
+printf '# r\n\nInstall: `rein install -g github:o/r#v0.1.0`\n\nUse it.\n' >"$tmp/old.md"
+printf '# r\n\nInstall: `rein install -g github:o/r#v0.2.0`\n' >"$tmp/same.md"
+printf '# r\n\nInstall: `rein install -g github:x/y#v0.1.0`\n' >"$tmp/other.md"
+printf '# r\n\nNo install line here.\n' >"$tmp/none.md"
+sed 's/#v0.1.0/#v0.2.0/' "$tmp/old.md" >"$tmp/expected.md"
+
+URL=https://github.com/o/r/pull/7
+
+# check <name> <text the output must hold> <exit code> <pr> <tag> [VAR=value ...]
+check() {
+  name=$1 want=$2 want_code=$3 pr=$4 tag=$5
+  shift 5
+  : >"$tmp/log"
+  rm -f "$tmp/log.readme" "$tmp/log.branch" "$tmp/log.pr"
+  out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_README=ok \
+    FAKE_README_FILE="$tmp/old.md" FAKE_BRANCH=absent FAKE_HEAD=abc123 \
+    FAKE_REF=ok FAKE_PUT=ok FAKE_PR=ok "$@" sh scripts/pin-readme.sh "$pr" "$tag" 2>&1)
+  code=$?
+  case $out in
+    *"$want"*) hit=yes ;;
+    *) hit=no ;;
+  esac
+  if [ "$hit" = yes ] && [ "$code" = "$want_code" ]; then
+    echo "ok   $name"
+  else
+    echo "FAIL $name: want '$want' exit $want_code, got exit $code: $out"
+    fail=1
+  fi
+}
+
+# no_write <name>: the last run made no POST and no PUT.
+no_write() {
+  if grep -q -e '-X POST' -e '-X PUT' "$tmp/log"; then
+    echo "FAIL $1: a write call was made"; fail=1
+  else
+    echo "ok   $1"
+  fi
+}
+
+# logged <name> <fixed text>: the last run made a call with that text.
+logged() {
+  if grep -q -F -- "$2" "$tmp/log"; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: no call with '$2'"; fail=1
+  fi
+}
+
+check "a missing tag is a usage error" 'usage: pin-readme.sh' 2 "$URL" ""
+check "a tag without v is a usage error" 'usage: pin-readme.sh' 2 "$URL" "0.2.0"
+check "a bad PR is a usage error" 'usage: pin-readme.sh' 2 not-a-pr v0.2.0
+check "owner/repo#N is read as the PR" 'opened https://github.com/o/r/pull/91' 0 \
+  o/r#7 v0.2.0
+check "a README with no pin line is skipped" 'skipped: no pin' 0 "$URL" v0.2.0 \
+  FAKE_README_FILE="$tmp/none.md"
+no_write "a README with no pin makes no write"
+check "a pin of another repo is not this repo's pin" 'skipped: no pin' 0 "$URL" \
+  v0.2.0 FAKE_README_FILE="$tmp/other.md"
+check "a repo with no README is skipped" 'skipped: no pin' 0 "$URL" v0.2.0 \
+  FAKE_README=missing
+check "a README read error fails" 'failed: read README' 0 "$URL" v0.2.0 \
+  FAKE_README=error
+no_write "a failed README read makes no write"
+check "a pin already at the tag is skipped" 'skipped: pin already v0.2.0' 0 "$URL" \
+  v0.2.0 FAKE_README_FILE="$tmp/same.md"
+no_write "a pin already at the tag makes no write"
+check "an existing pin branch is skipped" 'skipped: branch exists' 0 "$URL" v0.2.0 \
+  FAKE_BRANCH=exists
+no_write "an existing pin branch makes no write"
+check "a branch read error fails" 'failed: read branch docs/pin-v0.2.0' 0 "$URL" \
+  v0.2.0 FAKE_BRANCH=error
+no_write "a failed branch read makes no write"
+check "a failed branch create fails" 'failed: create docs/pin-v0.2.0' 0 "$URL" \
+  v0.2.0 FAKE_REF=fail
+check "a failed README commit fails" 'failed: commit README.md' 0 "$URL" v0.2.0 \
+  FAKE_PUT=fail
+check "a failed PR open fails" 'failed: open PR' 0 "$URL" v0.2.0 FAKE_PR=fail
+
+check "a pin is opened as a PR" 'opened https://github.com/o/r/pull/91' 0 "$URL" \
+  v0.2.0
+logged "the branch is made from the default head" \
+  '-X POST repos/o/r/git/refs -f ref=refs/heads/docs/pin-v0.2.0 -f sha=abc123'
+logged "the PR is opened" 'repos/o/r/pulls --input'
+if cmp -s "$tmp/log.readme" "$tmp/expected.md"; then
+  echo "ok   only the pin line changes in README.md"
+else
+  echo "FAIL only the pin line changes in README.md"; fail=1
+fi
+if grep -q '"branch":"docs/pin-v0.2.0"' "$tmp/log.branch"; then
+  echo "ok   the commit goes on the pin branch"
+else
+  echo "FAIL the commit goes on the pin branch"; fail=1
+fi
+if grep -q '"title":"docs(readme): pin the install to v0.2.0"' "$tmp/log.pr" &&
+  grep -q '## Why' "$tmp/log.pr" &&
+  grep -q 'Generated with \[Claude Code\]' "$tmp/log.pr"; then
+  echo "ok   the PR has its title, a Why section and the footer"
+else
+  echo "FAIL the PR has its title, a Why section and the footer"; fail=1
+fi
+if grep -q 'package.json' "$tmp/log"; then
+  echo "FAIL package.json is never read or written"; fail=1
+else
+  echo "ok   package.json is never read or written"
+fi
+
+if [ "$fail" = 0 ]; then
+  echo "all pin checks passed"
+else
+  echo "pin checks failed"
+fi
+exit "$fail"

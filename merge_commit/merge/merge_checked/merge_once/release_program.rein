@@ -1,3 +1,5 @@
+import { pinReadme } from "./release_program/pin_readme";
+
 interface Input {
   /** The link of the merged pull request whose program is released. */
   pr: string;
@@ -29,6 +31,10 @@ export default async function releaseProgram({ pr }: Input) {
     not the first line: released, skipped or failed. If the permission layer
     refuses the script, answer failed. Do not run any other command to tag
     or install, and do not retry.`);
+
+  if (done.outcome === "released") {
+    return pinReadme(pr=pr);
+  }
 
   return `Return: the release of ${pr} is ${done.outcome}. Answer outcome with
     the value you set in the step before. The merge stands.`;

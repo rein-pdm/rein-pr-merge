@@ -1,0 +1,30 @@
+interface Input {
+  /** The link of the merged pull request whose program was released. */
+  pr: string;
+}
+
+interface Pin {
+  /** The last line the pin script printed, or "-" when it printed none. */
+  line: string;
+}
+
+/**
+ * Open the PR that moves the README install pin of a released Rein program to
+ * the new tag, with its bundled script. The answer is recorded only: a failed
+ * pin never stops or undoes the release or the merge.
+ */
+export default async function pinReadme({ pr }: Input) {
+  /** What did the pin script print on its last line? */
+  const pin: Pin = await request(`Run the bundled script that opens the PR
+    which moves the README install pin of ${pr} to the new release. Take the
+    tag from the last line the release script printed: the word after
+    released:, such as v0.27.0. Run these two lines, and nothing else:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/pin-readme.sh" "${pr}" <tag>
+    Answer line with the last line the script prints, as it is. If the
+    permission layer refuses the script, answer line with "-". Do not run any
+    other command, and do not retry.`);
+
+  return `Return: the release of ${pr} is released, and its pin is recorded.
+    Answer outcome with the value you set for done. The merge stands.`;
+}

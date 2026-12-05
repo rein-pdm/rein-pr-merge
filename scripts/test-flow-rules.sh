@@ -597,6 +597,8 @@ expect "a refused permission on the branch step answers failed, no retry" \
   --answer "$MERGED" --answer "$M.merge_after=false"
 RL_DONE="$MO.release>$MO/release_program.done={\"outcome\":\"released\"}"
 RL="$MO.release={\"outcome\":\"released\"}"
+# A released outcome runs the pin step first. Its answer is recorded only.
+PIN="$MO/release_program/pin_readme.pin={\"line\":\"released: v0.15.0\"}"
 # The release step runs right after the branch step, before the release
 # question, and its answer is recorded only: each outcome goes on to it.
 expect "the branch step is followed by the release step" \
@@ -621,16 +623,16 @@ for rel in released skipped failed; do
     "\"key\":\"$REC_FIRST\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\"}" \
-    --answer "$MO.release={\"outcome\":\"$rel\"}"
+    --answer "$PIN" --answer "$MO.release={\"outcome\":\"$rel\"}"
 done
 expect "a released outcome makes the new release in the after-merge copies" \
   'merged, with a new release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
-  --answer "$RL_DONE" --answer "$RL" --answer "$RDONE" --answer "$REC" --answer "$TK"
+  --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$RDONE" --answer "$REC" --answer "$TK"
 expect "a released program is already installed by the release step" \
   'already installed this release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
-  --answer "$RL_DONE" --answer "$RL" --answer "$RDONE" --answer "$REC" --answer "$TK"
+  --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$RDONE" --answer "$REC" --answer "$TK"
 for rel in skipped failed; do
   expect "a $rel release changes no installed tool" \
     'Change no installed' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
