@@ -117,8 +117,10 @@ for caller in "${callers[@]}"; do
     fi
   fi
   gh_limit "$name" || continue
+  # The plain list, not --search: the search index lags, so a quick rerun
+  # would miss the issue it just opened and open a second one.
   if ! listed="$(timeout "$limit" gh issue list -R "$repo" --state open \
-    --search "$title in:title" --json url,title 2>"$err")"; then
+    --limit 1000 --json url,title 2>"$err")"; then
     echo "caller check failed: $name gh issue list failed: $(tr '\n' ' ' <"$err")"
     continue
   fi
