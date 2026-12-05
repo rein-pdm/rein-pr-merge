@@ -7,7 +7,7 @@
 # listed PR is skipped without a read or an update.
 # Prints one line, "started: log <path>", and returns at once. The work runs
 # detached and writes one line per PR to the log:
-#   updated: #N | conflict: #N | skipped: #N listed | skipped: #N conflicts
+#   updated: #N | conflict: #N | skipped: #N listed
 #   skipped: #N unknown mergeable | skipped: #N other author | failed: #N <reason>
 # then "done: base <branch>", or "failed: error at line N" on an API error.
 # A failed update never fails the caller: GitHub refuses a PR with conflicts.
@@ -23,8 +23,12 @@ if [[ -n "$skip" && ! "$skip" =~ ^[0-9]+([ ,]+[0-9]+)*$ ]]; then
   echo "usage: update-base-children.sh <pr-url | owner/repo#N> [skip numbers]" >&2
   exit 2
 fi
-read -ra skip_nums <<<"${skip//,/ }"
-skip="${skip_nums[*]:-}"
+if [[ -n "$skip" ]]; then
+  read -ra skip_nums <<<"${skip//,/ }"
+  # Strip leading zeros so an entry such as "05" matches PR 5.
+  for i in "${!skip_nums[@]}"; do skip_nums[$i]=$((10#${skip_nums[$i]})); done
+  skip="${skip_nums[*]:-}"
+fi
 
 if [[ "${UPDATE_BASE_CHILDREN_WORKER:-}" != 1 ]]; then
   # Logs older than 7 days are removed, so they do not pile up.
