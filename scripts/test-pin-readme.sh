@@ -22,8 +22,10 @@ case "$*" in
       "$(base64 <"$FAKE_README_FILE" | tr -d '\n')" ;;
   "api repos/o/r/contents/README.md?ref=docs/pin-"*)
     [ "$FAKE_BRANCH_README" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
-    printf '{"path":"README.md","sha":"b1","content":"%s"}\n' \
-      "$(base64 <"$FAKE_BRANCH_README_FILE" | tr -d '\n')" ;;
+    src=$FAKE_BRANCH_README_FILE sha=b1
+    [ -f "$LOG.conflicted" ] && { src=$FAKE_RETRY_README_FILE sha=b2; }
+    printf '{"path":"README.md","sha":"%s","content":"%s"}\n' "$sha" \
+      "$(base64 <"$src" | tr -d '\n')" ;;
   "api repos/o/r/pulls?state=open&head=o:docs/pin-"*) echo "$FAKE_OPEN_PR" ;;
   "api repos/o/r/git/ref/heads/docs/pin-"*)
     [ "$FAKE_BRANCH" = exists ] && { echo '{}'; exit 0; }
@@ -35,6 +37,9 @@ case "$*" in
     [ "$FAKE_REF" = fail ] && { echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; }
     echo '{}' ;;
   "api -X PUT repos/o/r/contents/README.md --input "*)
+    if [ "$FAKE_PUT" = conflict_once ] && [ ! -f "$LOG.conflicted" ]; then
+      : >"$LOG.conflicted"; echo "gh: HTTP 409" >&2; exit 1
+    fi
     [ "$FAKE_PUT" = fail ] && { echo "gh: HTTP 409" >&2; exit 1; }
     cp "$6" "$LOG.put"
     sed -n 's/.*"content":"\([^"]*\)".*/\1/p' "$6" | base64 -d >"$LOG.readme"
@@ -58,6 +63,9 @@ printf '# r\n\nNo install line here.\n' >"$tmp/none.md"
 sed 's/#v0.1.0/#v0.2.0/' "$tmp/old.md" >"$tmp/expected.md"
 # A tag followed by a comma, and a repo part in other case.
 printf '# r\n\nInstall: rein install -g github:o/r#v0.1.0, then use it.\n' >"$tmp/comma.md"
+# The README read again after a 409: its text changed after the first read.
+printf '# r\n\nChanged after the first read.\n\nInstall: `rein install -g github:o/r#v0.1.0`\n\nUse it.\n' >"$tmp/changed.md"
+sed 's/#v0.1.0/#v0.2.0/' "$tmp/changed.md" >"$tmp/changed-expected.md"
 printf '# r\n\nInstall: rein install -g github:O/R#v0.1.0\n' >"$tmp/upper.md"
 
 URL=https://github.com/o/r/pull/7
@@ -67,10 +75,12 @@ check() {
   name=$1 want=$2 want_code=$3 pr=$4 tag=$5
   shift 5
   : >"$tmp/log"
-  rm -f "$tmp/log.readme" "$tmp/log.branch" "$tmp/log.pr" "$tmp/log.put"
+  rm -f "$tmp/log.readme" "$tmp/log.branch" "$tmp/log.pr" "$tmp/log.put" \
+    "$tmp/log.conflicted"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_README=ok \
     FAKE_README_FILE="$tmp/old.md" FAKE_BRANCH=absent FAKE_HEAD=abc123 \
     FAKE_REF=ok FAKE_PUT=ok FAKE_PR=ok FAKE_REIN_JSON=ok FAKE_OPEN_PR= \
+    FAKE_RETRY_README_FILE="$tmp/old.md" \
     FAKE_BRANCH_README=ok FAKE_BRANCH_README_FILE="$tmp/old.md" \
     "$@" bash scripts/pin-readme.sh "$pr" "$tag" 2>&1)
   code=$?
@@ -90,6 +100,15 @@ check() {
 no_write() {
   if grep -q -e '-X POST' -e '-X PUT' "$tmp/log"; then
     echo "FAIL $1: a write call was made"; fail=1
+  else
+    echo "ok   $1"
+  fi
+}
+
+# no_put <name>: the last run made no PUT.
+no_put() {
+  if grep -q -e '-X PUT' "$tmp/log"; then
+    echo "FAIL $1: a PUT was made"; fail=1
   else
     echo "ok   $1"
   fi
@@ -167,6 +186,29 @@ if grep -q '"head":"docs/pin-v0.2.0"' "$tmp/log.pr"; then
 else
   echo "FAIL the PR is opened from the branch with the pin"; fail=1
 fi
+check "a README conflict reads the README again and opens the PR" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_PUT=conflict_once \
+  FAKE_RETRY_README_FILE="$tmp/changed.md"
+if [ "$(grep -c -e '-X PUT' "$tmp/log")" = 2 ]; then
+  echo "ok   a README conflict is retried once"
+else
+  echo "FAIL a README conflict is retried once"; fail=1
+fi
+logged "the README is read again on the pin branch" \
+  'repos/o/r/contents/README.md?ref=docs/pin-v0.2.0'
+if grep -q '"sha":"b2"' "$tmp/log.put"; then
+  echo "ok   the retried pin commit uses the sha of the fresh read"
+else
+  echo "FAIL the retried pin commit uses the sha of the fresh read"; fail=1
+fi
+if cmp -s "$tmp/log.readme" "$tmp/changed-expected.md"; then
+  echo "ok   the retried pin commit moves only the pin of the fresh read"
+else
+  echo "FAIL the retried pin commit moves only the pin of the fresh read"; fail=1
+fi
+check "a README conflict whose fresh read has no pin fails" \
+  'failed: commit README.md: no pin in README.md on docs/pin-v0.2.0' 0 "$URL" \
+  v0.2.0 FAKE_PUT=conflict_once FAKE_RETRY_README_FILE="$tmp/none.md"
 check "a branch README read error fails" \
   'failed: read README.md on docs/pin-v0.2.0' 0 "$URL" v0.2.0 FAKE_BRANCH=exists \
   FAKE_BRANCH_README=error
@@ -190,6 +232,11 @@ check "a failed README commit fails" 'failed: commit README.md' 0 "$URL" v0.2.0 
   FAKE_PUT=fail
 logged "a failed README commit deletes the branch it made" \
   '-X DELETE repos/o/r/git/refs/heads/docs/pin-v0.2.0'
+if [ "$(grep -c -e '-X PUT' "$tmp/log")" = 2 ]; then
+  echo "ok   a README conflict twice makes no third PUT"
+else
+  echo "FAIL a README conflict twice makes no third PUT"; fail=1
+fi
 check "a failed PR open fails" 'failed: open PR' 0 "$URL" v0.2.0 FAKE_PR=fail
 if grep -q -- '-X DELETE' "$tmp/log"; then
   echo "FAIL a failed PR open keeps its branch"; fail=1

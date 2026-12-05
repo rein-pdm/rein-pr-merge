@@ -94,7 +94,7 @@ if [[ "$old" == "$tag" ]]; then
 fi
 
 # Commits the README file $1 over blob $2 on the pin branch.
-put_readme() {
+put_readme_once() {
   node -e '
     const fs = require("fs");
     const [file, sha, branch, message] = process.argv.slice(1);
@@ -103,6 +103,25 @@ put_readme() {
   ' "$1" "$2" "$branch" "docs(readme): pin the install to $tag" >"$tmp/put.json" &&
     gh api -X PUT "repos/$repo/contents/$path" --input "$tmp/put.json" \
       >/dev/null 2>"$errs"
+}
+
+# Commits the README file $1 over blob $2 on the pin branch. A 409 means the
+# README changed after its read: the pin moves again on a fresh read, once.
+put_readme() {
+  put_readme_once "$1" "$2" && return 0
+  grep -q 'HTTP 409' "$errs" || return 1
+  gh api "repos/$repo/contents/$path?ref=$branch" >"$tmp/retry.json" 2>"$errs" ||
+    return 1
+  local info retry_sha retry_old
+  info="$(decode "$tmp/retry.json" "$tmp/retry.md")"
+  retry_sha="$(sed -n 2p <<<"$info")"
+  retry_old="$(rewrite_pin "$tmp/retry.md" "$tmp/retry-new.md")"
+  if [[ -z "$retry_old" ]]; then
+    echo "no pin in $path on $branch" >"$errs"
+    return 1
+  fi
+  [[ "$retry_old" == "$tag" ]] && return 0
+  put_readme_once "$tmp/retry-new.md" "$retry_sha"
 }
 
 existing=""
