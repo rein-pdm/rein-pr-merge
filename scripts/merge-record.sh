@@ -84,10 +84,15 @@ def crit:
 def clean:
   exact_line("^Verdict: no critical problems\\s*$")
   and (is_self | not);
-[.[] | select(.commit_id == $head and .state == "COMMENTED"
-  and ((.user.login // "") | ascii_downcase) == $me and (crit or clean))]
-| max_by(.submitted_at) // empty
-| "\(if crit then "critical problems" else "no critical problems" end) by \(.user.login) at \(.submitted_at) (\(.html_url))"
+def verdict:
+  "\(if crit then "critical problems" else "no critical problems" end) by \(.user.login) at \(.submitted_at) (\(.html_url))";
+[.[] | select(.state == "COMMENTED"
+  and ((.user.login // "") | ascii_downcase) == $me and (crit or clean))] as $counted
+| ([$counted[] | select(.commit_id == $head)] | max_by(.submitted_at)) as $at_head
+| if $at_head then $at_head | verdict
+  elif ($counted | length) > 0 then
+    ($counted | max_by(.submitted_at)) | "\(verdict) (at \(.commit_id[0:7]), before the merged head)"
+  else empty end
 '
 agent_review="unknown (could not read reviews)"
 if [[ -n "$me" && -n "$all_reviews" ]]; then

@@ -132,6 +132,15 @@ has "a lowercase clean verdict does not count" 'Agent review: none counted'
 one_review "Looks good, no verdict."
 out=$(record)
 has "a COMMENTED-only review by me prints in the latest reviews" '- me: COMMENTED at 1111111'
+one_review "Looks good, no verdict."
+out=$(record)
+has "no verdict at all says none counted" 'Agent review: none counted'
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"3333333333333333333333333333333333333333","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/r3","body":"Verdict: no critical problems"}]
+JSON
+out=$(record)
+has "a clean verdict at an earlier commit counts" 'Agent review: no critical problems by me'
+has "an earlier-commit verdict prints the note" '(at 3333333, before the merged head)'
 
 out=$(record FAIL_USER=1); code=$?
 [ "$code" = 0 ] || { echo "FAIL a failed login read exits $code, want 0"; fail=1; }
