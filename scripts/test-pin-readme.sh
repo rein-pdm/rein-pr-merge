@@ -26,6 +26,10 @@ case "$*" in
     [ -f "$LOG.conflicted" ] && { src=$FAKE_RETRY_README_FILE sha=b2; }
     printf '{"path":"README.md","sha":"%s","content":"%s"}\n' "$sha" \
       "$(base64 <"$src" | tr -d '\n')" ;;
+  "api -X POST repos/o/r/merges -f base=docs/pin-"*)
+    [ "$FAKE_MERGE" = conflict ] && { echo "gh: HTTP 409" >&2; exit 1; }
+    [ "$FAKE_MERGE" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    echo '{}' ;;
   "api repos/o/r/pulls?state=all&head=o:docs/pin-"*)
     [ -n "$FAKE_PR_STATE" ] && printf '%s\t%s\t%s\n' "$FAKE_PR_STATE" "${FAKE_PR_MERGED:--}" "$FAKE_PR_URL"
     exit 0 ;;
@@ -82,7 +86,7 @@ check() {
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_README=ok \
     FAKE_README_FILE="$tmp/old.md" FAKE_BRANCH=absent FAKE_HEAD=abc123 \
     FAKE_REF=ok FAKE_PUT=ok FAKE_PR=ok FAKE_REIN_JSON=ok FAKE_PR_STATE= \
-    FAKE_PR_URL= FAKE_PR_MERGED= \
+    FAKE_PR_URL= FAKE_PR_MERGED= FAKE_MERGE=ok \
     FAKE_RETRY_README_FILE="$tmp/old.md" \
     FAKE_BRANCH_README=ok FAKE_BRANCH_README_FILE="$tmp/old.md" \
     "$@" bash scripts/pin-readme.sh "$pr" "$tag" 2>&1)
@@ -103,6 +107,15 @@ check() {
 no_write() {
   if grep -q -e '-X POST' -e '-X PUT' "$tmp/log"; then
     echo "FAIL $1: a write call was made"; fail=1
+  else
+    echo "ok   $1"
+  fi
+}
+
+# no_put <name>: the last run made no PUT.
+no_put() {
+  if grep -q -e '-X PUT' "$tmp/log"; then
+    echo "FAIL $1: a PUT was made"; fail=1
   else
     echo "ok   $1"
   fi
@@ -223,13 +236,32 @@ fi
 check "a README conflict whose fresh read has no pin fails" \
   'failed: commit README.md: no pin in README.md on docs/pin-v0.2.0' 0 "$URL" \
   v0.2.0 FAKE_PUT=conflict_once FAKE_RETRY_README_FILE="$tmp/none.md"
+check "a reused pin branch takes the default branch in first" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_BRANCH=exists
+logged "the default branch is merged into the reused pin branch" \
+  '-X POST repos/o/r/merges -f base=docs/pin-v0.2.0 -f head=main'
+m=$(grep -n -e '-X POST repos/o/r/merges' "$tmp/log" | cut -d: -f1)
+p=$(grep -n -e '-X PUT' "$tmp/log" | cut -d: -f1)
+if [ -n "$m" ] && [ -n "$p" ] && [ "$m" -lt "$p" ]; then
+  echo "ok   the merge comes before the pin commit"
+else
+  echo "FAIL the merge comes before the pin commit"; fail=1
+fi
+check "a reused pin branch that conflicts with the default branch fails" \
+  'failed: pin branch conflicts with main' 0 "$URL" v0.2.0 FAKE_BRANCH=exists \
+  FAKE_MERGE=conflict
+no_put "a conflicting pin branch gets no pin commit"
+check "a failed merge into a reused pin branch fails" \
+  'failed: merge main into docs/pin-v0.2.0' 0 "$URL" v0.2.0 FAKE_BRANCH=exists \
+  FAKE_MERGE=error
+no_put "a failed merge gets no pin commit"
 check "a branch README read error fails" \
   'failed: read README.md on docs/pin-v0.2.0' 0 "$URL" v0.2.0 FAKE_BRANCH=exists \
   FAKE_BRANCH_README=error
-no_write "a failed branch README read makes no write"
+no_put "a failed branch README read makes no pin commit"
 check "a branch README with no pin fails" 'failed: no pin in README.md' 0 "$URL" \
   v0.2.0 FAKE_BRANCH=exists FAKE_BRANCH_README_FILE="$tmp/none.md"
-no_write "a branch README with no pin makes no write"
+no_put "a branch README with no pin makes no pin commit"
 check "a failed pin commit on an existing branch keeps the branch" \
   'failed: commit README.md' 0 "$URL" v0.2.0 FAKE_BRANCH=exists FAKE_PUT=fail
 if grep -q -- '-X DELETE' "$tmp/log"; then

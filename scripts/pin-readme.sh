@@ -8,7 +8,7 @@
 #   skipped: not a rein program | skipped: no pin | skipped: pin already <tag>
 #   skipped: pin PR open <url> | skipped: pin PR closed <url> |
 #     skipped: pin PR merged <url>
-#   failed: <reason>
+#   failed: pin branch conflicts with <default> | failed: <reason>
 # A usage error prints usage and exits 2. A failed README commit deletes the
 # branch this run made. A failed PR open leaves its branch: the next run commits
 # the pin to that branch when its README lacks the tag, then opens the PR. A
@@ -152,7 +152,17 @@ if [[ "$existing" == yes ]]; then
     fi
     exit 0
   fi
-  # No PR from the branch: the pin must be on the branch before its PR opens.
+  # No PR from the branch: the default branch comes in first, then the pin.
+  if ! gh api -X POST "repos/$repo/merges" -f "base=$branch" -f "head=$default" \
+    >/dev/null 2>"$errs"; then
+    if grep -q 'HTTP 409' "$errs"; then
+      echo "failed: pin branch conflicts with $default"
+    else
+      echo "failed: merge $default into $branch: $(tr '\n' ' ' <"$errs")"
+    fi
+    exit 0
+  fi
+  # The pin must be on the branch before its PR opens.
   if ! gh api "repos/$repo/contents/$path?ref=$branch" >"$tmp/branch.json" 2>"$errs"; then
     echo "failed: read $path on $branch: $(tr '\n' ' ' <"$errs")"
     exit 0
