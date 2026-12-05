@@ -20,17 +20,23 @@ case "$*" in
     [ "$FAKE_README" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     printf '{"path":"README.md","sha":"r1","content":"%s"}\n' \
       "$(base64 <"$FAKE_README_FILE" | tr -d '\n')" ;;
+  "api repos/o/r/contents/README.md?ref=docs/pin-"*)
+    [ "$FAKE_BRANCH_README" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    printf '{"path":"README.md","sha":"b1","content":"%s"}\n' \
+      "$(base64 <"$FAKE_BRANCH_README_FILE" | tr -d '\n')" ;;
   "api repos/o/r/pulls?state=open&head=o:docs/pin-"*) echo "$FAKE_OPEN_PR" ;;
   "api repos/o/r/git/ref/heads/docs/pin-"*)
     [ "$FAKE_BRANCH" = exists ] && { echo '{}'; exit 0; }
     [ "$FAKE_BRANCH" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   "api repos/o/r/git/ref/heads/main --jq .object.sha") echo "$FAKE_HEAD" ;;
+  "api -X DELETE repos/o/r/git/refs/heads/docs/pin-"*) echo '{}' ;;
   "api -X POST repos/o/r/git/refs "*)
     [ "$FAKE_REF" = fail ] && { echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; }
     echo '{}' ;;
   "api -X PUT repos/o/r/contents/README.md --input "*)
     [ "$FAKE_PUT" = fail ] && { echo "gh: HTTP 409" >&2; exit 1; }
+    cp "$6" "$LOG.put"
     sed -n 's/.*"content":"\([^"]*\)".*/\1/p' "$6" | base64 -d >"$LOG.readme"
     grep -o '"branch":"[^"]*"' "$6" >"$LOG.branch"
     echo '{}' ;;
@@ -61,10 +67,11 @@ check() {
   name=$1 want=$2 want_code=$3 pr=$4 tag=$5
   shift 5
   : >"$tmp/log"
-  rm -f "$tmp/log.readme" "$tmp/log.branch" "$tmp/log.pr"
+  rm -f "$tmp/log.readme" "$tmp/log.branch" "$tmp/log.pr" "$tmp/log.put"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_README=ok \
     FAKE_README_FILE="$tmp/old.md" FAKE_BRANCH=absent FAKE_HEAD=abc123 \
     FAKE_REF=ok FAKE_PUT=ok FAKE_PR=ok FAKE_REIN_JSON=ok FAKE_OPEN_PR= \
+    FAKE_BRANCH_README=ok FAKE_BRANCH_README_FILE="$tmp/old.md" \
     "$@" bash scripts/pin-readme.sh "$pr" "$tag" 2>&1)
   code=$?
   case $out in
@@ -125,17 +132,54 @@ check "an existing pin branch with an open PR is skipped" \
   'skipped: pin PR open https://github.com/o/r/pull/77' 0 "$URL" v0.2.0 \
   FAKE_BRANCH=exists FAKE_OPEN_PR=https://github.com/o/r/pull/77
 no_write "an existing pin branch with an open PR makes no write"
-check "an existing pin branch with no open PR gets its PR" \
-  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_BRANCH=exists
+check "an existing pin branch with the tag in its README gets its PR" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_BRANCH=exists \
+  FAKE_BRANCH_README_FILE="$tmp/same.md"
 if grep -q -e '-X POST repos/o/r/git/refs' -e '-X PUT' "$tmp/log"; then
-  echo "FAIL an existing pin branch is not made or committed again"; fail=1
+  echo "FAIL an existing pin branch with the tag is not committed again"; fail=1
 else
-  echo "ok   an existing pin branch is not made or committed again"
+  echo "ok   an existing pin branch with the tag is not committed again"
 fi
 if grep -q '"head":"docs/pin-v0.2.0"' "$tmp/log.pr"; then
   echo "ok   the PR is opened from the existing branch"
 else
   echo "FAIL the PR is opened from the existing branch"; fail=1
+fi
+check "an existing pin branch without the tag gets the pin and its PR" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_BRANCH=exists
+if grep -q -- '-X POST repos/o/r/git/refs' "$tmp/log"; then
+  echo "FAIL an existing pin branch is not made again"; fail=1
+else
+  echo "ok   an existing pin branch is not made again"
+fi
+if grep -q '"sha":"b1"' "$tmp/log.put"; then
+  echo "ok   the pin commit uses the sha of the branch README"
+else
+  echo "FAIL the pin commit uses the sha of the branch README"; fail=1
+fi
+if cmp -s "$tmp/log.readme" "$tmp/expected.md"; then
+  echo "ok   the pin commit moves only the pin on the branch"
+else
+  echo "FAIL the pin commit moves only the pin on the branch"; fail=1
+fi
+if grep -q '"head":"docs/pin-v0.2.0"' "$tmp/log.pr"; then
+  echo "ok   the PR is opened from the branch with the pin"
+else
+  echo "FAIL the PR is opened from the branch with the pin"; fail=1
+fi
+check "a branch README read error fails" \
+  'failed: read README.md on docs/pin-v0.2.0' 0 "$URL" v0.2.0 FAKE_BRANCH=exists \
+  FAKE_BRANCH_README=error
+no_write "a failed branch README read makes no write"
+check "a branch README with no pin fails" 'failed: no pin in README.md' 0 "$URL" \
+  v0.2.0 FAKE_BRANCH=exists FAKE_BRANCH_README_FILE="$tmp/none.md"
+no_write "a branch README with no pin makes no write"
+check "a failed pin commit on an existing branch keeps the branch" \
+  'failed: commit README.md' 0 "$URL" v0.2.0 FAKE_BRANCH=exists FAKE_PUT=fail
+if grep -q -- '-X DELETE' "$tmp/log"; then
+  echo "FAIL a failed pin commit on an existing branch deletes nothing"; fail=1
+else
+  echo "ok   a failed pin commit on an existing branch deletes nothing"
 fi
 check "a branch read error fails" 'failed: read branch docs/pin-v0.2.0' 0 "$URL" \
   v0.2.0 FAKE_BRANCH=error
@@ -144,7 +188,14 @@ check "a failed branch create fails" 'failed: create docs/pin-v0.2.0' 0 "$URL" \
   v0.2.0 FAKE_REF=fail
 check "a failed README commit fails" 'failed: commit README.md' 0 "$URL" v0.2.0 \
   FAKE_PUT=fail
+logged "a failed README commit deletes the branch it made" \
+  '-X DELETE repos/o/r/git/refs/heads/docs/pin-v0.2.0'
 check "a failed PR open fails" 'failed: open PR' 0 "$URL" v0.2.0 FAKE_PR=fail
+if grep -q -- '-X DELETE' "$tmp/log"; then
+  echo "FAIL a failed PR open keeps its branch"; fail=1
+else
+  echo "ok   a failed PR open keeps its branch"
+fi
 
 check "a pin followed by a comma moves its tag only" \
   'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_README_FILE="$tmp/comma.md"

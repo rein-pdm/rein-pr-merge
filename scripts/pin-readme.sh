@@ -8,9 +8,10 @@
 #   skipped: not a rein program | skipped: no pin | skipped: pin already <tag>
 #   skipped: pin PR open <url>
 #   failed: <reason>
-# A usage error prints usage and exits 2. A failed PR open leaves its branch; the
-# next run opens the PR from that branch when no PR is open from it.
-set -euo pipefail
+# A usage error prints usage and exits 2. A failed README commit deletes the
+# branch this run made. A failed PR open leaves its branch: the next run commits
+# the pin to that branch when its README lacks the tag, then opens the PR.
+set -Eeuo pipefail
 
 errs="$(mktemp)"
 tmp="$(mktemp -d)"
@@ -44,37 +45,45 @@ if ! readme="$(gh api "repos/$repo/readme" 2>"$errs")"; then
   exit 0
 fi
 printf '%s\n' "$readme" >"$tmp/readme.json"
-# Decodes the README to readme.md and prints its path and blob sha.
-info="$(node -e '
-  const fs = require("fs");
-  const [json, out] = process.argv.slice(1);
-  const j = JSON.parse(fs.readFileSync(json, "utf8"));
-  fs.writeFileSync(out, Buffer.from(j.content, "base64"));
-  console.log(j.path);
-  console.log(j.sha);
-' "$tmp/readme.json" "$tmp/readme.md")"
+# Decodes a contents JSON file $1 to the README file $2 and prints its path and
+# blob sha.
+decode() {
+  node -e '
+    const fs = require("fs");
+    const [json, out] = process.argv.slice(1);
+    const j = JSON.parse(fs.readFileSync(json, "utf8"));
+    fs.writeFileSync(out, Buffer.from(j.content, "base64"));
+    console.log(j.path);
+    console.log(j.sha);
+  ' "$1" "$2"
+}
+info="$(decode "$tmp/readme.json" "$tmp/readme.md")"
 path="$(sed -n 1p <<<"$info")"
 readme_sha="$(sed -n 2p <<<"$info")"
 
-# Prints the tag of the first pin line, or nothing. When it names another tag,
-# writes new.md with every pin of that repo moved to $tag. The repo part matches
-# in any case; the tag is [0-9A-Za-z.+-] and never ends with a dot.
-old="$(node -e '
-  const fs = require("fs");
-  const [repo, tag, src, dst] = process.argv.slice(1);
-  const text = fs.readFileSync(src, "utf8");
-  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const word = (s) => esc(s).replace(/[a-zA-Z]/g, (c) => "[" + c.toLowerCase() + c.toUpperCase() + "]");
-  const pat = esc("rein install -g github:") + word(repo) +
-    "#(v[0-9][0-9A-Za-z+-]*(?:\\.[0-9A-Za-z+-]+)*)";
-  const m = new RegExp(pat).exec(text);
-  if (!m) process.exit(0);
-  console.log(m[1]);
-  if (m[1] !== tag) {
-    fs.writeFileSync(dst, text.replace(new RegExp(pat, "g"), (s, t) =>
-      t === m[1] ? s.slice(0, s.length - t.length) + tag : s));
-  }
-' "$repo" "$tag" "$tmp/readme.md" "$tmp/new.md")"
+# Prints the tag of the first pin line of README file $1, or nothing. When it
+# names another tag, writes file $2 with every pin of that repo moved to $tag.
+# The repo part matches in any case; the tag is [0-9A-Za-z.+-] and never ends
+# with a dot.
+rewrite_pin() {
+  node -e '
+    const fs = require("fs");
+    const [repo, tag, src, dst] = process.argv.slice(1);
+    const text = fs.readFileSync(src, "utf8");
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const word = (s) => esc(s).replace(/[a-zA-Z]/g, (c) => "[" + c.toLowerCase() + c.toUpperCase() + "]");
+    const pat = esc("rein install -g github:") + word(repo) +
+      "#(v[0-9][0-9A-Za-z+-]*(?:\\.[0-9A-Za-z+-]+)*)";
+    const m = new RegExp(pat).exec(text);
+    if (!m) process.exit(0);
+    console.log(m[1]);
+    if (m[1] !== tag) {
+      fs.writeFileSync(dst, text.replace(new RegExp(pat, "g"), (s, t) =>
+        t === m[1] ? s.slice(0, s.length - t.length) + tag : s));
+    }
+  ' "$repo" "$tag" "$1" "$2"
+}
+old="$(rewrite_pin "$tmp/readme.md" "$tmp/new.md")"
 if [[ -z "$old" ]]; then
   echo "skipped: no pin"
   exit 0
@@ -83,6 +92,18 @@ if [[ "$old" == "$tag" ]]; then
   echo "skipped: pin already $tag"
   exit 0
 fi
+
+# Commits the README file $1 over blob $2 on the pin branch.
+put_readme() {
+  node -e '
+    const fs = require("fs");
+    const [file, sha, branch, message] = process.argv.slice(1);
+    const content = fs.readFileSync(file).toString("base64");
+    process.stdout.write(JSON.stringify({ message, content, sha, branch }));
+  ' "$1" "$2" "$branch" "docs(readme): pin the install to $tag" >"$tmp/put.json" &&
+    gh api -X PUT "repos/$repo/contents/$path" --input "$tmp/put.json" \
+      >/dev/null 2>"$errs"
+}
 
 existing=""
 if gh api "repos/$repo/git/ref/heads/$branch" >/dev/null 2>"$errs"; then
@@ -103,23 +124,34 @@ if [[ "$existing" == yes ]]; then
     echo "skipped: pin PR open $open_pr"
     exit 0
   fi
+  # No PR is open: the pin must be on the branch before its PR opens.
+  if ! gh api "repos/$repo/contents/$path?ref=$branch" >"$tmp/branch.json" 2>"$errs"; then
+    echo "failed: read $path on $branch: $(tr '\n' ' ' <"$errs")"
+    exit 0
+  fi
+  info="$(decode "$tmp/branch.json" "$tmp/branch.md")"
+  branch_sha="$(sed -n 2p <<<"$info")"
+  branch_old="$(rewrite_pin "$tmp/branch.md" "$tmp/branch-new.md")"
+  if [[ -z "$branch_old" ]]; then
+    echo "failed: no pin in $path on $branch"
+    exit 0
+  fi
+  if [[ "$branch_old" != "$tag" ]] &&
+    ! put_readme "$tmp/branch-new.md" "$branch_sha"; then
+    echo "failed: commit $path: $(tr '\n' ' ' <"$errs")"
+    exit 0
+  fi
 else
   head="$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha 2>"$errs")" ||
     { echo "failed: read $default: $(tr '\n' ' ' <"$errs")"; exit 0; }
   gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" -f "sha=$head" \
     >/dev/null 2>"$errs" ||
     { echo "failed: create $branch: $(tr '\n' ' ' <"$errs")"; exit 0; }
-
-  node -e '
-    const fs = require("fs");
-    const [file, sha, branch, message] = process.argv.slice(1);
-    const content = fs.readFileSync(file).toString("base64");
-    process.stdout.write(JSON.stringify({ message, content, sha, branch }));
-  ' "$tmp/new.md" "$readme_sha" "$branch" "docs(readme): pin the install to $tag" \
-    >"$tmp/put.json"
-  gh api -X PUT "repos/$repo/contents/$path" --input "$tmp/put.json" \
-    >/dev/null 2>"$errs" ||
-    { echo "failed: commit $path: $(tr '\n' ' ' <"$errs")"; exit 0; }
+  if ! put_readme "$tmp/new.md" "$readme_sha"; then
+    gh api -X DELETE "repos/$repo/git/refs/heads/$branch" >/dev/null 2>&1 || true
+    echo "failed: commit $path: $(tr '\n' ' ' <"$errs")"
+    exit 0
+  fi
 fi
 
 body="## Why
