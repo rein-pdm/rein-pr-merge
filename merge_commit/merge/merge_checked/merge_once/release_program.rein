@@ -39,7 +39,9 @@ export default async function releaseProgram({ pr }: Input) {
     "the program changed". The merge is done, so never merge again: stop
     that run and start pr-merge again on the same PR. It takes the merged
     path, finds the tag at this merge commit, records released, and finishes
-    the after-merge steps, which each post once.`);
+    the after-merge steps, which each post once. After that rerun, start the
+    caller (such as pr-handling) again on the same PR, so the steps it lost
+    run again; each step posts once.`);
 
   if (done.outcome === "released") {
     return pinReadme(pr=pr);
