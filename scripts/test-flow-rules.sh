@@ -684,12 +684,18 @@ for outcome in deleted skipped failed; do
     --answer "$MO.branch={\"outcome\":\"$outcome\"}"
 done
 REC_FIRST="merge_commit/merge/after_merge.record>merge_commit/merge/after_merge/post_merge_record.check"
-for rel in released skipped failed; do
+# Only a released outcome runs the pin step, so only its walk answers $PIN.
+expect "a released release step goes to the merge record check first" \
+  "\"key\":\"$REC_FIRST\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$MO.release>$MO/release_program.done={\"outcome\":\"released\",\"line\":\"-\"}" \
+  --answer "$PIN" --answer "$MO.release={\"outcome\":\"released\",\"line\":\"-\"}"
+for rel in skipped failed; do
   expect "a $rel release step goes to the merge record check first" \
     "\"key\":\"$REC_FIRST\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
-    --answer "$PIN" --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}"
+    --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}"
 done
 expect "a released outcome makes the new release in the after-merge copies" \
   'merged, with a new release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
