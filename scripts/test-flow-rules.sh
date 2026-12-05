@@ -980,14 +980,24 @@ REL="$FREL={\"outcome\":\"skipped\",\"line\":\"-\"}"
 RET="$F.release={\"outcome\":\"skipped\",\"line\":\"-\"}"
 REL_F="$FREL={\"outcome\":\"failed\",\"line\":\"-\"}"
 RET_F="$F.release={\"outcome\":\"failed\",\"line\":\"-\"}"
+# A released release runs the pin step under finish_merged too: its answer is recorded only.
+FPIN="$F.release>$MO/release_program/pin_readme.pin"
+FPIN_OK="$FPIN={\"line\":\"opened https://github.com/o/r/pull/9\"}"
 expect "a merged PR goes to the release step first" \
   "\"key\":\"$FREL\"" $MG
 never "a merged PR never reaches the author gate" '"key":"author_gate.own_pr"' \
   "\"key\":\"$FREL\"" $MG
 never "a merged PR never reaches a merge" '"key":"merge_commit/merge/merge_checked' \
   "\"key\":\"$FREL\"" $MG
+expect "a released merged PR runs the pin step" \
+  "\"key\":\"$FPIN\"" $MG --answer "$REL_OK"
+expect "the finish_merged pin step names the pin script" \
+  '$P/scripts/pin-readme.sh' $MG --answer "$REL_OK"
+expect "a released merged PR reaches the after-merge record check after the pin" \
+  "\"key\":\"$A.record>$A/post_merge_record.check\"" $MG --answer "$REL_OK" \
+  --answer "$FPIN_OK" --answer "$RET_OK"
 expect "a released merged PR is made with a new release" \
-  'merged, with a new release' $MG --answer "$REL_OK" --answer "$RET_OK" \
+  'merged, with a new release' $MG --answer "$REL_OK" --answer "$FPIN_OK" --answer "$RET_OK" \
   --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a skipped release changes no installed tool" \
   'Change no installed' $MG --answer "$REL" --answer "$RET" --answer "$RECK" \
