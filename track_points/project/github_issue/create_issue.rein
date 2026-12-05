@@ -1,0 +1,42 @@
+import { main as issue_creation } from "issue-creation";
+import { linkIssue } from "./link_issue";
+import { skipProject } from "../skip";
+
+interface Input {
+  /** The link of the pull request to merge. */
+  pr: string;
+  /** `owner/name` of the repository of the pull request. */
+  place: string;
+  /** One line per open point, each with its review link. */
+  body: string;
+}
+
+/** The one follow-up issue of the pull request, created or reused. */
+interface Issue {
+  /** Was the issue created now? */
+  created: boolean;
+  /** Was an open issue reused, and not created? */
+  reused: boolean;
+  /** Its key: `owner/repo#number`. */
+  key: string;
+  /** Its link. */
+  url: string;
+}
+
+/**
+ * No open follow-up issue links the pull request: issue-creation creates
+ * one, or reuses one by its title, then the issue is linked once.
+ */
+export default async function createIssue({ pr, place, body }: Input) {
+  /** The follow-up issue of the pull request, created or reused. */
+  const issue: Issue = await issue_creation(kind="follow_up",
+    tracker="github", place=place, source=pr, title=`-`,
+    body=body, repos=`-`, comment=`-`);
+
+  if (!issue.created && !issue.reused) {
+    return skipProject(pr=pr, reason=`the open review points could not be
+    tracked in one follow-up issue`);
+  }
+
+  return linkIssue(pr=pr, url=issue.url);
+}
