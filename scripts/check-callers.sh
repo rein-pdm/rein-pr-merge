@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# After a Rein program release, runs rein check on each installed program that
+# imports it. A broken caller gets one open issue in its GitHub repository.
+# Usage: check-callers.sh <program-name> <version>
+# Prints one line per caller: caller ok: <name>, caller broken: <name> <url>,
+# or caller check failed: <name> <reason>. Always exits 0 after the argument
+# check, so a caller check never fails a release.
+set -uo pipefail
+
+if [[ $# -ne 2 || -z "$1" || -z "$2" ]]; then
+  echo "usage: check-callers.sh <program-name> <version>" >&2
+  exit 2
+fi
+prog="$1"
+version="$2"
+dir="${REIN_PROGRAMS_DIR:-$HOME/.config/rein/programs/npm/node_modules}"
+title="Breaks after $prog v$version"
+body="$(mktemp)"
+out="$(mktemp)"
+err="$(mktemp)"
+trap 'rm -f "$body" "$out" "$err"' EXIT
+
+for caller in "$dir"/*/; do
+  [[ -d "$caller" ]] || continue
+  name="$(basename "$caller")"
+  [[ "$name" == "$prog" ]] && continue
+  grep -rqF --include='*.rein' "from \"$prog\"" "$caller" || continue
+
+  rein check "$caller" >"$out" 2>&1
+  code=$?
+  if [[ $code -eq 0 ]] && ! grep -q 'error:' "$out"; then
+    echo "caller ok: $name"
+    continue
+  fi
+
+  # The error lines go to the issue body; the whole output when none match.
+  errors="$(grep 'error' "$out")"
+  [[ -n "$errors" ]] || errors="$(cat "$out")"
+  # The repository field: "owner/repo", "github:owner/repo" or {url: ...}.
+  repo="$(node -e '
+    const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    let r = p.repository;
+    if (r && typeof r === "object") r = r.url;
+    const m = typeof r === "string" &&
+      r.match(/^(?:github:|https:\/\/github\.com\/)?([^/\s:]+)\/([^/\s]+?)(?:\.git)?\/?$/);
+    if (!m) process.exit(1);
+    console.log(`${m[1]}/${m[2]}`);
+  ' "$caller/package.json" 2>/dev/null)" || repo=""
+  if [[ -z "$repo" ]]; then
+    echo "caller check failed: $name no GitHub repository in package.json"
+    continue
+  fi
+
+  if ! listed="$(gh issue list -R "$repo" --state open \
+    --search "$title in:title" --json url,title 2>"$err")"; then
+    echo "caller check failed: $name gh issue list failed: $(tr '\n' ' ' <"$err")"
+    continue
+  fi
+  url="$(TITLE="$title" node -e '
+    const t = process.env.TITLE;
+    const hit = JSON.parse(require("fs").readFileSync(0, "utf8")).find((i) => i.title === t);
+    if (hit) console.log(hit.url);
+  ' <<<"$listed")"
+  if [[ -z "$url" ]]; then
+    {
+      echo "Found after the release of $prog v$version. \`rein check\` fails:"
+      echo
+      echo '```text'
+      echo "$errors"
+      echo '```'
+    } >"$body"
+    if ! url="$(gh issue create -R "$repo" --title "$title" --body-file "$body" \
+      2>"$err")"; then
+      echo "caller check failed: $name gh issue create failed: $(tr '\n' ' ' <"$err")"
+      continue
+    fi
+    url="$(tail -n 1 <<<"$url")"
+  fi
+  echo "caller broken: $name $url"
+done
+exit 0
