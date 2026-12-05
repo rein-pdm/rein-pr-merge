@@ -94,6 +94,10 @@ SKIP="6, 9" run "$PR"
 has "a comma and space list skips 6" 'skipped: #6 listed'
 has "a comma and space list skips 9" 'skipped: #9 listed'
 has "the list keeps the other children" 'updated: #5'
+SKIP=05 run "$PR"
+has "a leading zero in the list matches the PR" 'skipped: #5 listed'
+no_call "a leading-zero entry gets no update call" 'pulls/5/update-branch'
+no_call "a leading-zero entry is never read" 'pulls/5 --jq .mergeable'
 SKIP=abc run "$PR"
 if [ "$code" = 2 ] && [ "${out#*usage: update-base-children.sh}" != "$out" ]; then
   echo "ok   a bad skip entry exits 2 with usage"
