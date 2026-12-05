@@ -18,7 +18,7 @@ agent=$2 model=$3 trigger=$4 why_file=$5
 [[ -z "${PR_MERGE_MODEL:-}" ]] || model=$PR_MERGE_MODEL
 here="$(cd "$(dirname "$0")" && pwd)"
 
-pv="$(gh pr view "$pr" --json state,mergedAt,mergedBy,mergeCommit,headRefOid,baseRefName,reviewDecision,latestReviews,labels)" || {
+pv="$(gh pr view "$pr" --json state,mergedAt,mergedBy,mergeCommit,headRefOid,baseRefName,reviewDecision,labels)" || {
   echo "merge-record.sh: cannot read $pr" >&2
   exit 1
 }
@@ -55,14 +55,23 @@ checks="$({
 })"
 [[ -n "$checks" ]] || checks="no CI; local gate"
 
-reviews="$(j '.latestReviews[]? | "- \(.author.login): \(.state)"')"
-[[ -n "$reviews" ]] || reviews="- none"
-
 # The counted agent review: the same rules as rein-pr-handling scripts/pr-state.sh.
 # A COMMENTED review by the authenticated login, at the head, with a verdict.
 # A failed read is "unknown", never "none counted": the record still prints.
 me="$(gh api user --jq .login 2>/dev/null | tr '[:upper:]' '[:lower:]')" || me=""
 all_reviews="$(gh api --paginate "repos/$repo/pulls/$number/reviews" 2>/dev/null | jq -s 'add // []')" || all_reviews=""
+# The latest review per login, from the REST list. latestReviews leaves out
+# COMMENTED reviews on an own PR, so it is not read.
+if [[ -z "$all_reviews" ]]; then
+  reviews="- unknown (could not read reviews)"
+elif [[ "$(jq length <<<"$all_reviews")" -eq 0 ]]; then
+  reviews="- none"
+else
+  reviews="$(jq -r 'group_by(.user.login // "" | ascii_downcase)
+    | map(max_by(.submitted_at)) | sort_by(.submitted_at)
+    | .[] | "- \(.user.login // "" | ascii_downcase): \(.state) at \(.commit_id[0:7])"' <<<"$all_reviews")" ||
+    reviews="- unknown (could not read reviews)"
+fi
 agent_rules='
 def body_lines: [(.body // "") | split("\n")[] | sub("^\\s+"; "")];
 def body_has($re): body_lines | any(test($re; "i"));

@@ -35,7 +35,7 @@ no_ci_no_reviews() {
 }
 # with_ci_and_reviews: one check run, one status, one review, one label.
 with_ci_and_reviews() {
-  echo "{$BASE,\"reviewDecision\":\"APPROVED\",\"latestReviews\":[{\"author\":{\"login\":\"alice\"},\"state\":\"APPROVED\"}],\"labels\":[{\"name\":\"ready\"}]}" >"$tmp/pr.json"
+  echo "{$BASE,\"reviewDecision\":\"APPROVED\",\"latestReviews\":[],\"labels\":[{\"name\":\"ready\"}]}" >"$tmp/pr.json"
   echo '{"check_runs":[{"name":"build","conclusion":"success","status":"completed"}]}' >"$tmp/runs.json"
   echo '{"statuses":[{"context":"ci/x","state":"failure"}]}' >"$tmp/status.json"
   # Agent review by me at the head (counted), a later one by alice (not counted).
@@ -88,7 +88,7 @@ printf '%s\n' '- version-only rule: passed' '- review verdict: https://x/1' >"$t
 out=$(record)
 has "a check run prints with its conclusion" '- build: success'
 has "a status prints with its state" '- ci/x: failure'
-has "a review prints author and state" 'alice: APPROVED'
+has "a review prints author and state" '- alice: COMMENTED at 1111111'
 has "the review decision prints" 'Review decision: APPROVED'
 has "labels print" 'Labels: ready'
 has "the why file text prints" '- version-only rule: passed'
@@ -129,6 +129,9 @@ has "a bare No critical problems. does not count" 'Agent review: none counted'
 one_review "verdict: no critical problems"
 out=$(record)
 has "a lowercase clean verdict does not count" 'Agent review: none counted'
+one_review "Looks good, no verdict."
+out=$(record)
+has "a COMMENTED-only review by me prints in the latest reviews" '- me: COMMENTED at 1111111'
 
 out=$(record FAIL_USER=1); code=$?
 [ "$code" = 0 ] || { echo "FAIL a failed login read exits $code, want 0"; fail=1; }
@@ -140,6 +143,8 @@ out=$(record FAIL_REVIEWS=1); code=$?
 has "a failed reviews read still prints the record" '🤖 Merge record'
 has "a failed reviews read says the agent review is unknown" \
   'Agent review: unknown (could not read reviews)'
+has "a failed reviews read says the latest reviews are unknown" \
+  '- unknown (could not read reviews)'
 lacks "a failed reviews read does not say none counted" 'none counted'
 
 out=$(bash scripts/merge-record.sh 2>&1); code=$?
