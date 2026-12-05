@@ -28,14 +28,14 @@ echo '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commi
 
 # no_ci_no_reviews: a merged PR with no checks, no statuses, no reviews.
 no_ci_no_reviews() {
-  echo "{$BASE,\"reviewDecision\":\"\",\"latestReviews\":[],\"labels\":[]}" >"$tmp/pr.json"
+  echo "{$BASE,\"reviewDecision\":\"\",\"labels\":[]}" >"$tmp/pr.json"
   echo '{"check_runs":[]}' >"$tmp/runs.json"
   echo '{"statuses":[]}' >"$tmp/status.json"
   echo '[]' >"$tmp/reviews.json"
 }
 # with_ci_and_reviews: one check run, one status, one review, one label.
 with_ci_and_reviews() {
-  echo "{$BASE,\"reviewDecision\":\"APPROVED\",\"latestReviews\":[{\"author\":{\"login\":\"alice\"},\"state\":\"APPROVED\"}],\"labels\":[{\"name\":\"ready\"}]}" >"$tmp/pr.json"
+  echo "{$BASE,\"reviewDecision\":\"APPROVED\",\"labels\":[{\"name\":\"ready\"}]}" >"$tmp/pr.json"
   echo '{"check_runs":[{"name":"build","conclusion":"success","status":"completed"}]}' >"$tmp/runs.json"
   echo '{"statuses":[{"context":"ci/x","state":"failure"}]}' >"$tmp/status.json"
   # Agent review by me at the head (counted), a later one by alice (not counted).
@@ -88,7 +88,7 @@ printf '%s\n' '- version-only rule: passed' '- review verdict: https://x/1' >"$t
 out=$(record)
 has "a check run prints with its conclusion" '- build: success'
 has "a status prints with its state" '- ci/x: failure'
-has "a review prints author and state" 'alice: APPROVED'
+has "a review prints author and state" '- alice: COMMENTED at 1111111'
 has "the review decision prints" 'Review decision: APPROVED'
 has "labels print" 'Labels: ready'
 has "the why file text prints" '- version-only rule: passed'
@@ -129,6 +129,44 @@ has "a bare No critical problems. does not count" 'Agent review: none counted'
 one_review "verdict: no critical problems"
 out=$(record)
 has "a lowercase clean verdict does not count" 'Agent review: none counted'
+one_review "Looks good, no verdict."
+out=$(record)
+has "a COMMENTED-only review by me prints in the latest reviews" '- me: COMMENTED at 1111111'
+has "no verdict at all says none counted" 'Agent review: none counted'
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"Alice"},"commit_id":"$HEAD","state":"APPROVED","submitted_at":"2026-11-25T08:00:00Z","html_url":"https://x/a1","body":""},
+ {"user":{"login":"Alice"},"commit_id":"$HEAD","state":"COMMENTED","submitted_at":"2026-11-25T08:30:00Z","html_url":"https://x/a2","body":"nit"},
+ {"user":{"login":"bob"},"commit_id":"$HEAD","state":"PENDING","html_url":"https://x/b1","body":""}]
+JSON
+out=$(record)
+has "a later comment does not hide an approval, and the login keeps its case" '- Alice: APPROVED at 1111111'
+lacks "a pending review does not print" 'bob: PENDING'
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"carol"},"commit_id":"$HEAD","state":"APPROVED","submitted_at":"2026-11-25T08:00:00Z","html_url":"https://x/c1","body":""},
+ {"user":{"login":"carol"},"commit_id":"$HEAD","state":"DISMISSED","submitted_at":"2026-11-25T08:30:00Z","html_url":"https://x/c2","body":"a change request that was dismissed: GitHub sets its own state to DISMISSED"},
+ {"user":{"login":"dave"},"commit_id":null,"state":"COMMENTED","submitted_at":"2026-11-25T08:40:00Z","html_url":"https://x/d1","body":""}]
+JSON
+out=$(record)
+has "a dismissed change request leaves the earlier approval, as on GitHub" '- carol: APPROVED at 1111111'
+has "a null commit id prints unknown" '- dave: COMMENTED at unknown'
+lacks "a null commit id never prints null" 'at null'
+echo '[{"user":{"login":"bob"},"commit_id":"'$HEAD'","state":"PENDING","html_url":"https://x/b1","body":""}]' >"$tmp/reviews.json"
+out=$(record)
+has "a pending-only list says none" "- Latest reviews:
+  - none"
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"$HEAD","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/h1","body":"Verdict: critical problems"},
+ {"user":{"login":"me"},"commit_id":"3333333333333333333333333333333333333333","state":"COMMENTED","submitted_at":"2026-11-25T10:00:00Z","html_url":"https://x/e1","body":"Verdict: no critical problems"}]
+JSON
+out=$(record)
+has "the verdict at the head wins over a newer earlier-commit verdict" 'Agent review: critical problems by me at 2026-11-25T09:00:00Z'
+lacks "the head verdict has no other-commit note" 'before the merged head'
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"3333333333333333333333333333333333333333","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/r3","body":"Verdict: no critical problems"}]
+JSON
+out=$(record)
+has "a clean verdict at an earlier commit counts" 'Agent review: no critical problems by me'
+has "an earlier-commit verdict prints the note" '(at 3333333, not the merged head; later commits are not covered)'
 
 out=$(record FAIL_USER=1); code=$?
 [ "$code" = 0 ] || { echo "FAIL a failed login read exits $code, want 0"; fail=1; }
@@ -140,6 +178,8 @@ out=$(record FAIL_REVIEWS=1); code=$?
 has "a failed reviews read still prints the record" '🤖 Merge record'
 has "a failed reviews read says the agent review is unknown" \
   'Agent review: unknown (could not read reviews)'
+has "a failed reviews read says the latest reviews are unknown" \
+  '- unknown (could not read reviews)'
 lacks "a failed reviews read does not say none counted" 'none counted'
 
 out=$(bash scripts/merge-record.sh 2>&1); code=$?
