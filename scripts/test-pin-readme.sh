@@ -65,7 +65,7 @@ check() {
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_README=ok \
     FAKE_README_FILE="$tmp/old.md" FAKE_BRANCH=absent FAKE_HEAD=abc123 \
     FAKE_REF=ok FAKE_PUT=ok FAKE_PR=ok FAKE_REIN_JSON=ok FAKE_OPEN_PR= \
-    "$@" sh scripts/pin-readme.sh "$pr" "$tag" 2>&1)
+    "$@" bash scripts/pin-readme.sh "$pr" "$tag" 2>&1)
   code=$?
   case $out in
     *"$want"*) hit=yes ;;
