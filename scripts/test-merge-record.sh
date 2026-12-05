@@ -28,14 +28,14 @@ echo '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commi
 
 # no_ci_no_reviews: a merged PR with no checks, no statuses, no reviews.
 no_ci_no_reviews() {
-  echo "{$BASE,\"reviewDecision\":\"\",\"latestReviews\":[],\"labels\":[]}" >"$tmp/pr.json"
+  echo "{$BASE,\"reviewDecision\":\"\",\"labels\":[]}" >"$tmp/pr.json"
   echo '{"check_runs":[]}' >"$tmp/runs.json"
   echo '{"statuses":[]}' >"$tmp/status.json"
   echo '[]' >"$tmp/reviews.json"
 }
 # with_ci_and_reviews: one check run, one status, one review, one label.
 with_ci_and_reviews() {
-  echo "{$BASE,\"reviewDecision\":\"APPROVED\",\"latestReviews\":[],\"labels\":[{\"name\":\"ready\"}]}" >"$tmp/pr.json"
+  echo "{$BASE,\"reviewDecision\":\"APPROVED\",\"labels\":[{\"name\":\"ready\"}]}" >"$tmp/pr.json"
   echo '{"check_runs":[{"name":"build","conclusion":"success","status":"completed"}]}' >"$tmp/runs.json"
   echo '{"statuses":[{"context":"ci/x","state":"failure"}]}' >"$tmp/status.json"
   # Agent review by me at the head (counted), a later one by alice (not counted).
@@ -143,11 +143,11 @@ has "a later comment does not hide an approval, and the login keeps its case" '-
 lacks "a pending review does not print" 'bob: PENDING'
 cat >"$tmp/reviews.json" <<JSON
 [{"user":{"login":"carol"},"commit_id":"$HEAD","state":"APPROVED","submitted_at":"2026-11-25T08:00:00Z","html_url":"https://x/c1","body":""},
- {"user":{"login":"carol"},"commit_id":"$HEAD","state":"DISMISSED","submitted_at":"2026-11-25T08:30:00Z","html_url":"https://x/c2","body":""},
+ {"user":{"login":"carol"},"commit_id":"$HEAD","state":"DISMISSED","submitted_at":"2026-11-25T08:30:00Z","html_url":"https://x/c2","body":"a change request that was dismissed: GitHub sets its own state to DISMISSED"},
  {"user":{"login":"dave"},"commit_id":null,"state":"COMMENTED","submitted_at":"2026-11-25T08:40:00Z","html_url":"https://x/d1","body":""}]
 JSON
 out=$(record)
-has "a later dismissed review does not hide an approval" '- carol: APPROVED at 1111111'
+has "a dismissed change request leaves the earlier approval, as on GitHub" '- carol: APPROVED at 1111111'
 has "a null commit id prints unknown" '- dave: COMMENTED at unknown'
 lacks "a null commit id never prints null" 'at null'
 echo '[{"user":{"login":"bob"},"commit_id":"'$HEAD'","state":"PENDING","html_url":"https://x/b1","body":""}]' >"$tmp/reviews.json"
@@ -160,13 +160,13 @@ cat >"$tmp/reviews.json" <<JSON
 JSON
 out=$(record)
 has "the verdict at the head wins over a newer earlier-commit verdict" 'Agent review: critical problems by me at 2026-11-25T09:00:00Z'
-lacks "the head verdict has no earlier-commit note" 'before the merged head'
+lacks "the head verdict has no other-commit note" 'before the merged head'
 cat >"$tmp/reviews.json" <<JSON
 [{"user":{"login":"me"},"commit_id":"3333333333333333333333333333333333333333","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/r3","body":"Verdict: no critical problems"}]
 JSON
 out=$(record)
 has "a clean verdict at an earlier commit counts" 'Agent review: no critical problems by me'
-has "an earlier-commit verdict prints the note" '(at 3333333, before the merged head; later commits are not covered)'
+has "an earlier-commit verdict prints the note" '(at 3333333, not the merged head; later commits are not covered)'
 
 out=$(record FAIL_USER=1); code=$?
 [ "$code" = 0 ] || { echo "FAIL a failed login read exits $code, want 0"; fail=1; }

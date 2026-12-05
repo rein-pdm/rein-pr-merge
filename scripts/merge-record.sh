@@ -64,7 +64,8 @@ all_reviews="$(gh api --paginate "repos/$repo/pulls/$number/reviews" 2>/dev/null
 # The latest review per login, from the REST list. latestReviews leaves out
 # COMMENTED reviews on an own PR, so it is not read. Like latestReviews, a
 # later COMMENTED or DISMISSED review never hides an approval or a change
-# request, and a PENDING review never prints.
+# request, and a PENDING review never prints. GitHub sets a dismissed review's
+# own state to DISMISSED, so the approval before it shows again.
 if [[ -z "$all_reviews" ]]; then
   reviews="- unknown (could not read reviews)"
 else
@@ -96,7 +97,7 @@ def verdict:
 | ([$counted[] | select(.commit_id == $head)] | max_by(.submitted_at)) as $at_head
 | if $at_head then $at_head | verdict
   elif ($counted | length) > 0 then
-    ($counted | max_by(.submitted_at)) | "\(verdict) (at \((.commit_id // "unknown")[0:7]), before the merged head; later commits are not covered)"
+    ($counted | max_by(.submitted_at)) | "\(verdict) (at \((.commit_id // "unknown")[0:7]), not the merged head; later commits are not covered)"
   else empty end
 '
 agent_review="unknown (could not read reviews)"
