@@ -441,11 +441,16 @@ if [[ -z "$kind" ]]; then
     version="$(printf '%s' "$new_versions" | highest)"
 
     # A tag at this merge commit is an earlier run's tag-only release: the floor
-    # below would skip it, since the tag is the newest v tag.
-    if tag_at="$(gh api "repos/$repo/commits/v$version" --jq .sha 2>"$errs")" &&
-      [[ "$tag_at" == "$sha" ]]; then
-      echo "released: v$version (tag only, release.yml publishes)"
-      exit 0
+    # below would skip it, since the tag is the newest v tag. A missing tag
+    # answers 404 or 422, as above; any other error stops the run.
+    if tag_at="$(gh api "repos/$repo/commits/v$version" --jq .sha 2>"$errs")"; then
+      if [[ "$tag_at" == "$sha" ]]; then
+        echo "released: v$version (tag only, release.yml publishes)"
+        exit 0
+      fi
+    elif ! grep -Eq 'HTTP (404|422)' "$errs"; then
+      echo "failed: read tag v$version: $(tr '\n' ' ' <"$errs")"
+      exit 1
     fi
 
     # The floor: the highest base heading or v tag. A backfill, a renamed
