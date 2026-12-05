@@ -83,14 +83,19 @@ for caller in "${callers[@]}"; do
     continue
   fi
 
-  # Issues open only in the account's own repos, never in someone else's.
+  # Issues open only in the account's own repos, or in repos it administers.
+  # Logins compare in lower case.
   if [[ -z "$me" ]]; then
     echo "caller check failed: $name cannot read the gh login"
     continue
   fi
-  if [[ "${repo%%/*}" != "$me" ]]; then
-    echo "caller check failed: $name not an own repo (${repo%%/*})"
-    continue
+  owner="${repo%%/*}"
+  if [[ "$(tr '[:upper:]' '[:lower:]' <<<"$owner")" != "$(tr '[:upper:]' '[:lower:]' <<<"$me")" ]]; then
+    admin="$(timeout 60 gh api "repos/$repo" --jq .permissions.admin 2>/dev/null)" || admin=""
+    if [[ "$admin" != true ]]; then
+      echo "caller check failed: $name not an own repo ($owner)"
+      continue
+    fi
   fi
   if ! listed="$(timeout 60 gh issue list -R "$repo" --state open \
     --search "$title in:title" --json url,title 2>"$err")"; then

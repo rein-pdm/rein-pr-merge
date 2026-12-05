@@ -18,6 +18,7 @@ esac
 echo "ok"
 STUB
 # gh lists FAKE_EXISTING as the open issues; FAKE_LIST=fail makes the list fail.
+# FAKE_ADMIN answers the admin permission of a repo.
 # A create records its --title and --body-file in $LOG.title and $LOG.body.
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
@@ -39,6 +40,7 @@ case "$*" in
       prev=$a
     done
     echo "https://github.com/o/issue/$n" ;;
+  "api repos/"*) echo "${FAKE_ADMIN-false}" ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -59,6 +61,7 @@ mkcaller unrelated-broken '{"name":"unrelated-broken","repository":"o/unrelated"
 mkcaller sub-ok '{"name":"sub-ok","repository":"o/sub"}' p/tools
 mkcaller @s/scoped-ok '{"name":"@s/scoped-ok","repository":"o/scoped"}' p
 mkcaller p '{"name":"p","repository":"o/p"}' p
+mkcaller broken-org-caller '{"name":"broken-org-caller","repository":"github:org/broken-org"}' p
 mkdir -p "$dir/ok-caller/node_modules/dep" && printf 'use run from "p"\n' >"$dir/ok-caller/node_modules/dep/x.rein"
 
 # run: check-callers.sh p 0.15.0 over $dir, with the FAKE_* values set by the
@@ -68,6 +71,7 @@ run() {
   rm -f "$tmp/log.n" "$tmp/log.title" "$tmp/log.body"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" REIN_PROGRAMS_DIR="$dir" \
     FAKE_EXISTING="$FAKE_EXISTING" FAKE_LIST="$FAKE_LIST" FAKE_LOGIN="${FAKE_LOGIN-o}" \
+    FAKE_ADMIN="${FAKE_ADMIN-false}" \
     bash scripts/check-callers.sh p 0.15.0 2>&1)
   code=$?
 }
@@ -217,6 +221,28 @@ run
 expect "an unreadable login opens no issue" \
   'caller check failed: broken-caller cannot read the gh login'
 FAKE_LOGIN=o
+
+FAKE_EXISTING='[]'
+FAKE_LIST=ok
+FAKE_LOGIN=O
+run
+expect "a login in another case counts as own" \
+  'caller broken: broken-caller https://github.com/o/issue/1'
+creates "a login in another case opens an issue" 1
+FAKE_LOGIN=o
+
+FAKE_LOGIN=o
+FAKE_ADMIN=true
+FAKE_LIST=ok
+run
+expect "an org repo the account administers counts as own" \
+  'caller broken: broken-org-caller https://github.com/o/issue/2'
+creates "an administered org repo opens an issue" 2
+FAKE_ADMIN=false
+run
+expect "a non-admin org repo is refused" \
+  'caller check failed: broken-org-caller not an own repo (org)'
+creates "a non-admin org repo opens no issue" 1
 
 if [ "$fail" = 0 ]; then
   echo "all check-callers checks passed"
