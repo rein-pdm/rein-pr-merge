@@ -66,6 +66,7 @@ base="$(gh api "repos/$repo/pulls/$number" --jq .base.ref)"
 # Rows are number, base, head branch and head repo, tab-separated.
 rows="$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" \
   --jq '.[] | [.number, .base.ref, .head.ref, (.head.repo.full_name // "")] | @tsv')"
+bases="$(cut -f2 <<<"$rows")"
 # An unknown default branch skips every child: no head can be judged.
 default="$(gh api "repos/$repo" --jq .default_branch 2>/dev/null || true)"
 while IFS=$'\t' read -r child child_base child_head child_head_repo; do
@@ -81,17 +82,20 @@ while IFS=$'\t' read -r child child_base child_head child_head_repo; do
     echo "skipped: #$child fork head"
     continue
   fi
-  # A long-lived head: the default branch, a protected branch, or a usual
-  # long-lived name. A stacked parent's feature branch still updates.
-  # shortcut: the name list is a guess; read a repo setting if one appears.
-  protected_path="repos/$repo/branches/$(jq -rn --arg b "$child_head" '$b | @uri')"
-  protected="$(gh api "$protected_path" --jq .protected 2>/dev/null || echo true)"
   if [[ -z "$default" ]]; then
     echo "skipped: #$child default branch unreadable"
     continue
   fi
+  # A long-lived head: the default branch, a protected branch, a usual
+  # long-lived name, or the base of another open PR. The last one also holds a
+  # stacked parent back: a base merge must never move a long-lived branch, and
+  # a promotion head looks the same as a stack parent from here.
+  # shortcut: the name list is a guess; read a repo setting if one appears.
+  protected_path="repos/$repo/branches/$(jq -rn --arg b "$child_head" '$b | @uri')"
+  protected="$(gh api "$protected_path" --jq .protected 2>/dev/null || echo true)"
   if [[ "$child_head" == "$default" || "$protected" != false ||
-    "$child_head" =~ ^(main|master|develop|development|dev|staging|stage|production|prod|release|releases?/.*)$ ]]; then
+    "${child_head,,}" =~ ^(main|master|develop|development|dev|staging|stage|production|prod|release|releases?/.*)$ ]] ||
+    grep -qxF -- "$child_head" <<<"$bases"; then
     echo "skipped: #$child long-lived head $child_head"
     continue
   fi

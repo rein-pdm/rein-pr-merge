@@ -22,8 +22,8 @@ export default async function updateBaseChildren({ pr }: Input) {
     each one with conflicts, with an unknown mergeable state, of an
     untrusted author, or claimed by another
     session. It also skips each one from a fork, and each one whose head is
-    the default branch, a protected branch, or a usual long-lived name such as
-    staging. It runs detached and returns at once. Run these two lines,
+    the default branch, a protected branch, a usual long-lived name such as
+    staging, or the base of another open pull request. It runs detached and returns at once. Run these two lines,
     and nothing else:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
       bash "$P/scripts/update-base-children.sh" "${pr}"

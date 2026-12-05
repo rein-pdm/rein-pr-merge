@@ -44,14 +44,15 @@ chmod +x "$tmp/bin/gh"
 # 10 refused by GitHub, 11 on another base, 12 head is the default branch,
 # 13 head is the base of PR 14, 15 protected head, 16 fork head,
 # 17 head whose protection read fails, 18 head is the base of PR 19 (a
-# stacked parent, still updated), 20 head repo in another letter case.
+# stacked parent or a promotion head: skipped), 20 head repo in another
+# letter case, 21 head named Staging (any letter case).
 # Row fields: number, base, head, head repo.
 ROWS="$(printf '%s\n' \
   '5	main	feat/a	o/r' '6	main	feat/b	o/r' '8	main	feat/c	o/r' \
   '9	main	feat/d	o/r' '10	main	feat/e	o/r' '11	dev	feat/f	o/r' \
   '12	main	main	o/r' '13	main	staging	o/r' '14	staging	feat/g	o/r' \
   '15	main	feat/prot	o/r' '16	main	feat/fork	x/r' '17	main	feat/down	o/r' \
-  '18	main	feat/parent	o/r' '19	feat/parent	feat/kid	o/r' '20	main	feat/case	O/R')"
+  '18	main	feat/parent	o/r' '19	feat/parent	feat/kid	o/r' '20	main	feat/case	O/R' '21	main	Staging	o/r')"
 
 # run <url> [VAR=value ...]: run the worker in the foreground. No session id
 # is set unless the test sets one.
@@ -143,8 +144,9 @@ rm -f "$tmp"/comments-* "$tmp"/fail-*
 run "$PR"
 has "a head that is the default branch is skipped" 'skipped: #12 long-lived head main'
 has "a long-lived branch name is skipped" 'skipped: #13 long-lived head staging'
-has "a stacked parent head is updated" 'updated: #18'
+has "a head that is the base of another open PR is skipped" 'skipped: #18 long-lived head feat/parent'
 has "a head repo in another letter case is not a fork" 'updated: #20'
+has "a long-lived name in another letter case is skipped" 'skipped: #21 long-lived head Staging'
 has "a protected head is skipped" 'skipped: #15 long-lived head feat/prot'
 has "a head whose protection read fails is skipped" 'skipped: #17 long-lived head feat/down'
 has "a fork head is skipped" 'skipped: #16 fork head'
