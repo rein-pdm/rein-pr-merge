@@ -1,0 +1,164 @@
+#!/bin/sh
+# Offline checks of scripts/check-callers.sh. A stub rein and a stub gh on PATH
+# answer from FAKE_* variables and log each call, so no GitHub call is made.
+cd "$(dirname "$0")/.." || exit 1
+fail=0
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin"
+# A caller whose folder name holds broken or nodep fails rein check.
+cat >"$tmp/bin/rein" <<'STUB'
+#!/bin/sh
+echo "rein $*" >>"$LOG"
+case "$2" in
+  *broken*|*nodep*) echo "error: missing argument \`owner_decision\` in call to \`@p\`"; exit 1 ;;
+esac
+echo "ok"
+STUB
+# gh lists FAKE_EXISTING as the open issues; FAKE_LIST=fail makes the list fail.
+# A create records its --title and --body-file in $LOG.title and $LOG.body.
+cat >"$tmp/bin/gh" <<'STUB'
+#!/bin/sh
+echo "gh $*" >>"$LOG"
+case "$*" in
+  "issue list "*)
+    [ "$FAKE_LIST" = fail ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    echo "$FAKE_EXISTING" ;;
+  "issue create "*)
+    n=$(( $(cat "$LOG.n" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" >"$LOG.n"
+    prev=""
+    for a in "$@"; do
+      case $prev in
+        --title) echo "$a" >"$LOG.title" ;;
+        --body-file) cp "$a" "$LOG.body" ;;
+      esac
+      prev=$a
+    done
+    echo "https://github.com/o/issue/$n" ;;
+  *) echo "unexpected call: $*" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/bin/rein" "$tmp/bin/gh"
+
+# mkcaller <folder> <package.json text> <imported name>: a program folder with
+# one .rein file that imports the name.
+dir="$tmp/programs"
+mkcaller() {
+  mkdir -p "$dir/$1"
+  printf '%s\n' "$2" >"$dir/$1/package.json"
+  printf 'use run from "%s"\n' "$3" >"$dir/$1/main.rein"
+}
+mkcaller ok-caller '{"name":"ok-caller","repository":"github:o/ok-caller"}' p
+mkcaller broken-caller '{"name":"broken-caller","repository":{"url":"https://github.com/o/broken.git"}}' p
+mkcaller nodep-caller '{"name":"nodep-caller"}' p
+mkcaller unrelated-broken '{"name":"unrelated-broken","repository":"o/unrelated"}' other
+mkcaller p '{"name":"p","repository":"o/p"}' p
+
+# run: check-callers.sh p 0.15.0 over $dir, with the FAKE_* values set by the
+# case. Sets out (output) and code (exit code).
+run() {
+  : >"$tmp/log"
+  rm -f "$tmp/log.n" "$tmp/log.title" "$tmp/log.body"
+  out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" REIN_PROGRAMS_DIR="$dir" \
+    FAKE_EXISTING="$FAKE_EXISTING" FAKE_LIST="$FAKE_LIST" \
+    bash scripts/check-callers.sh p 0.15.0 2>&1)
+  code=$?
+}
+
+# expect <name> <text>: the output holds text and the exit code is 0.
+expect() {
+  case $out in
+    *"$2"*) [ "$code" = 0 ] && { echo "ok   $1"; return; } ;;
+  esac
+  echo "FAIL $1: want '$2' exit 0, got exit $code: $out"
+  fail=1
+}
+
+# lacks <name> <text>: the output does not hold text.
+lacks() {
+  case $out in
+    *"$2"*) echo "FAIL $1: output holds '$2'"; fail=1 ;;
+    *) echo "ok   $1" ;;
+  esac
+}
+
+# logged <name> <fixed text>: a call in the log holds text.
+logged() {
+  if grep -q -F -- "$2" "$tmp/log"; then echo "ok   $1"
+  else echo "FAIL $1: no call with '$2'"; fail=1; fi
+}
+
+# notlogged <name> <fixed line>: no call in the log is exactly that line.
+notlogged() {
+  if grep -q -x -F -- "$2" "$tmp/log"; then echo "FAIL $1: call '$2' was made"; fail=1
+  else echo "ok   $1"; fi
+}
+
+# creates <name> <count>: the log holds that many issue creates.
+creates() {
+  n=$(grep -c '^gh issue create' "$tmp/log")
+  if [ "$n" = "$2" ]; then echo "ok   $1"
+  else echo "FAIL $1: want $2 creates, got $n"; fail=1; fi
+}
+
+FAKE_EXISTING='[]'
+FAKE_LIST=ok
+run
+expect "a caller that passes prints caller ok" 'caller ok: ok-caller'
+expect "a broken caller prints its new issue" \
+  'caller broken: broken-caller https://github.com/o/issue/1'
+creates "a broken caller opens one issue" 1
+if [ "$(cat "$tmp/log.title")" = "Breaks after p v0.15.0" ]; then
+  echo "ok   the issue has the exact title"
+else
+  echo "FAIL the issue title is '$(cat "$tmp/log.title")'"; fail=1
+fi
+if grep -q 'error: missing argument' "$tmp/log.body" &&
+  grep -q 'p v0.15.0' "$tmp/log.body"; then
+  echo "ok   the issue body holds the error lines and the release"
+else
+  echo "FAIL the issue body lacks the error lines or the release"; fail=1
+fi
+logged "the broken caller is checked with rein check" "rein check $dir/broken-caller/"
+lacks "a caller that does not import p is not reported" "unrelated-broken"
+notlogged "a caller that does not import p is not checked" "rein check $dir/unrelated-broken/"
+notlogged "the program itself is not checked" "rein check $dir/p/"
+expect "a caller with no repository field prints caller check failed" \
+  'caller check failed: nodep-caller no GitHub repository in package.json'
+creates "a caller with no repository field opens no issue" 1
+
+FAKE_EXISTING='[{"title":"Breaks after p v0.15.0 (old)","url":"https://github.com/o/broken/issues/3"}]'
+run
+expect "a near-miss title does not count as an open issue" \
+  'caller broken: broken-caller https://github.com/o/issue/1'
+creates "a near-miss title still opens an issue" 1
+
+FAKE_EXISTING='[{"title":"Breaks after p v0.15.0","url":"https://github.com/o/broken/issues/9"}]'
+run
+expect "an existing open issue is reused and its url printed" \
+  'caller broken: broken-caller https://github.com/o/broken/issues/9'
+creates "an existing open issue is not duplicated" 0
+
+FAKE_EXISTING=
+FAKE_LIST=fail
+run
+expect "a failed issue search prints caller check failed" \
+  'caller check failed: broken-caller gh issue list failed'
+creates "a failed issue search opens no issue" 0
+
+out=$(bash scripts/check-callers.sh p 2>&1)
+code=$?
+case $out in
+  "usage: check-callers.sh <program-name> <version>"*)
+    if [ "$code" = 2 ]; then echo "ok   bad arguments print usage and exit 2"
+    else echo "FAIL bad arguments exit $code, want 2"; fail=1; fi ;;
+  *) echo "FAIL bad arguments print '$out'"; fail=1 ;;
+esac
+
+if [ "$fail" = 0 ]; then
+  echo "all check-callers checks passed"
+else
+  echo "check-callers checks failed"
+fi
+exit "$fail"

@@ -76,6 +76,8 @@ case "$*" in
     for d in "$FAKE_MEMBER_DIR/$p"/*/; do
       if [ -d "$d" ]; then echo "$p/$(basename "$d")"; fi
     done ;;
+  *"issue list "*) echo '[]' ;;
+  *"issue create "*) echo https://github.com/o/caller/issues/3 ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -85,6 +87,11 @@ STUB
 cat >"$tmp/bin/rein" <<'STUB'
 #!/bin/sh
 echo "rein $*" >>"$LOG"
+# FAKE_CHECK=error makes rein check fail, as a broken caller does.
+if [ "$1" = check ]; then
+  [ "$FAKE_CHECK" = error ] && { echo "error: missing argument \`owner_decision\` in call to \`@p\`"; exit 1; }
+  exit 0
+fi
 if [ "$1" = list ]; then
   v=$(cat "$LOG.rein" 2>/dev/null || echo "$FAKE_INSTALLED")
   [ -n "$v" ] && echo "user  $v  ${FAKE_LIST_NAME:-p}  /fake/path"
@@ -612,6 +619,15 @@ check "a virtual workspace with no member versions fails" \
   FAKE_CARGO="$VIRTUAL_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF" \
   FAKE_MEMBER_DIR="$tmp/poly-none"
 no_write "a virtual workspace with no member versions makes no tag and no install"
+
+# A rein release with a broken caller prints its caller line before released:.
+mkdir -p "$tmp/callers/caller"
+printf '%s\n' '{"name":"caller","repository":"github:o/caller"}' >"$tmp/callers/caller/package.json"
+printf 'use run from "p"\n' >"$tmp/callers/caller/main.rein"
+programs="$tmp/callers" check "a rein release prints the broken caller line" \
+  'caller broken: caller https://github.com/o/caller/issues/3' 0 "$PR" FAKE_CHECK=error
+programs=
+last_is "the released line stays last after the caller lines" "released: v0.15.0"
 
 if [ "$fail" = 0 ]; then
   echo "all release checks passed"
