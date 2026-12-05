@@ -51,6 +51,13 @@ is "ignored files count as dirty" "$out" "dirty $tmp/wt-live"
 rm -r "$tmp/wt-live/build"
 out=$(run "MERGED false feat/live")
 is "it removes the worktree of whichever branch merged" "$out" "removed $tmp/wt-live"
+git -C "$c" worktree add -q -b feat/locked "$tmp/wt-locked"
+git -C "$c" worktree lock "$tmp/wt-locked"
+out=$(run "MERGED false feat/locked")
+code=$?
+is "a refused worktree remove exits 1" "$code" "1"
+if [ -d "$tmp/wt-locked" ]; then echo "ok   a refused remove leaves the worktree"
+else echo "FAIL a refused remove deleted the worktree"; fail=1; fi
 out=$(bash scripts/remove-merged-worktree.sh bad 2>&1)
 code=$?
 is "a bad ref exits 2" "$code" "2"

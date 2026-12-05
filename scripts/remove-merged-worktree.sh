@@ -47,7 +47,11 @@ if [[ -z "$path" || "$path" == "$main" ]]; then
   echo none
   exit 0
 fi
-if [[ -n "$(git -C "$path" status --porcelain --ignored 2>/dev/null)" ]]; then
+if ! status="$(git -C "$path" status --porcelain --ignored)"; then
+  echo "failed: cannot read the status of $path" >&2
+  exit 1
+fi
+if [[ -n "$status" ]]; then
   echo "dirty $path"
   exit 0
 fi

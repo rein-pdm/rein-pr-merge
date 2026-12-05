@@ -21,12 +21,13 @@ export default function updateCopies({ pr, release, line,
       return `The pull request ${pr} is merged, with a new release. Update the
         local copies of the repository. In each local clone or worktree that has
         the default branch checked out, fast-forward that branch. Leave other
-        worktrees as they are. Remove no worktree: the step before removed the
-        merged one. If a copy has uncommitted changes or cannot fast-forward, do
-        not change it, and name it in your result. Check that each updated copy
-        is at the merged commit. Then update the installed program or tool. The
-        release step already installed this release, so do not install it again.
-        Never install from the README pin: it names the previous tag, and would
+        worktrees as they are. Remove no worktree: the step before handled the
+        merged one and printed [${worktree}]; name it in your result. If a copy
+        has uncommitted changes or cannot fast-forward, do not change it, and
+        name it in your result. Check that each updated copy is at the merged
+        commit. Then update the installed program or tool. The release step
+        already installed this release, so do not install it again. Never
+        install from the README pin: it names the previous tag, and would
         downgrade. Never install from a checkout path. Answer done true when the
         copies are handled.`;
     case "skipped":
