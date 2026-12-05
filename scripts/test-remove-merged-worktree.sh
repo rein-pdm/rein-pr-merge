@@ -30,6 +30,11 @@ touch "$tmp/wt-merged/dirt"
 out=$(run "MERGED false feat/merged")
 is "a dirty merged worktree stays" "$out" "dirty $tmp/wt-merged"
 rm "$tmp/wt-merged/dirt"
+(cd "$tmp/wt-merged" && exec sleep 30) &
+live=$!
+out=$(run "MERGED false feat/merged")
+kill $live 2>/dev/null; wait $live 2>/dev/null
+is "a worktree a running process works in stays" "$out" "in use $tmp/wt-merged"
 out=$(run "MERGED false feat/merged")
 is "the clean merged worktree is removed" "$out" "removed $tmp/wt-merged"
 if [ -d "$tmp/wt-live" ]; then echo "ok   the other clean worktree stays"

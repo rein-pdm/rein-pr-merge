@@ -4,7 +4,9 @@
 # even a clean one: it may belong to a live session.
 # Usage: remove-merged-worktree.sh <pr-url | owner/repo#N> [clone-path]
 # The clone defaults to $CODE_ROOT/<owner>/<repo> (CODE_ROOT=~/dev/git/github).
-# Prints one line: removed <path> | dirty <path> | none | no clone <path>.
+# Prints one line: removed <path> | dirty <path> | in use <path> | none |
+# no clone <path>. A worktree that a running process has as its working
+# directory is in use (a live session), and stays.
 # A fork head is never matched: a local branch of the same name is not it.
 # Ignored files (such as a live session's build output) count as dirty.
 # A bad ref exits 2. A failed read exits 1 with nothing removed.
@@ -55,5 +57,13 @@ if [[ -n "$status" ]]; then
   echo "dirty $path"
   exit 0
 fi
+# shortcut: reads /proc, so only Linux sees a live session; add lsof for macOS.
+for cwd in /proc/[0-9]*/cwd; do
+  t="$(readlink "$cwd" 2>/dev/null)" || continue
+  if [[ "$t" == "$path" || "$t" == "$path"/* ]]; then
+    echo "in use $path"
+    exit 0
+  fi
+done
 git -C "$clone" worktree remove "$path" || exit 1
 echo "removed $path"
