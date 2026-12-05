@@ -675,7 +675,7 @@ expect "the release step names each broken caller line in the result" \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
 expect "the release return names each caller broken or check failed line" \
   'Name each caller broken: and caller check failed: line the script' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" --answer "$RL_DONE"
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" --answer "$MO.release>$MO/release_program.done={\"outcome\":\"skipped\",\"line\":\"skipped: tag v1.2.3 exists\"}"
 expect "the release step names the script and its two lines" \
   '$P/scripts/release-rein-program.sh' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
