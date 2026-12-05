@@ -347,7 +347,8 @@ check "a tag-only release at this merge commit is released" \
   'released: v0.2.0 (tag only, release.yml publishes)' 0 "$PR" FAKE_TAG=here \
   FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
   FAKE_LOG="$LOG_NEW" FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF \
-  FAKE_WORKFLOW_BODY="$REF_WF"
+  FAKE_TAG_NAMES="v0.2.0 v0.1.6" FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a tag-only rerun at this merge commit makes no tag and no install"
 check "a released program is tagged then installed" 'released: v0.15.0' 0 "$PR"
 logged "the tag is made on the merge commit" \
   "-f ref=refs/tags/v0.15.0 -f sha=$SHA"

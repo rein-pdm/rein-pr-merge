@@ -440,6 +440,14 @@ if [[ -z "$kind" ]]; then
     cargo_ver="$version"
     version="$(printf '%s' "$new_versions" | highest)"
 
+    # A tag at this merge commit is an earlier run's tag-only release: the floor
+    # below would skip it, since the tag is the newest v tag.
+    if tag_at="$(gh api "repos/$repo/commits/v$version" --jq .sha 2>"$errs")" &&
+      [[ "$tag_at" == "$sha" ]]; then
+      echo "released: v$version (tag only, release.yml publishes)"
+      exit 0
+    fi
+
     # The floor: the highest base heading or v tag. A backfill, a renamed
     # heading or an old version is never released.
     if ! tag_names="$(gh api "repos/$repo/tags" --paginate --jq '.[].name' \
