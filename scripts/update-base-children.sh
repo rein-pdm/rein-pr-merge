@@ -8,6 +8,7 @@
 #   updated: #N | skipped: #N conflicts | skipped: #N unknown mergeable
 #   skipped: #N other author | skipped: #N claimed (another session holds it)
 #   skipped: #N claim unreadable | skipped: #N fork head
+#   skipped: #N default branch unreadable
 #   skipped: #N long-lived head <branch> | failed: #N <reason>
 # then "done: base <branch>", or "failed: error at line N" on an API error.
 # A failed update never fails the caller: GitHub refuses a PR with conflicts.
@@ -36,12 +37,15 @@ me="${REIN_SESSION_ID:-${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}}"
 # No session id: no claim can be this run's, not even one with an unreadable
 # session field, so every active claim counts as another session's.
 [[ -n "$me" ]] || me="-no-session-"
-# The claim status rules of rein-pr-handling's scripts/claim.sh read_status.
+# The claim status rules of rein-pr-handling's scripts/claim.sh read_status,
+# where a claim whose code session is this run's also counts as mine.
 claim_status='
   [.[] | select(startswith("🤖 Claimed by") or startswith("🤖 Released by"))]
   | last as $l
   | if $l == null or ($l | startswith("🤖 Released by")) then "none"
-    else ($l | capture("session (?<s>[^,)]+)").s // "") as $s
+    else ($l | capture("session (?<s>[^,)]+)").s // "") as $s0
+      | ($l | capture("code session (?<c>[^,)]+)").c // "") as $c
+      | (if $c == $me then $c else $s0 end) as $s
       | (($l | capture("until (?<u>[0-9T:-]+Z)").u // "")
          | try (sub("(?<a>T[0-9]{2}:[0-9]{2})Z$"; "\(.a):00Z") | fromdateiso8601) catch null) as $u
       | if $u == null then (if $s == $me then "mine" else "other-active" end)
@@ -62,7 +66,7 @@ base="$(gh api "repos/$repo/pulls/$number" --jq .base.ref)"
 # Rows are number, base, head branch and head repo, tab-separated.
 rows="$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" \
   --jq '.[] | [.number, .base.ref, .head.ref, (.head.repo.full_name // "")] | @tsv')"
-# An unknown default branch counts as long-lived for every head.
+# An unknown default branch skips every child: no head can be judged.
 default="$(gh api "repos/$repo" --jq .default_branch 2>/dev/null || true)"
 while IFS=$'\t' read -r child child_base child_head child_head_repo; do
   [[ -n "$child" && "$child_base" == "$base" ]] || continue
@@ -82,22 +86,13 @@ while IFS=$'\t' read -r child child_base child_head child_head_repo; do
   # shortcut: the name list is a guess; read a repo setting if one appears.
   protected_path="repos/$repo/branches/$(jq -rn --arg b "$child_head" '$b | @uri')"
   protected="$(gh api "$protected_path" --jq .protected 2>/dev/null || echo true)"
-  if [[ -z "$default" || "$child_head" == "$default" || "$protected" != false ||
+  if [[ -z "$default" ]]; then
+    echo "skipped: #$child default branch unreadable"
+    continue
+  fi
+  if [[ "$child_head" == "$default" || "$protected" != false ||
     "$child_head" =~ ^(main|master|develop|development|dev|staging|stage|production|prod|release|releases?/.*)$ ]]; then
     echo "skipped: #$child long-lived head $child_head"
-    continue
-  fi
-  # Another session's active claim means it is reviewing this PR now.
-  if ! bodies="$(gh api --paginate "repos/$repo/issues/$child/comments" --jq '[.[].body]')"; then
-    echo "skipped: #$child claim unreadable"
-    continue
-  fi
-  if ! claim="$(jq -rs --arg me "$me" 'add // [] | '"$claim_status" <<<"$bodies")"; then
-    echo "skipped: #$child claim unreadable"
-    continue
-  fi
-  if [[ "$claim" == other-active ]]; then
-    echo "skipped: #$child claimed"
     continue
   fi
   # GitHub computes mergeable after a merge; null means not known yet.
@@ -113,6 +108,20 @@ while IFS=$'\t' read -r child child_base child_head child_head_repo; do
   fi
   if [[ "$mergeable" == false ]]; then
     echo "skipped: #$child conflicts"
+    continue
+  fi
+  # Another session's active claim means it is reviewing this PR now. It is
+  # read last, after the mergeable wait, so a claim made meanwhile counts.
+  if ! bodies="$(gh api --paginate "repos/$repo/issues/$child/comments" --jq '[.[].body]')"; then
+    echo "skipped: #$child claim unreadable"
+    continue
+  fi
+  if ! claim="$(jq -rs --arg me "$me" 'add // [] | '"$claim_status" <<<"$bodies")"; then
+    echo "skipped: #$child claim unreadable"
+    continue
+  fi
+  if [[ "$claim" == other-active ]]; then
+    echo "skipped: #$child claimed"
     continue
   fi
   if err="$(gh api -X PUT "repos/$repo/pulls/$child/update-branch" 2>&1 >/dev/null)"; then

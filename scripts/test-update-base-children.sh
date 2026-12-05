@@ -20,7 +20,9 @@ case "$*" in
   *"people.json"*) echo "gh: HTTP 404" >&2; exit 1 ;;
   *" --jq .merged") echo "$FAKE_MERGED" ;;
   *" --jq .base.ref") echo main ;;
-  "api repos/o/r --jq .default_branch") echo main ;;
+  "api repos/o/r --jq .default_branch")
+    [ "$FAKE_DEFAULT_FAIL" = true ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    echo main ;;
   *"/branches/feat%2Fprot --jq .protected") echo true ;;
   *"/branches/feat%2Fdown --jq .protected") echo "gh: HTTP 500" >&2; exit 1 ;;
   *"/branches/"*" --jq .protected") echo false ;;
@@ -124,6 +126,11 @@ has "a child with an expired claim of another session is updated" 'updated: #5'
 claims 5 "$(held S1 2099-01-01T00:00:00Z | sed 's/\]$/,"🤖 Released by session S1 (code session S1)"]/')"
 run "$PR" REIN_SESSION_ID=S2
 has "a child whose claim was released is updated" 'updated: #5'
+claims 5 '["🤖 Claimed by agent agent (session R1, host h, code session C1) until 2099-01-01T00:00:00Z (20 min). Reason: handle the pull request."]'
+run "$PR" CLAUDE_CODE_SESSION_ID=C1
+has "a claim whose code session is this run's counts as mine" 'updated: #5'
+run "$PR" CLAUDE_CODE_SESSION_ID=C2
+has "a claim of another code session is skipped" 'skipped: #5 claimed'
 claims 5 '["🤖 Claimed by agent agent until 2099-01-01T00:00:00Z (20 min)."]'
 run "$PR"
 has "an active claim with no readable session and no session id is skipped" 'skipped: #5 claimed'
@@ -143,6 +150,9 @@ has "a head whose protection read fails is skipped" 'skipped: #17 long-lived hea
 has "a fork head is skipped" 'skipped: #16 fork head'
 no_call "a skipped long-lived or fork head gets no update call" 'pulls/1[2-7]/update-branch'
 has "a clean child still updates beside them" 'updated: #5'
+run "$PR" FAKE_DEFAULT_FAIL=true
+has "an unreadable default branch skips with its own cause" 'skipped: #5 default branch unreadable'
+no_call "an unreadable default branch updates nothing" 'update-branch'
 
 # The launcher detaches the worker, which writes its lines to the log.
 : >"$tmp/log"
