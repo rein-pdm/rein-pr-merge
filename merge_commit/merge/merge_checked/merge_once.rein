@@ -55,7 +55,8 @@ export default async function mergeOnce({ pr, sha }: Input) {
     In the folder where this program (pr-merge) is installed, not in the
     pull request's repository, run scripts/merge-gated.sh "${pr}" ${sha}.
     It merges only that commit, and GitHub refuses the merge if the head
-    moved. Check on GitHub that it is merged. Keep its branch in the merge.
+    moved. Check on GitHub that it is merged.
+    Do not delete the branch in the merge command: the next step deletes it.
     Answer if it merged, and why. If the permission layer
     refuses scripts/merge-gated.sh or gh pr merge, stop at once: do not run
     it again, do not try another merge command, flag, API call or tool, and
