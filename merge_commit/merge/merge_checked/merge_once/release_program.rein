@@ -7,6 +7,9 @@ interface Done {
   /** The first word of the last line the release script printed: released,
    * skipped or failed. */
   outcome: "released" | "skipped" | "failed";
+  /** The LAST line the release script printed, verbatim, or - when it printed
+   * nothing. */
+  line: string;
 }
 
 /**
@@ -26,10 +29,11 @@ export default async function releaseProgram({ pr }: Input) {
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
       bash "$P/scripts/release-rein-program.sh" "${pr}"
     Answer outcome with the first word of the LAST line the script prints,
-    not the first line: released, skipped or failed. If the permission layer
-    refuses the script, answer failed. Do not run any other command to tag
+    not the first line: released, skipped or failed. Answer line with that
+    same LAST line, verbatim, or - when it printed nothing. If the permission
+    layer refuses the script, answer failed. Do not run any other command to tag
     or install, and do not retry.`);
 
-  return `Return: the release of ${pr} is ${done.outcome}. Answer outcome with
-    the value you set in the step before. The merge stands.`;
+  return `Return: the release of ${pr} is ${done.outcome}. Answer outcome and
+    line with the values you set in the step before. The merge stands.`;
 }

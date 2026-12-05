@@ -1,5 +1,5 @@
 #!/bin/sh
-# Drop the rule that stops the merge delegate at a refusal, in a copy of
+# Drop the rule that stops the merge step at a refusal, in a copy of
 # merge_once.rein, then check that a walk fails. A walk that still passes
 # does not guard the no-retry rule.
 cd "$(dirname "$0")/.." || exit 1
@@ -15,7 +15,7 @@ if cmp -s "$root/$target" "$tmp/$target"; then
   exit 1
 fi
 if (cd "$tmp" && sh scripts/test-flow-rules.sh) |
-  grep -q '^FAIL the merge delegate forbids a retry after a refusal'; then
+  grep -q '^FAIL the merge step forbids a retry after a refusal'; then
   echo "sabotage fails as expected: the walk catches the dropped stop rule"
   exit 0
 fi
