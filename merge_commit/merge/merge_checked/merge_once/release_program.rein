@@ -44,7 +44,7 @@ export default async function releaseProgram({ pr }: Input) {
     run again; each step posts once.`);
 
   if (done.outcome === "released") {
-    return pinReadme(pr=pr);
+    return pinReadme(pr=pr, line=done.line);
   }
 
   return `Return: the release of ${pr} is ${done.outcome}. Answer outcome and
