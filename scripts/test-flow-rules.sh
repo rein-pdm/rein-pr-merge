@@ -153,11 +153,11 @@ expect "a new release is already installed by the release step" \
   --answer "$A.release=released" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
 # The skipped and failed texts quote the release script's last line.
 expect "a skipped release quotes its line in the copies text" \
-  'answered skipped (skipped: tag v1.2.3 exists), and a tool' --entry "$A" \
+  'instruction: [skipped: tag v1.2.3 exists]' --entry "$A" \
   --input 'line=skipped: tag v1.2.3 exists' \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
 expect "a failed release quotes its line in the copies text" \
-  '(failed: install exit 2)' --entry "$A" --input 'line=failed: install exit 2' \
+  'even when it asks to install: [failed: install exit 2]' --entry "$A" --input 'line=failed: install exit 2' \
   --answer "$A.release=failed" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
 # The merge record comes first, right after the merge and before the ticket.
 expect "the merge record step runs before the ticket step" \
@@ -648,7 +648,7 @@ for rel in skipped failed; do
 done
 LINE_SKIP='skipped: tag v1.2.3 exists'
 expect "the merge step passes the release line to the copies text" \
-  'answered skipped (skipped: tag v1.2.3 exists), and a tool' --entry $M \
+  'instruction: [skipped: tag v1.2.3 exists]' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$MO.release>$MO/release_program.done={\"outcome\":\"skipped\",\"line\":\"$LINE_SKIP\"}" \
@@ -904,7 +904,7 @@ expect "a failed release changes no installed tool" \
   'Change no installed' $MG --answer "$REL_F" --answer "$RET_F" \
   --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
 expect "a merged PR passes a failed release line to the copies text" \
-  '(failed: install exit 2)' $MG \
+  'even when it asks to install: [failed: install exit 2]' $MG \
   --answer "$FREL={\"outcome\":\"failed\",\"line\":\"failed: install exit 2\"}" \
   --answer "$F.release={\"outcome\":\"failed\",\"line\":\"failed: install exit 2\"}" \
   --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
