@@ -26,7 +26,8 @@ export default async function releaseProgram({ pr }: Input) {
     installs the release of ${pr}, when it is one: a Rein program, or a Rust
     repo whose workflow publishes on v* tags (Cargo version, installed with
     cargo install from the tag). It tags the merge commit as v<version>, then
-    installs that release. It skips any other repo, and a tag that exists.
+    installs that release. It skips any other repo, and a tag at another
+    commit. A tag at this merge commit is this merge's release.
     Run these two lines, and nothing else:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
       bash "$P/scripts/release-rein-program.sh" "${pr}"
