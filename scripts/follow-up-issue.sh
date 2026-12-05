@@ -13,6 +13,7 @@ fi
 repo="${url#https://github.com/}"
 repo="${repo%%/pull/*}"
 num="${url##*/}"
+# shortcut: reads the newest 1000 open issues; page through them if a repo has more.
 issues="$(gh issue list -R "$repo" --state open --limit 1000 --json url,title,body)" || exit 1
 found="$(printf '%s' "$issues" | jq -r --arg t "Review follow-ups for #$num" \
   '[.[] | select(.title == $t)][0].url // ""')" || exit 1

@@ -278,9 +278,9 @@ expect "a found issue whose points are not added ends skipped" \
 # The points leave out bot comments and any line that links the follow-up
 # issue. The add step drops every line that holds the issue url first.
 expect "the points step leaves out bot comments and self links" \
-  'starts with 🤖 or 🧭, and any line that' --entry $GI
+  'but keep the points of reviews, also an' --entry $GI
 expect "the add step drops every line that links the found issue" \
-  'grep -vF \"https://github.com/owner/repo/issues/9\" \"$B\" | bash' \
+  'grep -vE \"https://github.com/owner/repo/issues/9([^0-9]|$)\" \"$B\"' \
   --entry $GI --answer "$GI_POINTS" --answer "$GI_FOUND"
 
 # A Jira-linked PR tracks its open points on the Jira ticket, never a
