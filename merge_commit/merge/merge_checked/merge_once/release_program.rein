@@ -37,5 +37,7 @@ export default async function releaseProgram({ pr }: Input) {
     each caller that the release broke.`);
 
   return `Return: the release of ${pr} is ${done.outcome}. Answer outcome and
-    line with the values you set in the step before. The merge stands.`;
+    line with the values you set in the step before. The merge stands.
+    Name each caller broken: and caller check failed: line the script
+    printed in your result, so the owner sees each caller the release broke.`;
 }
