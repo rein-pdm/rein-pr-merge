@@ -11,6 +11,7 @@ cat >"$tmp/bin/rein" <<'STUB'
 #!/bin/sh
 echo "rein $*" >>"$LOG"
 case "$2" in
+  *noisy*) echo "notes: some error text"; echo "error: bad call"; exit 1 ;;
   *broken*|*nodep*) echo "error: missing argument \`owner_decision\` in call to \`@p\`"; exit 1 ;;
 esac
 echo "ok"
@@ -152,6 +153,22 @@ run
 expect "a failed issue search prints caller check failed" \
   'caller check failed: broken-caller gh issue list failed'
 creates "a failed issue search opens no issue" 0
+
+# A caller whose output holds a line with error but no error: keeps that line
+# out of the issue body. Its own program directory keeps the body file unique.
+noisy="$tmp/noisy"
+mkdir -p "$noisy/noisy-caller"
+printf '%s\n' '{"name":"noisy-caller","repository":"o/noisy"}' >"$noisy/noisy-caller/package.json"
+printf 'use run from "p"\n' >"$noisy/noisy-caller/main.rein"
+: >"$tmp/log"
+rm -f "$tmp/log.n" "$tmp/log.title" "$tmp/log.body"
+env PATH="$tmp/bin:$PATH" LOG="$tmp/log" REIN_PROGRAMS_DIR="$noisy" \
+  FAKE_EXISTING='[]' FAKE_LIST=ok bash scripts/check-callers.sh p 0.15.0 >/dev/null 2>&1
+if grep -q 'error: bad call' "$tmp/log.body" && ! grep -q 'some error text' "$tmp/log.body"; then
+  echo "ok   the issue body holds only the lines with error:"
+else
+  echo "FAIL the issue body takes a line without error:"; fail=1
+fi
 
 out=$(bash scripts/check-callers.sh p 2>&1)
 code=$?

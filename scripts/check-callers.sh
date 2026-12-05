@@ -50,7 +50,7 @@ for caller in "${callers[@]}"; do
   fi
 
   # The error lines go to the issue body; the whole output when none match.
-  errors="$(grep 'error' "$out")"
+  errors="$(grep 'error:' "$out")"
   [[ -n "$errors" ]] || errors="$(cat "$out")"
   # The repository field: "owner/repo", "github:owner/repo" or {url: ...}.
   repo="$(node -e '
