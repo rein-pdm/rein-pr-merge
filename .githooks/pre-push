@@ -17,5 +17,6 @@ scripts/test-squash-message.sh || exit 1
 scripts/sabotage-squash-haiku.sh || exit 1
 scripts/test-check-callers.sh || exit 1
 scripts/test-release-rein-program.sh || exit 1
+scripts/test-pin-readme.sh || exit 1
 scripts/test-is-language-repo.sh
 exit $?

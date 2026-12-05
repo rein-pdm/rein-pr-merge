@@ -18,6 +18,7 @@ case "$*" in
   *" --jq .base.ref") echo "$FAKE_BASE" ;;
   *" --jq .default_branch") echo "$FAKE_DEFAULT" ;;
   *"/commits/v"*" --jq .sha")
+    [ "$FAKE_TAG" = here ] && { echo "$FAKE_SHA"; exit 0; }
     [ "$FAKE_TAG" = exists ] && { echo 1c83bed0000000000000000000000000000000a; exit 0; }
     [ "$FAKE_TAG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: No commit found for SHA: v (HTTP 422)" >&2; exit 1 ;;
@@ -61,6 +62,7 @@ case "$*" in
     printf '%s\n' "$FAKE_WORKFLOWS" ;;
   *"/git/ref/tags/"*)
     [ "$FAKE_TAG" = exists ] && { echo '{}'; exit 0; }
+    [ "$FAKE_TAG" = here ] && { echo '{}'; exit 0; }
     [ "$FAKE_TAG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   *"/git/refs "*)
@@ -262,6 +264,15 @@ logged() {
   fi
 }
 
+# not_logged <name> <fixed text>: the last run made no call with that text.
+not_logged() {
+  if grep -q -F -- "$2" "$tmp/log"; then
+    echo "FAIL $1: a call with '$2'"; fail=1
+  else
+    echo "ok   $1"
+  fi
+}
+
 # no_install <name>: the last run made no rein or cargo call at all.
 no_install() {
   if grep -q -e '^rein ' -e '^cargo ' "$tmp/log"; then
@@ -318,6 +329,41 @@ no_write "a failed base read makes no tag write and no install"
 check "an API error on the tag read fails" 'failed: read tag v0.15.0' 1 "$PR" \
   FAKE_TAG=error
 no_write "a failed tag read makes no tag write and no install"
+# A tag already at this merge commit is this release: installed when missing.
+check "an earlier tag at this merge commit is released" \
+  'released: v0.15.0 (tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here
+last_is "the earlier tag release line is the last line" \
+  'released: v0.15.0 (tagged earlier at this merge commit)'
+installs "an earlier tag is installed once" 1
+not_logged "an earlier tag is not made again" "-f ref=refs/tags/v0.15.0"
+lacks "an earlier tag prints no new tag line" 'tagged: v0.15.0'
+check "an earlier tag with its version installed runs no install" \
+  'released: v0.15.0 (tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
+  FAKE_INSTALLED=0.15.0
+installs "an installed earlier tag makes no install call" 0
+check "an earlier tag whose install leaves the old version fails" \
+  'installed 0.7.0 not 0.15.0' 1 "$PR" FAKE_TAG=here FAKE_INSTALL=stale \
+  FAKE_INSTALLED=0.7.0
+check "an earlier tag with a stale first install is retried and released" \
+  'released: v0.15.0 (tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
+  FAKE_INSTALL=stale_once FAKE_INSTALLED=0.7.0
+check "a rust tag at this merge commit is released" \
+  'released: v0.1.6 (tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_WF"
+logged "the rust earlier tag installs by its tag" \
+  'cargo install --git https://github.com/o/r --tag v0.1.6 --locked r'
+check "a tag-only release at this merge commit is released" \
+  'released: v0.2.0 (tag only, release.yml publishes; tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
+  FAKE_LOG="$LOG_NEW" FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF \
+  FAKE_TAG_NAMES="v0.2.0 v0.1.6" FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a tag-only rerun at this merge commit makes no tag and no install"
+check "a tag read error in a tag-only rerun fails" 'failed: read tag v0.2.0' 1 "$PR" \
+  FAKE_TAG=error FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
+  FAKE_LOG="$LOG_NEW" FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF \
+  FAKE_TAG_NAMES="v0.2.0 v0.1.6" FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a failed tag read in a tag-only rerun makes no tag and no install"
 check "a released program is tagged then installed" 'released: v0.15.0' 0 "$PR"
 logged "the tag is made on the merge commit" \
   "-f ref=refs/tags/v0.15.0 -f sha=$SHA"

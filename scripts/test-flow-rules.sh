@@ -662,6 +662,9 @@ expect "a refused permission on the branch step answers failed, no retry" \
   --answer "$MERGED" --answer "$M.merge_after=false"
 RL_DONE="$MO.release>$MO/release_program.done={\"outcome\":\"released\",\"line\":\"-\"}"
 RL="$MO.release={\"outcome\":\"released\",\"line\":\"-\"}"
+# A released outcome runs the pin step first. Its answer is recorded only.
+PIN_KEY="$MO.release>$MO/release_program/pin_readme.pin"
+PIN="$PIN_KEY={\"line\":\"opened https://github.com/o/r/pull/9\"}"
 # The release step runs right after the branch step, before the release
 # question, and its answer is recorded only: each outcome goes on to it.
 expect "the branch step is followed by the release step" \
@@ -698,7 +701,13 @@ for outcome in deleted skipped failed; do
     --answer "$MO.branch={\"outcome\":\"$outcome\"}"
 done
 REC_FIRST="merge_commit/merge/after_merge.record>merge_commit/merge/after_merge/post_merge_record.check"
-for rel in released skipped failed; do
+# Only a released outcome runs the pin step, so only its walk answers $PIN.
+expect "a released release step goes to the merge record check first" \
+  "\"key\":\"$REC_FIRST\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$MO.release>$MO/release_program.done={\"outcome\":\"released\",\"line\":\"-\"}" \
+  --answer "$PIN" --answer "$MO.release={\"outcome\":\"released\",\"line\":\"-\"}"
+for rel in skipped failed; do
   expect "a $rel release step goes to the merge record check first" \
     "\"key\":\"$REC_FIRST\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
@@ -708,11 +717,11 @@ done
 expect "a released outcome makes the new release in the after-merge copies" \
   'merged, with a new release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
-  --answer "$RL_DONE" --answer "$RL" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a released program is already installed by the release step" \
   'already installed this release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
-  --answer "$RL_DONE" --answer "$RL" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 for rel in skipped failed; do
   expect "a $rel release changes no installed tool" \
     'Change no installed' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
@@ -720,6 +729,32 @@ for rel in skipped failed; do
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
     --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 done
+# The pin step runs after a released release only. Its script and tag are named.
+expect "a released release runs the pin step" \
+  "\"key\":\"$PIN_KEY\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$RL_DONE"
+expect "the pin step names the pin script" \
+  '$P/scripts/pin-readme.sh' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$RL_DONE"
+for rel in skipped failed; do
+  never "a $rel release never runs the pin step" "\"key\":\"$PIN_KEY\"" \
+    "\"key\":\"$REC_FIRST\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
+    --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+    --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
+    --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}"
+done
+
+# The release step tells the run to restart after its own install.
+expect "the release step holds the restart rule" 'the program changed' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
+expect "the restart rule starts pr-merge again on the same PR" \
+  'start pr-merge again on the same PR' --entry $M \
+  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
 LINE_SKIP='skipped: tag v1.2.3 exists'
 expect "the merge step passes the release line to the copies text" \
   'instruction: [skipped: tag v1.2.3 exists]' --entry $M \
@@ -962,14 +997,24 @@ REL="$FREL={\"outcome\":\"skipped\",\"line\":\"-\"}"
 RET="$F.release={\"outcome\":\"skipped\",\"line\":\"-\"}"
 REL_F="$FREL={\"outcome\":\"failed\",\"line\":\"-\"}"
 RET_F="$F.release={\"outcome\":\"failed\",\"line\":\"-\"}"
+# A released release runs the pin step under finish_merged too: its answer is recorded only.
+FPIN="$F.release>$MO/release_program/pin_readme.pin"
+FPIN_OK="$FPIN={\"line\":\"opened https://github.com/o/r/pull/9\"}"
 expect "a merged PR goes to the release step first" \
   "\"key\":\"$FREL\"" $MG
 never "a merged PR never reaches the author gate" '"key":"author_gate.own_pr"' \
   "\"key\":\"$FREL\"" $MG
 never "a merged PR never reaches a merge" '"key":"merge_commit/merge/merge_checked' \
   "\"key\":\"$FREL\"" $MG
+expect "a released merged PR runs the pin step" \
+  "\"key\":\"$FPIN\"" $MG --answer "$REL_OK"
+expect "the finish_merged pin step names the pin script" \
+  '$P/scripts/pin-readme.sh' $MG --answer "$REL_OK"
+expect "a released merged PR reaches the after-merge record check after the pin" \
+  "\"key\":\"$A.record>$A/post_merge_record.check\"" $MG --answer "$REL_OK" \
+  --answer "$FPIN_OK" --answer "$RET_OK"
 expect "a released merged PR is made with a new release" \
-  'merged, with a new release' $MG --answer "$REL_OK" --answer "$RET_OK" \
+  'merged, with a new release' $MG --answer "$REL_OK" --answer "$FPIN_OK" --answer "$RET_OK" \
   --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a skipped release changes no installed tool" \
   'Change no installed' $MG --answer "$REL" --answer "$RET" --answer "$RECK" \
