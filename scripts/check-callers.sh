@@ -24,7 +24,9 @@ for caller in "$dir"/*/; do
   [[ -d "$caller" ]] || continue
   name="$(basename "$caller")"
   [[ "$name" == "$prog" ]] && continue
-  grep -rqF --include='*.rein' "from \"$prog\"" "$caller" || continue
+  # Escape the regex characters of the name. Match from "X" and from "X/sub".
+  esc="$(sed 's/[][\\.*^$+?(){}|]/\\&/g' <<<"$prog")"
+  grep -rqE --include='*.rein' "from \"$esc(/[^\"]*)?\"" "$caller" || continue
 
   rein check "$caller" >"$out" 2>&1
   code=$?

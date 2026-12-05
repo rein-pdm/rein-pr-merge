@@ -53,6 +53,7 @@ mkcaller ok-caller '{"name":"ok-caller","repository":"github:o/ok-caller"}' p
 mkcaller broken-caller '{"name":"broken-caller","repository":{"url":"https://github.com/o/broken.git"}}' p
 mkcaller nodep-caller '{"name":"nodep-caller"}' p
 mkcaller unrelated-broken '{"name":"unrelated-broken","repository":"o/unrelated"}' other
+mkcaller sub-ok '{"name":"sub-ok","repository":"o/sub"}' p/tools
 mkcaller p '{"name":"p","repository":"o/p"}' p
 
 # run: check-callers.sh p 0.15.0 over $dir, with the FAKE_* values set by the
@@ -121,6 +122,7 @@ else
   echo "FAIL the issue body lacks the error lines or the release"; fail=1
 fi
 logged "the broken caller is checked with rein check" "rein check $dir/broken-caller/"
+expect "a subpath import caller is checked" 'caller ok: sub-ok'
 lacks "a caller that does not import p is not reported" "unrelated-broken"
 notlogged "a caller that does not import p is not checked" "rein check $dir/unrelated-broken/"
 notlogged "the program itself is not checked" "rein check $dir/p/"
