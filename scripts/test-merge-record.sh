@@ -142,6 +142,19 @@ out=$(record)
 has "a later comment does not hide an approval, and the login keeps its case" '- Alice: APPROVED at 1111111'
 lacks "a pending review does not print" 'bob: PENDING'
 cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"carol"},"commit_id":"$HEAD","state":"APPROVED","submitted_at":"2026-11-25T08:00:00Z","html_url":"https://x/c1","body":""},
+ {"user":{"login":"carol"},"commit_id":"$HEAD","state":"DISMISSED","submitted_at":"2026-11-25T08:30:00Z","html_url":"https://x/c2","body":""},
+ {"user":{"login":"dave"},"commit_id":null,"state":"COMMENTED","submitted_at":"2026-11-25T08:40:00Z","html_url":"https://x/d1","body":""}]
+JSON
+out=$(record)
+has "a later dismissed review does not hide an approval" '- carol: APPROVED at 1111111'
+has "a null commit id prints unknown" '- dave: COMMENTED at unknown'
+lacks "a null commit id never prints null" 'at null'
+echo '[{"user":{"login":"bob"},"commit_id":"'$HEAD'","state":"PENDING","html_url":"https://x/b1","body":""}]' >"$tmp/reviews.json"
+out=$(record)
+has "a pending-only list says none" "- Latest reviews:
+  - none"
+cat >"$tmp/reviews.json" <<JSON
 [{"user":{"login":"me"},"commit_id":"$HEAD","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/h1","body":"Verdict: critical problems"},
  {"user":{"login":"me"},"commit_id":"3333333333333333333333333333333333333333","state":"COMMENTED","submitted_at":"2026-11-25T10:00:00Z","html_url":"https://x/e1","body":"Verdict: no critical problems"}]
 JSON
@@ -153,7 +166,7 @@ cat >"$tmp/reviews.json" <<JSON
 JSON
 out=$(record)
 has "a clean verdict at an earlier commit counts" 'Agent review: no critical problems by me'
-has "an earlier-commit verdict prints the note" '(at 3333333, before the merged head)'
+has "an earlier-commit verdict prints the note" '(at 3333333, before the merged head; later commits are not covered)'
 
 out=$(record FAIL_USER=1); code=$?
 [ "$code" = 0 ] || { echo "FAIL a failed login read exits $code, want 0"; fail=1; }

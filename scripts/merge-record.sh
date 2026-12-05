@@ -63,19 +63,19 @@ me="$(gh api user --jq .login 2>/dev/null | tr '[:upper:]' '[:lower:]')" || me="
 all_reviews="$(gh api --paginate "repos/$repo/pulls/$number/reviews" 2>/dev/null | jq -s 'add // []')" || all_reviews=""
 # The latest review per login, from the REST list. latestReviews leaves out
 # COMMENTED reviews on an own PR, so it is not read. Like latestReviews, a
-# later COMMENTED review never hides an approval or a change request, and a
-# PENDING review never prints.
+# later COMMENTED or DISMISSED review never hides an approval or a change
+# request, and a PENDING review never prints.
 if [[ -z "$all_reviews" ]]; then
   reviews="- unknown (could not read reviews)"
-elif [[ "$(jq length <<<"$all_reviews")" -eq 0 ]]; then
-  reviews="- none"
 else
   reviews="$(jq -r 'map(select(.state != "PENDING"))
     | group_by(.user.login // "" | ascii_downcase)
-    | map((map(select(.state != "COMMENTED")) | max_by(.submitted_at)) // max_by(.submitted_at))
+    | map((map(select(.state == "APPROVED" or .state == "CHANGES_REQUESTED"))
+        | max_by(.submitted_at)) // max_by(.submitted_at))
     | sort_by(.submitted_at)
-    | .[] | "- \(.user.login // ""): \(.state) at \((.commit_id // "")[0:7])"' <<<"$all_reviews")" ||
+    | .[] | "- \(.user.login // ""): \(.state) at \((.commit_id // "unknown")[0:7])"' <<<"$all_reviews")" ||
     reviews="- unknown (could not read reviews)"
+  [[ -n "$reviews" ]] || reviews="- none"
 fi
 agent_rules='
 def body_lines: [(.body // "") | split("\n")[] | sub("^\\s+"; "")];
@@ -96,7 +96,7 @@ def verdict:
 | ([$counted[] | select(.commit_id == $head)] | max_by(.submitted_at)) as $at_head
 | if $at_head then $at_head | verdict
   elif ($counted | length) > 0 then
-    ($counted | max_by(.submitted_at)) | "\(verdict) (at \(.commit_id[0:7]), before the merged head)"
+    ($counted | max_by(.submitted_at)) | "\(verdict) (at \((.commit_id // "unknown")[0:7]), before the merged head; later commits are not covered)"
   else empty end
 '
 agent_review="unknown (could not read reviews)"
