@@ -23,6 +23,10 @@ case "$*" in
   *"pulls/5 --jq .mergeable"|*"pulls/10 --jq .mergeable") echo true ;;
   *"pulls/6 --jq .mergeable") echo false ;;
   *"pulls/8 --jq .mergeable") echo null ;;
+  *"/issues/"*"/comments"*)
+    n=$(printf '%s' "$*" | sed 's|.*/issues/\([0-9]*\)/comments.*|\1|')
+    if [ -f "$FIX/fail-$n" ]; then echo "gh: HTTP 500" >&2; exit 1; fi
+    cat "$FIX/comments-$n" 2>/dev/null || echo '[]' ;;
   *"pulls/10/update-branch") echo "gh: HTTP 422" >&2; exit 1 ;;
   *"update-branch") exit 0 ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
@@ -34,13 +38,15 @@ chmod +x "$tmp/bin/gh"
 # 10 refused by GitHub, 11 on another base.
 ROWS="$(printf '5\tmain\n6\tmain\n8\tmain\n9\tmain\n10\tmain\n11\tdev\n')"
 
-# run <url> [VAR=value ...]: run the worker in the foreground.
+# run <url> [VAR=value ...]: run the worker in the foreground. No session id
+# is set unless the test sets one.
 run() {
   url=$1; shift
   : >"$tmp/log"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
     FAKE_ROWS="$ROWS" FAKE_LIST_FAIL=false UPDATE_BASE_CHILDREN_WORKER=1 \
-    UPDATE_BASE_CHILDREN_WAIT=0 "$@" \
+    UPDATE_BASE_CHILDREN_WAIT=0 FIX="$tmp" REIN_SESSION_ID= \
+    CLAUDE_SESSION_ID= CLAUDE_CODE_SESSION_ID= "$@" \
     bash scripts/update-base-children.sh "$url" 2>&1)
   code=$?
 }
@@ -83,6 +89,32 @@ if [ "$code" = 0 ]; then echo "ok   a failed child never fails the run"
 else echo "FAIL exit $code"; fail=1; fi
 run "$PR" FAKE_LIST_FAIL=true
 has "a failed list call is named in the log" 'failed: error at line'
+
+# claims <child> <json array of comment bodies>: the comments of a child.
+claims() { printf '%s' "$2" >"$tmp/comments-$1"; }
+# held <session> <until>: a claim of session S1 until a time.
+held() {
+  printf '["🤖 Claimed by agent agent (session S1, host h, code session S1) until %s (20 min). Reason: handle the pull request."]' "$2"
+}
+rm -f "$tmp"/comments-* "$tmp"/fail-*
+claims 5 "$(held S1 2099-01-01T00:00:00Z)"
+run "$PR" REIN_SESSION_ID=S2
+has "a child claimed by another active session is skipped" 'skipped: #5 claimed'
+no_call "a claimed child gets no update call" 'pulls/5/update-branch'
+run "$PR" REIN_SESSION_ID=S1
+has "a child claimed by this session is updated" 'updated: #5'
+run "$PR"
+has "an active claim with no session id is skipped" 'skipped: #5 claimed'
+claims 5 "$(held S1 2000-01-01T00:00:00Z)"
+run "$PR" REIN_SESSION_ID=S2
+has "a child with an expired claim of another session is updated" 'updated: #5'
+claims 5 "$(held S1 2099-01-01T00:00:00Z | sed 's/\]$/,"🤖 Released by session S1 (code session S1)"]/')"
+run "$PR" REIN_SESSION_ID=S2
+has "a child whose claim was released is updated" 'updated: #5'
+touch "$tmp/fail-5"
+run "$PR" REIN_SESSION_ID=S2
+has "a child whose comments cannot be read is skipped" 'skipped: #5 claim unreadable'
+no_call "an unreadable child gets no update call" 'pulls/5/update-branch'
 
 # The launcher detaches the worker, which writes its lines to the log.
 : >"$tmp/log"

@@ -6,7 +6,8 @@
 # Prints one line, "started: log <path>", and returns at once. The work runs
 # detached and writes one line per PR to the log:
 #   updated: #N | skipped: #N conflicts | skipped: #N unknown mergeable
-#   skipped: #N other author | failed: #N <reason>
+#   skipped: #N other author | skipped: #N claimed (another session holds it)
+#   skipped: #N claim unreadable | failed: #N <reason>
 # then "done: base <branch>", or "failed: error at line N" on an API error.
 # A failed update never fails the caller: GitHub refuses a PR with conflicts.
 set -euo pipefail
@@ -30,6 +31,19 @@ fi
 
 trap 'echo "failed: error at line $LINENO"; exit 1' ERR
 wait_s="${UPDATE_BASE_CHILDREN_WAIT:-3}"
+me="${REIN_SESSION_ID:-${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}}"
+# The claim status rules of rein-pr-handling's scripts/claim.sh read_status.
+claim_status='
+  [.[] | select(startswith("🤖 Claimed by") or startswith("🤖 Released by"))]
+  | last as $l
+  | if $l == null or ($l | startswith("🤖 Released by")) then "none"
+    else ($l | capture("session (?<s>[^,)]+)").s // "") as $s
+      | (($l | capture("until (?<u>[0-9T:-]+Z)").u // "")
+         | try (sub("(?<a>T[0-9]{2}:[0-9]{2})Z$"; "\(.a):00Z") | fromdateiso8601) catch null) as $u
+      | if $u == null then (if $s == $me then "mine" else "other-active" end)
+        elif $u <= now then (if $s == $me then "none" else "other-expired" end)
+        elif $s == $me then "mine" else "other-active" end
+    end'
 
 [[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
 repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
@@ -51,6 +65,19 @@ while IFS=$'\t' read -r child child_base; do
   if [[ "$("$dir/own-pr.sh" "$child_url")" != true &&
     "$("$dir/trusted-author.sh" "$child_url" || true)" != true ]]; then
     echo "skipped: #$child other author"
+    continue
+  fi
+  # Another session's active claim means it is reviewing this PR now.
+  if ! bodies="$(gh api --paginate "repos/$repo/issues/$child/comments" --jq '[.[].body]')"; then
+    echo "skipped: #$child claim unreadable"
+    continue
+  fi
+  if ! claim="$(jq -rs --arg me "$me" 'add // [] | '"$claim_status" <<<"$bodies")"; then
+    echo "skipped: #$child claim unreadable"
+    continue
+  fi
+  if [[ "$claim" == other-active ]]; then
+    echo "skipped: #$child claimed"
     continue
   fi
   # GitHub computes mergeable after a merge; null means not known yet.
