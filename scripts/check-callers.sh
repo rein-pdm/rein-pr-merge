@@ -21,13 +21,27 @@ err="$(mktemp)"
 trap 'rm -f "$body" "$out" "$err"' EXIT
 
 # The whole run stays within CHECK_CALLERS_BUDGET seconds (default 150), so the
-# release call does not time out. A check gets at most 30 s, or the time left.
+# release call does not time out. A check gets at most 30 s, and each gh call
+# at most 60 s, or the time left. A call with no time left is skipped.
 SECONDS=0
 budget="${CHECK_CALLERS_BUDGET:-150}"
 
+# gh_limit <name>: sets limit to min(60, time left) for one gh call. Prints the
+# skip line and fails when no time is left.
+gh_limit() {
+  local left=$((budget - SECONDS))
+  if ((left <= 0)); then
+    echo "caller check skipped: $1 time budget"
+    return 1
+  fi
+  limit=$((left < 60 ? left : 60))
+}
+
+# The gh login, read once a caller needs it.
+me=""
+
 # A @scope folder holds the callers: its children are checked, not the folder.
 callers=()
-me="$(timeout 60 gh api user --jq .login 2>/dev/null)" || me=""
 for top in "$dir"/*/; do
   [[ -d "$top" ]] || continue
   if [[ "$(basename "$top")" == @* ]]; then
@@ -86,18 +100,24 @@ for caller in "${callers[@]}"; do
   # Issues open only in the account's own repos, or in repos it administers.
   # Logins compare in lower case.
   if [[ -z "$me" ]]; then
+    gh_limit "$name" || continue
+    me="$(timeout "$limit" gh api user --jq .login 2>/dev/null)" || me=""
+  fi
+  if [[ -z "$me" ]]; then
     echo "caller check failed: $name cannot read the gh login"
     continue
   fi
   owner="${repo%%/*}"
   if [[ "$(tr '[:upper:]' '[:lower:]' <<<"$owner")" != "$(tr '[:upper:]' '[:lower:]' <<<"$me")" ]]; then
-    admin="$(timeout 60 gh api "repos/$repo" --jq .permissions.admin 2>/dev/null)" || admin=""
+    gh_limit "$name" || continue
+    admin="$(timeout "$limit" gh api "repos/$repo" --jq .permissions.admin 2>/dev/null)" || admin=""
     if [[ "$admin" != true ]]; then
       echo "caller check failed: $name not an own repo ($owner)"
       continue
     fi
   fi
-  if ! listed="$(timeout 60 gh issue list -R "$repo" --state open \
+  gh_limit "$name" || continue
+  if ! listed="$(timeout "$limit" gh issue list -R "$repo" --state open \
     --search "$title in:title" --json url,title 2>"$err")"; then
     echo "caller check failed: $name gh issue list failed: $(tr '\n' ' ' <"$err")"
     continue
@@ -115,7 +135,8 @@ for caller in "${callers[@]}"; do
       echo "$errors"
       echo '```'
     } >"$body"
-    if ! url="$(timeout 60 gh issue create -R "$repo" --title "$title" --body-file "$body" \
+    gh_limit "$name" || continue
+    if ! url="$(timeout "$limit" gh issue create -R "$repo" --title "$title" --body-file "$body" \
       2>"$err")"; then
       echo "caller check failed: $name gh issue create failed: $(tr '\n' ' ' <"$err")"
       continue

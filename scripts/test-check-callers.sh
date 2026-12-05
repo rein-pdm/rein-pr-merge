@@ -20,9 +20,11 @@ STUB
 # gh lists FAKE_EXISTING as the open issues; FAKE_LIST=fail makes the list fail.
 # FAKE_ADMIN answers the admin permission of a repo.
 # A create records its --title and --body-file in $LOG.title and $LOG.body.
+# FAKE_SLOW=<seconds> makes every call sleep that long, so a timeout fires.
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "gh $*" >>"$LOG"
+[ -n "$FAKE_SLOW" ] && exec sleep "$FAKE_SLOW"
 case "$*" in
   "api user --jq .login") echo "${FAKE_LOGIN-o}" ;;
   "issue list "*)
@@ -243,6 +245,36 @@ run
 expect "a non-admin org repo is refused" \
   'caller check failed: broken-org-caller not an own repo (org)'
 creates "a non-admin org repo opens no issue" 1
+
+# A gh call that sleeps 10 s with a 2 s budget: its login read is cut at the
+# budget, and the next caller finds no time left, so it makes no gh call.
+gh_lag="$tmp/gh-lag"
+mkdir -p "$gh_lag/x-broken" "$gh_lag/y-broken"
+for c in x-broken y-broken; do
+  printf '{"name":"%s","repository":"o/%s"}\n' "$c" "$c" >"$gh_lag/$c/package.json"
+  printf 'use run from "p"\n' >"$gh_lag/$c/main.rein"
+done
+: >"$tmp/log"
+start=$(date +%s)
+out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" REIN_PROGRAMS_DIR="$gh_lag" \
+  FAKE_SLOW=10 FAKE_EXISTING='[]' FAKE_LIST=ok CHECK_CALLERS_BUDGET=2 \
+  bash scripts/check-callers.sh p 0.15.0 2>&1)
+code=$?
+elapsed=$(($(date +%s) - start))
+expect "a gh call cut at the budget reports no login" \
+  'caller check failed: x-broken cannot read the gh login'
+expect "the caller after it is skipped for the budget" \
+  'caller check skipped: y-broken time budget'
+if [ "$(grep -c '^gh api user' "$tmp/log")" = 1 ]; then
+  echo "ok   a skipped caller makes no gh call"
+else
+  echo "FAIL a skipped caller made a gh call"; fail=1
+fi
+if [ "$elapsed" -le 5 ]; then
+  echo "ok   the run ends within the budget plus a few seconds"
+else
+  echo "FAIL the run took $elapsed s with a 2 s budget"; fail=1
+fi
 
 if [ "$fail" = 0 ]; then
   echo "all check-callers checks passed"
