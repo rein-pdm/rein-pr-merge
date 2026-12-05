@@ -49,11 +49,13 @@ export default async function mergeOnce({ pr, sha }: Input) {
   if (refused_before) {
     return `Return: skipped ${pr}: refused before at ${sha}. No retry.`;
   }
-  /** What happened when the subagent tried to merge the pull request? */
-  const result: MergeResult = await request(
-    delegate(model=`use haiku model`, task=`Merge the pull request ${pr}.
+  /** What happened when you ran the merge? */
+  const result: MergeResult = await request(`Merge the pull request ${pr}.
     In the folder where this program (pr-merge) is installed, not in the
-    pull request's repository, run scripts/merge-gated.sh "${pr}" ${sha}.
+    pull request's repository, run scripts/merge-gated.sh "${pr}" ${sha} once.
+    Run these two lines, and no other merge command:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/merge-gated.sh" "${pr}" ${sha}
     It merges only that commit, and GitHub refuses the merge if the head
     moved. Check on GitHub that it is merged.
     Do not delete the branch in the merge command: the next step deletes it.
@@ -63,8 +65,7 @@ export default async function mergeOnce({ pr, sha }: Input) {
     do not ask to change permissions. Answer refused=true with the quoted
     refusal line in evidence. Otherwise answer refused=false, evidence "-".
     A GitHub refusal, such as "refused: the head moved", is not a permission
-    refusal. Never call session or MCP tools, such as archive_session.`),
-  );
+    refusal. Never call session or MCP tools, such as archive_session.`);
 
   if (result.merged) {
     /** What did the branch step answer: deleted, skipped or failed? */

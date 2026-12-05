@@ -835,20 +835,20 @@ expect "a merge that failed without a refusal is skipped, not asked" \
   'skipped PR: merge failed:' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$F" \
   --answer "$M.merge_after=false"
-expect "the delegate keeps a GitHub refusal off the refusal path" \
+expect "the merge step keeps a GitHub refusal off the refusal path" \
   'is not a permission' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
 
-# The merge delegate stops at a refusal: it never runs the merge again, nor
+# The merge step stops at a refusal: it never runs the merge again, nor
 # another merge command, and it quotes the refusal line.
-expect "the merge delegate forbids a retry after a refusal" \
+expect "the merge step forbids a retry after a refusal" \
   'stop at once: do not run' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
-# #36: the merge delegate never calls session tools after the merge.
-expect "the merge delegate forbids session tools" \
+# #36: the merge step never calls session tools after the merge.
+expect "the merge step forbids session tools" \
   'Never call session or MCP tools' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
-expect "the merge delegate forbids another merge command" \
+expect "the merge step forbids another merge command" \
   'do not try another merge command' --entry $M \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
 expect "a refused merge puts the quoted line in the release comment" \
@@ -857,7 +857,7 @@ expect "a refused merge puts the quoted line in the release comment" \
   --answer "$R"
 
 # A head that was refused before, with its note on the PR, is never run again:
-# the walk stops before the merge delegate, and no merge command is named.
+# the walk stops before the merge step, and no merge command is named.
 RB=merge_commit/merge/merge_checked/merge_once.refused_before
 never "a refused head is never run again" 'merge-gated.sh' \
   'refused before at' --entry $M \
