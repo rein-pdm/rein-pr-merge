@@ -49,11 +49,12 @@ interface Issue {
  */
 export default async function githubIssue({ pr }: Input) {
   /** The open review points of the pull request, for its follow-up issue. */
-  const points: Points = await request(`Read every review on ${pr}. open is
-    yes only when a review point is open, as its field says. place is the
-    owner/name of the repository of ${pr}. body has one line per open point:
-    the point, its file and line, and a link to the review. body is - when no
-    point is open.`);
+  const points: Points = await request(`Read every review and review comment
+    on ${pr}. Leave out a comment that starts with 🤖 or 🧭, and any line that
+    links the follow-up issue. open is yes only when a review point is open,
+    as its field says. place is the owner/name of the repository of ${pr}.
+    body has one line per open point: the point, its file and line, and a link
+    to the review. body is - when no point is open.`);
 
   if (!points.open) {
     return noteNoPoints(pr=pr);

@@ -261,6 +261,14 @@ expect "a found issue whose points are not added ends skipped" \
   'tracked in one follow-up issue.' --entry $GI --answer "$GI_POINTS" \
   --answer "$GI_FOUND" --answer "$NOT_ADDED"
 
+# The points leave out bot comments and any line that links the follow-up
+# issue. The add step drops every line that holds the issue url first.
+expect "the points step leaves out bot comments and self links" \
+  'starts with 🤖 or 🧭, and any line that' --entry $GI
+expect "the add step drops every line that links the found issue" \
+  'grep -vF \"https://github.com/owner/repo/issues/9\" \"$B\" | bash' \
+  --entry $GI --answer "$GI_POINTS" --answer "$GI_FOUND"
+
 # A Jira-linked PR tracks its open points on the Jira ticket, never a
 # GitHub issue, even in a repo that uses GitHub issues.
 never "a Jira-linked PR defers to Jira, not a GitHub issue" \

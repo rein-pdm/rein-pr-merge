@@ -18,8 +18,9 @@ interface Added {
 
 /**
  * Add the open review points of a pull request to its found follow-up issue,
- * as checklist lines, then link the issue. A point that is not added skips
- * the pull request.
+ * as checklist lines, then link the issue. A line that links the issue itself
+ * is dropped, so the issue never links to itself. A point that is not added
+ * skips the pull request.
  */
 export default async function addExisting({ pr, url, body }: Input) {
   /** Were the points added to the found issue? */
@@ -28,8 +29,9 @@ export default async function addExisting({ pr, url, body }: Input) {
     ~/.config/rein/programs/npm/node_modules/issue-creation)"\`.
     Make \`B\` with \`mktemp\`. Write these lines into "$B", one per line, with
     your file-writing tool, not a shell command: ${body}. Run
-    \`bash "$I/scripts/add-checklist-lines.sh" "${url}" < "$B"\`, then remove
-    "$B". Answer added yes only when it printed \`updated ${url}\`.`);
+    \`grep -vF "${url}" "$B" | bash "$I/scripts/add-checklist-lines.sh" \\
+    "${url}"\`, then remove "$B". Answer added yes only when it printed
+    \`updated ${url}\`.`);
 
   if (!added.added) {
     return skipProject(pr=pr, reason=`the open review points could not be
