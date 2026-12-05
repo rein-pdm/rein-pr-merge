@@ -20,6 +20,10 @@ case "$*" in
   *"people.json"*) echo "gh: HTTP 404" >&2; exit 1 ;;
   *" --jq .merged") echo "$FAKE_MERGED" ;;
   *" --jq .base.ref") echo main ;;
+  "api repos/o/r --jq .default_branch") echo main ;;
+  *"/branches/feat%2Fprot --jq .protected") echo true ;;
+  *"/branches/feat%2Fdown --jq .protected") echo "gh: HTTP 500" >&2; exit 1 ;;
+  *"/branches/"*" --jq .protected") echo false ;;
   *"pulls/5 --jq .mergeable"|*"pulls/10 --jq .mergeable") echo true ;;
   *"pulls/6 --jq .mergeable") echo false ;;
   *"pulls/8 --jq .mergeable") echo null ;;
@@ -35,8 +39,15 @@ STUB
 chmod +x "$tmp/bin/gh"
 
 # 5 clean, 6 conflicts, 8 mergeable never known, 9 other author,
-# 10 refused by GitHub, 11 on another base.
-ROWS="$(printf '5\tmain\n6\tmain\n8\tmain\n9\tmain\n10\tmain\n11\tdev\n')"
+# 10 refused by GitHub, 11 on another base, 12 head is the default branch,
+# 13 head is the base of PR 14, 15 protected head, 16 fork head,
+# 17 head whose protection read fails.
+# Row fields: number, base, head, head repo.
+ROWS="$(printf '%s\n' \
+  '5	main	feat/a	o/r' '6	main	feat/b	o/r' '8	main	feat/c	o/r' \
+  '9	main	feat/d	o/r' '10	main	feat/e	o/r' '11	dev	feat/f	o/r' \
+  '12	main	main	o/r' '13	main	staging	o/r' '14	staging	feat/g	o/r' \
+  '15	main	feat/prot	o/r' '16	main	feat/fork	x/r' '17	main	feat/down	o/r')"
 
 # run <url> [VAR=value ...]: run the worker in the foreground. No session id
 # is set unless the test sets one.
@@ -115,6 +126,16 @@ touch "$tmp/fail-5"
 run "$PR" REIN_SESSION_ID=S2
 has "a child whose comments cannot be read is skipped" 'skipped: #5 claim unreadable'
 no_call "an unreadable child gets no update call" 'pulls/5/update-branch'
+
+rm -f "$tmp"/comments-* "$tmp"/fail-*
+run "$PR"
+has "a head that is the default branch is skipped" 'skipped: #12 long-lived head main'
+has "a head that is the base of another open PR is skipped" 'skipped: #13 long-lived head staging'
+has "a protected head is skipped" 'skipped: #15 long-lived head feat/prot'
+has "a head whose protection read fails is skipped" 'skipped: #17 long-lived head feat/down'
+has "a fork head is skipped" 'skipped: #16 fork head'
+no_call "a skipped long-lived or fork head gets no update call" 'pulls/1[2-7]/update-branch'
+has "a clean child still updates beside them" 'updated: #5'
 
 # The launcher detaches the worker, which writes its lines to the log.
 : >"$tmp/log"

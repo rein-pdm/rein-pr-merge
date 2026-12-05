@@ -7,7 +7,8 @@
 # detached and writes one line per PR to the log:
 #   updated: #N | skipped: #N conflicts | skipped: #N unknown mergeable
 #   skipped: #N other author | skipped: #N claimed (another session holds it)
-#   skipped: #N claim unreadable | failed: #N <reason>
+#   skipped: #N claim unreadable | skipped: #N fork head
+#   skipped: #N long-lived head <branch> | failed: #N <reason>
 # then "done: base <branch>", or "failed: error at line N" on an API error.
 # A failed update never fails the caller: GitHub refuses a PR with conflicts.
 set -euo pipefail
@@ -55,16 +56,31 @@ if [[ "$(gh api "repos/$repo/pulls/$number" --jq .merged)" != true ]]; then
 fi
 base="$(gh api "repos/$repo/pulls/$number" --jq .base.ref)"
 
-# Rows are number and base branch, tab-separated; the base is matched here.
+# Rows are number, base, head branch and head repo, tab-separated.
 rows="$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" \
-  --jq '.[] | [.number, .base.ref] | @tsv')"
-while IFS=$'\t' read -r child child_base; do
+  --jq '.[] | [.number, .base.ref, .head.ref, (.head.repo.full_name // "")] | @tsv')"
+bases="$(cut -f2 <<<"$rows")"
+# An unknown default branch counts as long-lived for every head.
+default="$(gh api "repos/$repo" --jq .default_branch 2>/dev/null || true)"
+while IFS=$'\t' read -r child child_base child_head child_head_repo; do
   [[ -n "$child" && "$child_base" == "$base" ]] || continue
   child_url="https://github.com/$repo/pull/$child"
   # Never push to another account's branch, unless its author is trusted.
   if [[ "$("$dir/own-pr.sh" "$child_url")" != true &&
     "$("$dir/trusted-author.sh" "$child_url" || true)" != true ]]; then
     echo "skipped: #$child other author"
+    continue
+  fi
+  if [[ "$child_head_repo" != "$repo" ]]; then
+    echo "skipped: #$child fork head"
+    continue
+  fi
+  # A protected branch, or a branch that another PR or the default uses as base.
+  protected_path="repos/$repo/branches/$(jq -rn --arg b "$child_head" '$b | @uri')"
+  protected="$(gh api "$protected_path" --jq .protected 2>/dev/null || echo true)"
+  if [[ -z "$default" || "$child_head" == "$default" || "$protected" != false ]] ||
+    grep -qxF -- "$child_head" <<<"$bases"; then
+    echo "skipped: #$child long-lived head $child_head"
     continue
   fi
   # Another session's active claim means it is reviewing this PR now.
