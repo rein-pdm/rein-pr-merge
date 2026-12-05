@@ -26,5 +26,6 @@ export default async function pinReadme({ pr }: Input) {
     other command, and do not retry.`);
 
   return `Return: the release of ${pr} is released, and its pin is recorded.
-    Answer outcome with the value you set for done. The merge stands.`;
+    Answer outcome and line with the values you set for done. The
+    merge stands.`;
 }
