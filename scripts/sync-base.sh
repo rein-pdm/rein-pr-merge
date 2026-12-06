@@ -20,8 +20,13 @@ fi
 [[ -n "${1:-}" ]] || { echo "usage: sync-base.sh <pr-url | owner/repo#N>" >&2; exit 2; }
 
 say() { jq -cn --arg r "$1" --arg w "$2" '{result: $r, reason: $w}'; }
-if ! word="$(bash "$pr_handling/scripts/update-branch.sh" "$1" 2>&1)"; then
-  say blocked "update-branch.sh failed: $word"
+err="$(mktemp)" || exit 1
+trap 'rm -f "$err"' EXIT
+word="$(bash "$pr_handling/scripts/update-branch.sh" "$1" 2>"$err")"
+status=$?
+cat "$err" >&2
+if [[ $status -ne 0 ]]; then
+  say blocked "update-branch.sh failed: $word $(tr '\n' ' ' <"$err")"
   exit 0
 fi
 case "$word" in
