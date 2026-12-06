@@ -13,8 +13,11 @@ interface Input {
 export default async function editPrText({ pr }: Input) {
   /** Do the title and body of the pull request now match its diff? */
   const edited: boolean = await request(`Fix the title and body of ${pr}
-    now with gh pr edit --title or --body, so they match its final diff:
-    what it does, each stacked on line, and the Checks section. Reply on
+    now, so they match its final diff: what it does, each stacked on line,
+    and the Checks section. Write the body to a file, then run
+    gh api -X PATCH repos/<owner>/<repo>/pulls/<number> -f title=<title>
+    -F body=@<that file>. Do not use gh pr edit: it fails on the Projects
+    (classic) deprecation error and leaves the body unchanged. Reply on
     each review point about them that it is fixed. Open no issue for it.
     Start each post with 🤖.`);
 

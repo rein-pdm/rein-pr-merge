@@ -78,7 +78,7 @@ expect "open points go to issue-creation for one follow-up issue" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" \
   --answer "$GI_POINTS" --answer "$GI_FOUND_NO"
 # A review point about the PR's own title or body is fixed on the PR with
-# gh pr edit, never tracked as an issue: after the merge the text is history.
+# gh api PATCH, never tracked as an issue: after the merge the text is history.
 # never <name> <text it must not hold> <text it must hold> <rein step args>
 never() {
   name=$1 bad=$2 want=$3
@@ -130,7 +130,7 @@ path_step() {
   rein step --root . --json --input pr=PR --entry $entry "$@"
 }
 never "a stale PR text is edited before the merge" 'open one' \
-  'gh pr edit' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
+  'gh api -X PATCH repos/<owner>/<repo>/pulls/<number>' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":true}'
 expect "an edited PR text goes on to track points" \
   '"key":"track_points.own"' \
