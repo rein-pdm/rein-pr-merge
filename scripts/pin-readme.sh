@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Open a PR that moves the README install pin of a Rein program to the tag its
 # release made. The pin is the line `rein install -g github:<owner>/<repo>#v...`
-# in README.md of the default branch. Only that tag changes; package.json does not.
+# in README.md of the default branch. A repo with no rein.json (not a Rein
+# program) has only its `cargo install --git https://github.com/<owner>/<repo>
+# ... --tag v...` line moved. Only that tag changes; package.json does not.
 # Usage: pin-readme.sh <pr-url | owner/repo#N> <tag>
 # Prints one result line and exits 0. Its first word is opened, skipped or failed:
 #   opened <url>
@@ -36,13 +38,19 @@ if ! default="$(gh api "repos/$repo" --jq .default_branch 2>"$errs")"; then
   echo "failed: read repo: $(tr '\n' ' ' <"$errs")"
   exit 0
 fi
+# pins: all moves the install and cargo pins; cargo moves only the cargo pin
+# (a repo with no rein.json).
+pins=all
 if ! gh api "repos/$repo/contents/rein.json" >/dev/null 2>"$errs"; then
-  grep -q 'HTTP 404' "$errs" && { echo "skipped: not a rein program"; exit 0; }
-  echo "failed: read rein.json: $(tr '\n' ' ' <"$errs")"
-  exit 0
+  grep -q 'HTTP 404' "$errs" || { echo "failed: read rein.json: $(tr '\n' ' ' <"$errs")"; exit 0; }
+  pins=cargo
 fi
+# Prints why the README has no pin to move.
+no_pin() {
+  if [[ "$pins" == cargo ]]; then echo "skipped: not a rein program"; else echo "skipped: no pin"; fi
+}
 if ! readme="$(gh api "repos/$repo/readme" 2>"$errs")"; then
-  grep -q 'HTTP 404' "$errs" && { echo "skipped: no pin"; exit 0; }
+  grep -q 'HTTP 404' "$errs" && { no_pin; exit 0; }
   echo "failed: read README: $(tr '\n' ' ' <"$errs")"
   exit 0
 fi
@@ -63,31 +71,45 @@ info="$(decode "$tmp/readme.json" "$tmp/readme.md")"
 path="$(sed -n 1p <<<"$info")"
 readme_sha="$(sed -n 2p <<<"$info")"
 
-# Prints the tag of the first pin line of README file $1, or nothing. When it
-# names another tag, writes file $2 with every pin of that repo moved to $tag.
+# Prints the tag of the first pin of README file $1 that differs from $tag, else
+# the tag of the first pin, else nothing. When a pin names another tag, writes
+# file $2 with the pins of that repo moved to $tag: the install line (pins all),
+# and the cargo install line with --git and --tag in either order.
 # The repo part matches in any case; the tag is [0-9A-Za-z.+-] and never ends
 # with a dot.
+# shortcut: a cargo install line is matched per line, so a multi-line cargo command
+# is missed; upgrade to a parser for that when it gives a wrong answer.
 rewrite_pin() {
   node -e '
     const fs = require("fs");
-    const [repo, tag, src, dst] = process.argv.slice(1);
+    const [repo, tag, src, dst, mode] = process.argv.slice(1);
     const text = fs.readFileSync(src, "utf8");
     const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const word = (s) => esc(s).replace(/[a-zA-Z]/g, (c) => "[" + c.toLowerCase() + c.toUpperCase() + "]");
-    const pat = esc("rein install -g github:") + word(repo) +
-      "#(v[0-9][0-9A-Za-z+-]*(?:\\.[0-9A-Za-z+-]+)*)";
-    const m = new RegExp(pat).exec(text);
-    if (!m) process.exit(0);
-    console.log(m[1]);
-    if (m[1] !== tag) {
-      fs.writeFileSync(dst, text.replace(new RegExp(pat, "g"), (s, t) =>
-        t === m[1] ? s.slice(0, s.length - t.length) + tag : s));
+    const ver = "v[0-9][0-9A-Za-z+-]*(?:\\.[0-9A-Za-z+-]+)*";
+    const found = [];
+    let body = text;
+    if (mode === "all") {
+      const pat = new RegExp(esc("rein install -g github:") + word(repo) + "#(" + ver + ")", "g");
+      body = body.replace(pat, (s, t) => { found.push(t); return s.slice(0, s.length - t.length) + tag; });
     }
-  ' "$repo" "$tag" "$1" "$2"
+    const git = new RegExp("--git\\s+https://github\\.com/" + word(repo) + "(?:\\.git)?(?![\\w.-])");
+    const cargoTag = new RegExp("(--tag[ =])(" + ver + ")");
+    body = body.split("\n").map((line) => {
+      if (!/cargo install\b/.test(line) || !git.test(line)) return line;
+      const m = cargoTag.exec(line);
+      if (!m) return line;
+      found.push(m[2]);
+      return line.replace(cargoTag, "$1" + tag);
+    }).join("\n");
+    if (found.length === 0) process.exit(0);
+    console.log(found.find((t) => t !== tag) || found[0]);
+    if (body !== text) fs.writeFileSync(dst, body);
+  ' "$repo" "$tag" "$1" "$2" "$pins"
 }
 old="$(rewrite_pin "$tmp/readme.md" "$tmp/new.md")"
 if [[ -z "$old" ]]; then
-  echo "skipped: no pin"
+  no_pin
   exit 0
 fi
 if [[ "$old" == "$tag" ]]; then
