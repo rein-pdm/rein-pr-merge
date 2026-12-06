@@ -25,4 +25,8 @@ check "a bare number is a usage error" "" 2 7
 check "an issue URL is a usage error" "" 2 https://github.com/owner/repo/issues/7
 check "an empty ref is a usage error" "" 2 ""
 check "a parent-directory owner is a usage error" "" 2 ../repo#1
+check "a repo that starts with a dot is kept" "https://github.com/owner/.github/pull/7" 0 owner/.github#7
+check "a dot-named repo in a URL is kept" "https://github.com/owner/.github/pull/7" 0 https://github.com/owner/.github/pull/7
+check "a repo named . is a usage error" "" 2 owner/.#7
+check "a repo named .. in a URL is a usage error" "" 2 https://github.com/owner/../pull/7
 exit $fail
