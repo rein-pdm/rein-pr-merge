@@ -8,7 +8,8 @@
 # no clone <path>. A worktree that a running process has as its working
 # directory is in use (a live session), and stays.
 # A fork head is never matched: a local branch of the same name is not it.
-# Ignored files (such as a live session's build output) count as dirty.
+# Git-ignored files (such as build output in target/) do not count as dirty: the
+# worktree removal deletes them with it.
 # A bad ref exits 2. A failed read exits 1 with nothing removed.
 set -uo pipefail
 dir="$(cd "$(dirname "$0")" && pwd)"
@@ -49,7 +50,7 @@ if [[ -z "$path" || "$path" == "$main" ]]; then
   echo none
   exit 0
 fi
-if ! status="$(git -C "$path" status --porcelain --ignored)"; then
+if ! status="$(git -C "$path" status --porcelain)"; then
   echo "failed: cannot read the status of $path" >&2
   exit 1
 fi
