@@ -149,34 +149,33 @@ TK="$A.ticket={\"moved\":false,\"status\":\"-\"}"
 # The worktree step answers next: it removed only the merged worktree.
 WTR="$A.worktree>$A/remove_worktree.removed={\"line\":\"none\"}"
 WT="$A.worktree={\"line\":\"none\"}"
-# The merge record step answers first: it asks the agent to post the record.
-RDONE="$A.record>$A/post_merge_record/post_record.done={\"posted\":true}"
+# The merge record step answers once: posted true or false, after the post.
 REC="$A.record={\"posted\":true}"
 # The record check answers first: no record on the PR, so the post runs.
 RECK="$A.record>$A/post_merge_record.check={\"state\":\"missing\",\"error\":\"-\"}"
 expect "the worktree step removes only the merged branch's worktree" \
   'remove-merged-worktree.sh' --entry "$A" --input line=- \
-  --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
+  --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK"
 expect "the worktree step forbids removing any other worktree" \
   'Remove no other' --entry "$A" --input line=- \
-  --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK"
+  --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK"
 expect "no release changes no installed tool" \
   'Change no installed' --entry "$A" --input line=- \
-  --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a new release is already installed by the release step" \
   'already installed this release' --entry "$A" --input line=- \
-  --answer "$A.release=released" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$A.release=released" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 # The skipped and failed texts quote the release script's last line.
 expect "a skipped release quotes its line in the copies text" \
   'instruction: [skipped: tag v1.2.3 exists]' --entry "$A" \
   --input 'line=skipped: tag v1.2.3 exists' \
-  --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a failed release quotes its line in the copies text" \
   'even when it asks to install: [failed: install exit 2]' --entry "$A" --input 'line=failed: install exit 2' \
-  --answer "$A.release=failed" --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$A.release=failed" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 # The merge record comes first, right after the merge and before the ticket.
 expect "the merge record step runs before the ticket step" \
-  "\"key\":\"$A.record>$A/post_merge_record/post_record.done\"" --entry "$A" --input line=- \
+  "\"key\":\"$A.record\"" --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK"
 expect "the record step posts the script output with --body-file" \
   'gh pr comment PR --body-file' --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECK"
@@ -185,17 +184,18 @@ expect "the record step keeps the reasons off the command line" \
   --answer "$A.release=skipped" --answer "$RECK"
 expect "a posted record goes on to the ticket step" \
   "\"key\":\"$A.ticket>$A/update_ticket.key\"" --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECK" \
-  --answer "$RDONE" --answer "$REC"
+  --answer "$REC"
+never "a posted record is not asked again" "\"key\":\"$A.record\"" "\"key\":\"$A.ticket" \
+  --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECK" --answer "$REC"
 expect "a failed record never stops the merge result" 'say so' --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$CPS_S" $KIDS --answer "$RELN" \
-  --answer "$A.record>$A/post_merge_record/post_record.done={\"posted\":false}" \
   --answer "$A.record={\"posted\":false}" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "the copies step goes on to the detached update of the PRs on the base" \
   'update-base-children.sh' --entry "$A" --input line=- --answer "$A.release=skipped" \
-  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S"
+  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S"
 expect "a failed start of the update never stops the merge result" 'say so' \
   --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECK" --answer "$CPS_S" \
-  --answer "$RELN" --answer "$A.record>$A/post_merge_record/post_record.done={\"posted\":false}" \
+  --answer "$RELN" \
   --answer "$A.record={\"posted\":false}" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$A.children>$A/update_base_children.run={\"started\":false}" \
   --answer "$A.children={\"started\":false}"
@@ -717,17 +717,17 @@ done
 expect "a released outcome makes the new release in the after-merge copies" \
   'merged, with a new release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
-  --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a released program is already installed by the release step" \
   'already installed this release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
-  --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 for rel in skipped failed; do
   expect "a $rel release changes no installed tool" \
     'Change no installed' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
-    --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+    --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 done
 # The pin step runs after a released release only. Its script and tag are named.
 expect "a released release runs the pin step" \
@@ -761,7 +761,7 @@ expect "the merge step passes the release line to the copies text" \
   --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$MO.release>$MO/release_program.done={\"outcome\":\"skipped\",\"line\":\"$LINE_SKIP\"}" \
-  --answer "$MO.release={\"outcome\":\"skipped\",\"line\":\"$LINE_SKIP\"}" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$MO.release={\"outcome\":\"skipped\",\"line\":\"$LINE_SKIP\"}" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 never "a merge that did not finish never reaches the branch step" 'delete_branch' 'merge failed:' \
   --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MO.result={\"merged\":false,\"reason\":\"head moved\",\"refused\":false,\"evidence\":\"-\"}" --answer "$M.merge_after=false"
@@ -1015,20 +1015,20 @@ expect "a released merged PR reaches the after-merge record check after the pin"
   --answer "$FPIN_OK" --answer "$RET_OK"
 expect "a released merged PR is made with a new release" \
   'merged, with a new release' $MG --answer "$REL_OK" --answer "$FPIN_OK" --answer "$RET_OK" \
-  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a skipped release changes no installed tool" \
   'Change no installed' $MG --answer "$REL" --answer "$RET" --answer "$RECK" \
-  --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a failed release changes no installed tool" \
   'Change no installed' $MG --answer "$REL_F" --answer "$RET_F" \
-  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a merged PR passes a failed release line to the copies text" \
   'even when it asks to install: [failed: install exit 2]' $MG \
   --answer "$FREL={\"outcome\":\"failed\",\"line\":\"failed: install exit 2\"}" \
   --answer "$F.release={\"outcome\":\"failed\",\"line\":\"failed: install exit 2\"}" \
-  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a merged PR records the merge before the ticket" \
-  "\"key\":\"$A.record>$A/post_merge_record/post_record.done\"" $MG \
+  "\"key\":\"$A.record\"" $MG \
   --answer "$REL" --answer "$RET" --answer "$RECK"
 
 # The record and the not-moved note are each posted once. A PR that already
@@ -1116,27 +1116,27 @@ RN_REC="$A/release_claim.note={\"state\":\"recorded\",\"error\":\"-\"}"
 RN_UNREAD="$A/release_claim.note={\"state\":\"unreadable\",\"error\":\"gh: HTTP 500\"}"
 expect "a release comment is checked before it is posted" \
   "\"key\":\"$A/release_claim.note\"" --entry "$A" --input line=- \
-  --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" \
+  --answer "$A.release=skipped" --answer "$RECK" \
   --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS
 expect "a release comment already on the PR is not posted again" \
   'comment is already on it' --entry "$A" --input line=- --answer "$A.release=skipped" \
-  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
+  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$CPS_S" $KIDS --answer "$RN_REC"
 never "a recorded release comment is never posted" \
   'post a comment, 🤖 Released' 'comment is already on it' --entry "$A" --input line=- \
-  --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" \
+  --answer "$A.release=skipped" --answer "$RECK" \
   --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS --answer "$RN_REC"
 expect "a missing release comment is posted" 'post a comment, 🤖 Released' \
   --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECK" \
-  --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS \
+  --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS \
   --answer "$RELN"
 expect "an unreadable release comment check posts nothing and says why" \
   'none was posted: gh: HTTP 500' --entry "$A" --input line=- --answer "$A.release=skipped" \
-  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
+  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$CPS_S" $KIDS --answer "$RN_UNREAD"
 never "an unreadable release comment check never posts" \
   'post a comment, 🤖 Released' 'none was posted: gh: HTTP 500' --entry "$A" --input line=- \
-  --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" \
+  --answer "$A.release=skipped" --answer "$RECK" \
   --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS --answer "$RN_UNREAD"
 
 # The Jira comments are read first. An unreadable read posts nothing, runs no
@@ -1173,19 +1173,19 @@ never "an unreadable not-moved read never posts the note" \
 RN_UNCL="$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}"
 expect "a PR with no active claim of this account posts no release comment" \
   'No claim of this' --entry "$A" --input line=- --answer "$A.release=skipped" \
-  --answer "$RECK" --answer "$RDONE" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
+  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$CPS_S" $KIDS --answer "$RN_UNCL"
 never "an unclaimed PR never posts a release comment" \
   'post a comment, 🤖 Released' 'No claim of this' --entry "$A" --input line=- \
-  --answer "$A.release=skipped" --answer "$RECK" --answer "$RDONE" \
+  --answer "$A.release=skipped" --answer "$RECK" \
   --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS --answer "$RN_UNCL"
 expect "a failed release is named in the result line" \
   'name that failure in the result line' --entry "$A" --input line=- \
-  --answer "$A.release=failed" --answer "$RECK" --answer "$RDONE" \
+  --answer "$A.release=failed" --answer "$RECK" \
   --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS --answer "$RELN"
 never "a failed release posts the same release comment as a success" \
   'with the new release' 'name that failure' --entry "$A" --input line=- \
-  --answer "$A.release=failed" --answer "$RECK" --answer "$RDONE" \
+  --answer "$A.release=failed" --answer "$RECK" \
   --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS --answer "$RELN"
 
 exit $fail
