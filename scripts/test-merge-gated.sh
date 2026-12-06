@@ -20,6 +20,7 @@ case "$*" in
     [ -z "$VIEW_FAIL" ] || { echo "HTTP 500" >&2; exit 1; }
     echo "${VIEW_STATE:-OPEN} ${VIEW_HEAD:-$SHA}" ;;
   "pr view "*"baseRefName"*) echo "${BASE:-main}" ;;
+  "pr view "*"mergeStateStatus"*) echo "${MERGE_STATE:-BEHIND}" ;;
   "pr view "*"headRefOid"*)
     if [ -e "$FAKE_DIR/synced" ]; then echo "$NEW"; else echo "$SHA"; fi ;;
   "pr view "*) echo "$SHA" ;;
@@ -115,4 +116,7 @@ run refused NEW=$SHA
 check "not mergeable: a sync that leaves the head is refused" "refused: not mergeable at $SHA" 1
 run refused SYNC_FAIL=1
 check "not mergeable: a failed sync is refused" "refused: not mergeable, and the sync with the base failed" 1
+run refused MERGE_STATE=BLOCKED
+check "not mergeable and blocked by policy: nothing is synced" "refused: not mergeable (BLOCKED)" 1
+if [ -e "$tmp/puts" ]; then echo "FAIL a blocked PR is synced"; fail=1; else echo "ok   a blocked PR gets no update-branch call"; fi
 exit $fail

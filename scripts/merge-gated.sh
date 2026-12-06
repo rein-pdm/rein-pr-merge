@@ -53,7 +53,12 @@ merged_at_pin() {
 # A merge refused as not mergeable: sync the branch with its base, then read
 # the head again. A sync moves the head, so the checks must run on the new one.
 sync_after_refusal() {
-  local now number
+  local now number state
+  state="$(gh pr view "$url" --json mergeStateStatus --jq .mergeStateStatus)"
+  if [[ "$state" != BEHIND ]]; then
+    echo "refused: not mergeable ($state), not behind its base: nothing synced"
+    exit 1
+  fi
   number="${url##*/}"
   if ! gh api -X PUT "repos/$repo/pulls/$number/update-branch" \
     -f expected_head_sha="$sha" >/dev/null 2>&1; then
