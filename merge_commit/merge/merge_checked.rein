@@ -6,6 +6,13 @@ interface Input {
   pr: string;
 }
 
+interface BaseSync {
+  /** The result word of sync-base.sh. */
+  result: "up_to_date" | "updated" | "skipped" | "blocked";
+  /** The reason of sync-base.sh, or `-`. */
+  reason: string;
+}
+
 interface Checked {
   /** The full sha of the head commit that passed its checks. */
   sha: string;
@@ -23,6 +30,28 @@ export default async function mergeChecked({ pr }: Input) {
 
   if (merge_after) {
     return waitForMerge(pr=pr);
+  }
+
+  /** Does the branch hold the current head of its base? */
+  const sync: BaseSync = await request(`Run these two lines, and nothing
+    else, from the folder where pr-merge is installed:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/sync-base.sh" "${pr}"
+    It prints one JSON line: {"result": ..., "reason": ...}. Copy both
+    exactly as printed. If the script fails or prints nothing, answer
+    blocked with its error as the reason.`);
+
+  if (sync.result === "updated") {
+    return `Return: waiting: ${pr}: the branch got the latest base head, so
+    its checks run again on the new head. Merge nothing now. Release your
+    claim on ${pr}: post a comment, 🤖 Released by <your session id or
+    name>. A later run merges it once the new head passed its checks.`;
+  }
+
+  if (sync.result === "blocked") {
+    return `Release your claim on ${pr}: post a comment, 🤖 Released by
+    <your session id or name>. Return: skipped ${pr}: the branch cannot take
+    the latest base head (${sync.reason}). Merge nothing.`;
   }
 
   /** The commit to merge. */

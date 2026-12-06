@@ -3,6 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 fail=0
 SHA=0123456789abcdef0123456789abcdef01234567
+SYNC_OK='merge_commit/merge/merge_checked.sync={"result":"up_to_date","reason":"-"}'
 # The answers of the track_points steps. A pull request with no Jira key, in a
 # repo with no Jira project in its history or README, with GitHub issues on,
 # takes the four answers of the no-key route together.
@@ -67,7 +68,7 @@ expect "the merge leaves the branch for the delete step" \
   --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false \
-  --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
+  --answer "$SYNC_OK" --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
 
 # Open review points go to the PR's tracker. Only a repo that tracks its
 # work in GitHub issues gets one follow-up issue per PR, not one per point.
@@ -466,7 +467,7 @@ expect "a draft by a trusted author reaches make_ready" \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
   --answer "$DRAFT_YES" --answer "$NO_OWNER"
-expect "a non-draft goes to merge" '"key":"merge_commit/merge/merge_checked.checked"' \
+expect "a non-draft goes to merge" '"key":"merge_commit/merge/merge_checked.sync"' \
   --entry $R --answer "$DRAFT_NO" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false
 both "the draft posts its ask before it releases the claim" \
@@ -479,7 +480,7 @@ expect "a non-draft after the owner's mark merges at the checked sha" \
   "merge-gated.sh \\\"PR\\\" $SHA" --entry $R \
   --answer "$DRAFT_NO" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false \
-  --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
+  --answer "$SYNC_OK" --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
 expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
@@ -652,13 +653,13 @@ MERGED="$MO.result={\"merged\":true,\"reason\":\"merged\",\"refused\":false,\"ev
 DONE="$MO.branch>$MO/delete_branch.done={\"outcome\":\"deleted\"}"
 BR="$MO.branch={\"outcome\":\"deleted\"}"
 expect "a merge first runs the branch step" \
-  "\"key\":\"$MO.branch>$MO/delete_branch.done\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  "\"key\":\"$MO.branch>$MO/delete_branch.done\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false"
 expect "the branch step names the script and its two lines" \
-  '$P/scripts/delete-merged-branch.sh' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  '$P/scripts/delete-merged-branch.sh' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false"
 expect "a refused permission on the branch step answers failed, no retry" \
-  'answer failed' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  'answer failed' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false"
 RL_DONE="$MO.release>$MO/release_program.done={\"outcome\":\"released\",\"line\":\"-\"}"
 RL="$MO.release={\"outcome\":\"released\",\"line\":\"-\"}"
@@ -668,24 +669,24 @@ PIN="$PIN_KEY={\"line\":\"opened https://github.com/o/r/pull/9\"}"
 # The release step runs right after the branch step, before the release
 # question, and its answer is recorded only: each outcome goes on to it.
 expect "the branch step is followed by the release step" \
-  "\"key\":\"$MO.release>$MO/release_program.done\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  "\"key\":\"$MO.release>$MO/release_program.done\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
 expect "the release step names each broken caller line in the result" \
-  'caller broken: or caller check failed: in your result' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  'caller broken: or caller check failed: in your result' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
 expect "the release return names each caller broken or check failed line" \
-  'Name each caller broken: and caller check failed: line the script' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  'Name each caller broken: and caller check failed: line the script' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" --answer "$MO.release>$MO/release_program.done={\"outcome\":\"skipped\",\"line\":\"skipped: tag v1.2.3 exists\"}"
 expect "the release step names the script and its two lines" \
-  '$P/scripts/release-rein-program.sh' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  '$P/scripts/release-rein-program.sh' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
 expect "the release step reads the last line the script prints" \
-  'LAST line the script prints' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  'LAST line the script prints' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
 # The install and the caller checks can outlast the 120 s tool default, so the
 # release lines get a 10 minute command timeout. The JSON holds each line break
 # as \n, which sed turns into a space before the sentence is searched for.
-out=$(rein step --root . --json --input pr=PR --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
+out=$(rein step --root . --json --input pr=PR --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" \
   --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" | sed 's/\\n/ /g')
 case $out in
@@ -695,7 +696,7 @@ case $out in
 esac
 for outcome in deleted skipped failed; do
   expect "a $outcome branch step is followed by the release step" \
-    "\"key\":\"$MO.release>$MO/release_program.done\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+    "\"key\":\"$MO.release>$MO/release_program.done\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" \
     --answer "$MO.branch>$MO/delete_branch.done={\"outcome\":\"$outcome\"}" \
     --answer "$MO.branch={\"outcome\":\"$outcome\"}"
@@ -703,44 +704,44 @@ done
 REC_FIRST="merge_commit/merge/after_merge.record>merge_commit/merge/after_merge/post_merge_record.check"
 # Only a released outcome runs the pin step, so only its walk answers $PIN.
 expect "a released release step goes to the merge record check first" \
-  "\"key\":\"$REC_FIRST\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  "\"key\":\"$REC_FIRST\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$MO.release>$MO/release_program.done={\"outcome\":\"released\",\"line\":\"-\"}" \
   --answer "$PIN" --answer "$MO.release={\"outcome\":\"released\",\"line\":\"-\"}"
 for rel in skipped failed; do
   expect "a $rel release step goes to the merge record check first" \
-    "\"key\":\"$REC_FIRST\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+    "\"key\":\"$REC_FIRST\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
     --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}"
 done
 expect "a released outcome makes the new release in the after-merge copies" \
-  'merged, with a new release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  'merged, with a new release' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a released program is already installed by the release step" \
-  'already installed this release' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  'already installed this release' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 for rel in skipped failed; do
   expect "a $rel release changes no installed tool" \
-    'Change no installed' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+    'Change no installed' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
     --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 done
 # The pin step runs after a released release only. Its script and tag are named.
 expect "a released release runs the pin step" \
-  "\"key\":\"$PIN_KEY\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  "\"key\":\"$PIN_KEY\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$RL_DONE"
 expect "the pin step names the pin script" \
-  '$P/scripts/pin-readme.sh' --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  '$P/scripts/pin-readme.sh' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$RL_DONE"
 for rel in skipped failed; do
   never "a $rel release never runs the pin step" "\"key\":\"$PIN_KEY\"" \
-    "\"key\":\"$REC_FIRST\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" \
+    "\"key\":\"$REC_FIRST\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" \
     --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
@@ -749,21 +750,21 @@ done
 
 # The release step tells the run to restart after its own install.
 expect "the release step holds the restart rule" 'the program changed' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
 expect "the restart rule starts pr-merge again on the same PR" \
   'start pr-merge again on the same PR' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
 LINE_SKIP='skipped: tag v1.2.3 exists'
 expect "the merge step passes the release line to the copies text" \
   'instruction: [skipped: tag v1.2.3 exists]' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
   --answer "$MO.release>$MO/release_program.done={\"outcome\":\"skipped\",\"line\":\"$LINE_SKIP\"}" \
   --answer "$MO.release={\"outcome\":\"skipped\",\"line\":\"$LINE_SKIP\"}" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 never "a merge that did not finish never reaches the branch step" 'delete_branch' 'merge failed:' \
-  --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MO.result={\"merged\":false,\"reason\":\"head moved\",\"refused\":false,\"evidence\":\"-\"}" --answer "$M.merge_after=false"
 
 # merge_after: a ready PR that waits for another change never merges. A
@@ -772,18 +773,18 @@ expect "a draft still gets marked ready" \
   '"key":"merge_commit/make_ready.readied"' --entry merge_commit \
   --answer merge_commit.draft=true --answer merge_commit.owner_must_know=false
 never "a ready PR with a merge order never reaches the merge" \
-  '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
+  '"key":"merge_commit/merge/merge_checked.sync"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
   --entry merge_commit --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=true
 never "a merge order never reaches the merge on the main path" \
-  '"key":"merge_commit/merge/merge_checked.checked"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
+  '"key":"merge_commit/merge/merge_checked.sync"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=true
 expect "no merge order goes on to the merge" \
-  '"key":"merge_commit/merge/merge_checked.checked"' --entry merge_commit \
+  '"key":"merge_commit/merge/merge_checked.sync"' --entry merge_commit \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 # The wait posts one note per head, then releases the claim.
@@ -801,7 +802,7 @@ expect "a wait whose claim is not released says so" 'could not be released' \
 # author gate: main.rein runs it first. Only your own account's PR, or one the
 # user asked to merge, goes on. Another author's PR is skipped with one note.
 expect "an own PR reaches the merge" \
-  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  '"key":"merge_commit/merge/merge_checked.sync"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
   --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
@@ -813,7 +814,7 @@ never "an own PR is never asked whether the user asked" \
 expect "a PR by another author is first asked whether the user asked" \
   '"key":"author_gate.merge_asked"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=false
 never "a PR by another author never reaches the merge unless asked or trusted" \
-  '"key":"merge_commit/merge/merge_checked.checked"' \
+  '"key":"merge_commit/merge/merge_checked.sync"' \
   '"key":"merge_commit/skip_other_author.noted"' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
   --answer author_gate.trusted_author=false
@@ -821,7 +822,7 @@ expect "a PR by another author is asked whether the author is trusted" \
   '"key":"author_gate.trusted_author"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
   --answer author_gate.own_pr=false --answer author_gate.merge_asked=false
 expect "a trusted author's PR in a personal repo reaches the merge" \
-  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  '"key":"merge_commit/merge/merge_checked.sync"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
   --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
   --answer author_gate.trusted_author=true \
   --answer main/prepare.stacked_on_parent=false \
@@ -830,7 +831,7 @@ expect "a trusted author's PR in a personal repo reaches the merge" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 expect "a PR by another author that the user asked to merge reaches the merge" \
-  '"key":"merge_commit/merge/merge_checked.checked"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  '"key":"merge_commit/merge/merge_checked.sync"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
   --answer author_gate.own_pr=false --answer author_gate.merge_asked=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
@@ -928,41 +929,41 @@ R="$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"eviden
 F="$MO.result={\"merged\":false,\"reason\":\"head moved\",\"refused\":false,\"evidence\":\"-\"}"
 NR="$MO/not_merged"
 expect "a refused merge releases the claim first" \
-  "\"key\":\"$NR.released\"" --entry $M --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  "\"key\":\"$NR.released\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$R" --answer "$M.merge_after=false"
 expect "a refused merge asks the owner for the merge order" \
   'Ask the user: Merge #A then #B' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$R" \
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$R" \
   --answer "$M.merge_after=false" --answer "$NR.released=true" \
   --answer "$NR.question={\"line\":\"Merge #A then #B? Reply: merge A and B\"}"
 never "a refused merge is never retried" 'merge-gated.sh' \
   'Ask the user: Merge #A then #B' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$R" \
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$R" \
   --answer "$M.merge_after=false" --answer "$NR.released=true" \
   --answer "$NR.question={\"line\":\"Merge #A then #B? Reply: merge A and B\"}"
 expect "a merge that failed without a refusal is skipped, not asked" \
   'skipped PR: merge failed:' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$F" \
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$F" \
   --answer "$M.merge_after=false"
 expect "the merge step keeps a GitHub refusal off the refusal path" \
   'is not a permission' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
 
 # The merge step stops at a refusal: it never runs the merge again, nor
 # another merge command, and it quotes the refusal line.
 expect "the merge step forbids a retry after a refusal" \
   'stop at once: do not run' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
 # #36: the merge step never calls session tools after the merge.
 expect "the merge step forbids session tools" \
   'Never call session or MCP tools' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
 expect "the merge step forbids another merge command" \
   'do not try another merge command' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
 expect "a refused merge puts the quoted line in the release comment" \
   "Refused at $SHA: gh: permission denied" --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false" \
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false" \
   --answer "$R"
 
 # A head that was refused before, with its note on the PR, is never run again:
@@ -970,19 +971,19 @@ expect "a refused merge puts the quoted line in the release comment" \
 RB=merge_commit/merge/merge_checked/merge_once.refused_before
 never "a refused head is never run again" 'merge-gated.sh' \
   'refused before at' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
   --answer "$RB=true"
 # A refusal whose note cannot be posted is not asked and not retried: no later
 # run could see it, so the run stops and says so.
 expect "a refusal whose note is not posted stops, does not ask" \
   'Do not run this merge again' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
   --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}" \
   --answer "$MO/not_merged.released=false"
 never "a refusal whose note is not posted never asks the owner" 'Ask the user' \
   'Do not run this merge again' --entry $M \
-  --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
+  --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer "$M.merge_after=false" \
   --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}" \
   --answer "$MO/not_merged.released=false"
@@ -1187,5 +1188,30 @@ never "a failed release posts the same release comment as a success" \
   'with the new release' 'name that failure' --entry "$A" --input line=- \
   --answer "$A.release=failed" --answer "$RECK" \
   --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS --answer "$RELN"
+
+# The branch must hold the current base head before the merge. A change that
+# landed in parallel (two migrations with one version) then meets this PR's
+# checks first.
+SYNC_Q=merge_commit/merge/merge_checked
+SYNC_UPDATED="$SYNC_Q.sync={\"result\":\"updated\",\"reason\":\"-\"}"
+SYNC_BLOCKED="$SYNC_Q.sync={\"result\":\"blocked\",\"reason\":\"conflict\"}"
+SYNC_SKIPPED="$SYNC_Q.sync={\"result\":\"skipped\",\"reason\":\"-\"}"
+expect "the base head is synced before the commit question" \
+  "\"key\":\"$SYNC_Q.sync\"" --entry $SYNC_Q --answer $SYNC_Q.merge_after=false
+expect "the sync runs the bundled script" 'scripts/sync-base.sh' \
+  --entry $SYNC_Q --answer $SYNC_Q.merge_after=false
+expect "an updated branch waits for new checks" 'waiting: PR: the branch got' \
+  --entry $SYNC_Q --answer $SYNC_Q.merge_after=false --answer "$SYNC_UPDATED"
+never "an updated branch never reaches the merge" \
+  "\"key\":\"$SYNC_Q.checked\"" 'waiting: PR' \
+  --entry $SYNC_Q --answer $SYNC_Q.merge_after=false --answer "$SYNC_UPDATED"
+expect "a blocked sync skips and merges nothing" 'skipped PR: the branch cannot take' \
+  --entry $SYNC_Q --answer $SYNC_Q.merge_after=false --answer "$SYNC_BLOCKED"
+expect "an up-to-date branch goes straight to the checked head" \
+  "\"key\":\"$SYNC_Q.checked\"" --entry $SYNC_Q \
+  --answer $SYNC_Q.merge_after=false --answer "$SYNC_OK"
+expect "a branch that cannot be updated keeps the old merge path" \
+  "\"key\":\"$SYNC_Q.checked\"" --entry $SYNC_Q \
+  --answer $SYNC_Q.merge_after=false --answer "$SYNC_SKIPPED"
 
 exit $fail
