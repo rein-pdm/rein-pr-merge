@@ -601,6 +601,12 @@ for attempt in 1 2; do
   fi
   install_out+="$attempt_out"$'\n'
   found="$(installed_version)"
+  # The install swaps the new copy in after it returns: a read right after can
+  # still see the old version. Wait once, then read again, before any retry.
+  if [[ "$found" != "$version" ]]; then
+    sleep "${RELEASE_REREAD_SECONDS:-3}"
+    found="$(installed_version)"
+  fi
   if [[ "$found" == "$version" ]]; then
     break
   fi
@@ -613,8 +619,17 @@ if [[ "$found" != "$version" ]]; then
 fi
 echo "installed: $tag"
 # A Rein program's caller lines come before released:, which stays the last line.
+# A missing or failing check-callers.sh stops here: no released: line is printed.
 if [[ "$kind" == rein ]]; then
-  "$(dirname "$0")/check-callers.sh" "$pkg_name" "$version" || true
+  callers="$(dirname "$0")/check-callers.sh"
+  if [[ ! -f "$callers" ]]; then
+    echo "failed: check-callers.sh is missing at $callers; $tag is not reported released" >&2
+    exit 1
+  fi
+  if ! "$callers" "$pkg_name" "$version"; then
+    echo "failed: check-callers.sh failed for $pkg_name $version; $tag is not reported released" >&2
+    exit 1
+  fi
 fi
 if [[ -n "$tagged_before" ]]; then
   echo "released: $tag (tagged earlier at this merge commit)"

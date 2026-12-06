@@ -47,15 +47,33 @@ out=$(run "MERGED false feat/gone")
 is "no worktree on the branch removes nothing" "$out" "none"
 out=$(run "MERGED true feat/live")
 is "a fork head with the same branch name removes nothing" "$out" "none"
-printf 'build/\n' >"$tmp/wt-live/.gitignore"
+printf 'build/\ntarget/\nnode_modules/\n' >"$tmp/wt-live/.gitignore"
 git -C "$tmp/wt-live" add .gitignore
 git -C "$tmp/wt-live" -c user.email=t@t -c user.name=t commit -q -m ignore
 mkdir "$tmp/wt-live/build" && touch "$tmp/wt-live/build/out"
+mkdir -p "$tmp/wt-live/target/debug" && touch "$tmp/wt-live/target/debug/app"
+mkdir -p "$tmp/wt-live/node_modules/pkg" && touch "$tmp/wt-live/node_modules/pkg/i.js"
+touch "$tmp/wt-live/loose"
 out=$(run "MERGED false feat/live")
-is "ignored files count as dirty" "$out" "dirty $tmp/wt-live"
-rm -r "$tmp/wt-live/build"
+is "an untracked file makes the worktree dirty" "$out" "dirty $tmp/wt-live"
+rm "$tmp/wt-live/loose"
 out=$(run "MERGED false feat/live")
-is "it removes the worktree of whichever branch merged" "$out" "removed $tmp/wt-live"
+is "ignored build output does not make it dirty" "$out" "removed $tmp/wt-live"
+if [ -d "$tmp/wt-live" ]; then echo "FAIL the ignored-output worktree was kept"; fail=1
+else echo "ok   the worktree with ignored build output is removed"; fi
+git -C "$c" worktree add -q -b feat/env "$tmp/wt-env"
+printf 'build/\n.env\n*.local\n' >"$tmp/wt-env/.gitignore"
+git -C "$tmp/wt-env" add .gitignore
+git -C "$tmp/wt-env" -c user.email=t@t -c user.name=t commit -q -m ignore
+mkdir "$tmp/wt-env/build" && touch "$tmp/wt-env/build/out"
+touch "$tmp/wt-env/.env" "$tmp/wt-env/app.local"
+out=$(run "MERGED false feat/env")
+is "ignored .env and .local files keep the worktree and are named" "$out" "kept $tmp/wt-env: .env, app.local"
+if [ -f "$tmp/wt-env/.env" ] && [ -f "$tmp/wt-env/app.local" ]; then echo "ok   the ignored files are still there"
+else echo "FAIL an ignored file was deleted"; fail=1; fi
+rm "$tmp/wt-env/.env" "$tmp/wt-env/app.local"
+out=$(run "MERGED false feat/env")
+is "only build output left: the worktree is removed" "$out" "removed $tmp/wt-env"
 git -C "$c" worktree add -q -b feat/locked "$tmp/wt-locked"
 git -C "$c" worktree lock "$tmp/wt-locked"
 out=$(run "MERGED false feat/locked")

@@ -4,11 +4,13 @@
 # even a clean one: it may belong to a live session.
 # Usage: remove-merged-worktree.sh <pr-url | owner/repo#N> [clone-path]
 # The clone defaults to $CODE_ROOT/<owner>/<repo> (CODE_ROOT=~/dev/git/github).
-# Prints one line: removed <path> | dirty <path> | in use <path> | none |
-# no clone <path>. A worktree that a running process has as its working
-# directory is in use (a live session), and stays.
+# Prints one line: removed <path> | dirty <path> | kept <path>: <files> |
+# in use <path> | none | no clone <path>. A worktree that a running process has
+# as its working directory is in use (a live session), and stays.
 # A fork head is never matched: a local branch of the same name is not it.
-# Ignored files (such as a live session's build output) count as dirty.
+# Git-ignored files are removed with the worktree, so the worktree stays when any
+# ignored path is not build output (target, node_modules, dist, build, .next,
+# .turbo, __pycache__, coverage); kept prints those paths, such as .env.
 # A bad ref exits 2. A failed read exits 1 with nothing removed.
 set -uo pipefail
 dir="$(cd "$(dirname "$0")" && pwd)"
@@ -53,8 +55,22 @@ if ! status="$(git -C "$path" status --porcelain --ignored)"; then
   echo "failed: cannot read the status of $path" >&2
   exit 1
 fi
-if [[ -n "$status" ]]; then
+if [[ -n "$(grep -v '^!! ' <<<"$status")" ]]; then
   echo "dirty $path"
+  exit 0
+fi
+# Ignored build output goes with the worktree; any other ignored path keeps it.
+kept=""
+while IFS= read -r line; do
+  entry="${line#'!! '}"
+  entry="${entry%/}"
+  case " target node_modules dist build .next .turbo __pycache__ coverage " in
+    *" ${entry##*/} "*) ;;
+    *) kept="${kept:+$kept, }$entry" ;;
+  esac
+done < <(grep '^!! ' <<<"$status")
+if [[ -n "$kept" ]]; then
+  echo "kept $path: $kept"
   exit 0
 fi
 # shortcut: reads /proc, so only Linux sees a live session; add lsof for macOS.

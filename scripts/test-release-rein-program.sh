@@ -94,7 +94,14 @@ if [ "$1" = check ]; then
   [ "$FAKE_CHECK" = error ] && { echo "error: missing argument \`owner_decision\` in call to \`@p\`"; exit 1; }
   exit 0
 fi
+# FAKE_INSTALL=settle: the new copy shows on the second read after install, as a
+# store swapped in after the install returns does.
 if [ "$1" = list ]; then
+  if [ -f "$LOG.pending" ]; then
+    n=$(( $(cat "$LOG.reads" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" >"$LOG.reads"
+    [ "$n" -ge 2 ] && mv "$LOG.pending" "$LOG.rein"
+  fi
   v=$(cat "$LOG.rein" 2>/dev/null || echo "$FAKE_INSTALLED")
   [ -n "$v" ] && echo "user  $v  ${FAKE_LIST_NAME:-p}  /fake/path"
   exit 0
@@ -106,7 +113,8 @@ echo "$tries" >"$LOG.tries"
 [ "$FAKE_INSTALL" = stale_once ] && [ "$tries" = 1 ] && { echo "nothing changed"; exit 0; }
 [ "$FAKE_INSTALL" = warn ] && echo "error-ex: harmless, exit 0"
 ver=${3##*#}
-echo "${ver#v}" >"$LOG.rein"
+if [ "$FAKE_INSTALL" = settle ]; then echo "${ver#v}" >"$LOG.pending"; rm -f "$LOG.reads"; fi
+[ "$FAKE_INSTALL" = settle ] || echo "${ver#v}" >"$LOG.rein"
 echo "installed"
 STUB
 # The stub cargo lists its last install as "<crate> <tag>:", as cargo does.
@@ -206,7 +214,9 @@ check() {
   : >"$tmp/log"
   mkdir -p "$tmp/empty"
   rm -f "$tmp/log.rein" "$tmp/log.tries" "$tmp/log.cargo" "$tmp/log.ctries"
+  rm -f "$tmp/log.pending" "$tmp/log.reads"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
+    RELEASE_REREAD_SECONDS=0 \
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
     FAKE_BASE=main FAKE_DEFAULT=main \
     FAKE_CARGO=missing FAKE_BASE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
@@ -389,6 +399,10 @@ check "a failed version check prints the captured install output" \
 check "a stale first install is retried and released" 'released: v0.15.0' 0 "$PR" \
   FAKE_INSTALL=stale_once FAKE_INSTALLED=0.7.0
 installs "a retried install runs twice" 2
+# A copy that shows only after a re-read is released on the first install.
+check "an install whose copy shows after one re-read is released without a retry" \
+  'released: v0.15.0' 0 "$PR" FAKE_INSTALL=settle FAKE_INSTALLED=0.7.0
+installs "a settling install runs once" 1
 check "an install with no installed copy reports none" \
   'installed none not 0.15.0' 1 "$PR" FAKE_INSTALL=stale
 
@@ -674,6 +688,38 @@ programs="$tmp/callers" check "a rein release prints the broken caller line" \
   'caller broken: caller https://github.com/o/caller/issues/3' 0 "$PR" FAKE_CHECK=error
 programs=
 last_is "the released line stays last after the caller lines" "released: v0.15.0"
+
+# A missing or failing check-callers.sh fails the release: no released line.
+for variant in missing failing; do
+  mkdir -p "$tmp/empty"
+  rm -rf "$tmp/$variant"
+  mkdir -p "$tmp/$variant"
+  cp -r scripts "$tmp/$variant/scripts"
+  if [ "$variant" = missing ]; then
+    rm -f "$tmp/$variant/scripts/check-callers.sh"
+  else
+    printf '#!/bin/sh\nexit 1\n' >"$tmp/$variant/scripts/check-callers.sh"
+  fi
+  : >"$tmp/log"
+  out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
+    FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
+    FAKE_BASE=main FAKE_DEFAULT=main \
+    FAKE_CARGO=missing FAKE_BASE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
+    FAKE_LOG=missing FAKE_BASE_LOG=missing FAKE_TAG_NAMES= FAKE_CI_BODY= \
+    FAKE_BASE_SHA=1111111111111111111111111111111111111111 \
+    FAKE_LOGIN=o FAKE_ROLE=missing FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
+    FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" \
+    REIN_PROGRAMS_DIR="$tmp/empty" bash "$tmp/$variant/scripts/release-rein-program.sh" "$PR" 2>&1) &&
+    code=0 || code=$?
+  case $out in
+    *"failed: check-callers.sh"*) ;;
+    *) echo "FAIL $variant check-callers: no failed line: $out"; fail=1 ;;
+  esac
+  case $out in
+    *"released: "*) echo "FAIL $variant check-callers: a released line was printed"; fail=1 ;;
+  esac
+  [ "$code" = 1 ] || { echo "FAIL $variant check-callers: want exit 1, got $code"; fail=1; }
+done
 
 if [ "$fail" = 0 ]; then
   echo "all release checks passed"
