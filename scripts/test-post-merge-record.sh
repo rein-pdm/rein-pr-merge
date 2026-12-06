@@ -46,7 +46,7 @@ run() {
       '{body: ("🤖 Merge record\n\n- PR: " + $pr), user: {login: "agent-user"}}' >>"$comments"
   fi
   out=$(env PATH="$tmp/bin:$PATH" PR_MERGE_RECHECK_SECONDS=0 FAKE_GH_COMMENTS="$comments" \
-    FAKE_GH_POSTS="$posts" "$@" bash scripts/post-merge-record.sh "$PR" "$body" 2>/dev/null)
+    FAKE_GH_POSTS="$posts" "$@" bash scripts/post-merge-record.sh "${REF:-$PR}" "$body" 2>/dev/null)
   got_state=$(jq -r .state <<<"$out" 2>/dev/null)
   got_posts=$(wc -l <"$posts")
   got_records=$(jq -s '[.[] | select(.body | contains("- PR: " + $pr))] | length' \
@@ -61,6 +61,7 @@ run() {
 }
 
 run "a clean post is posted once" posted 1 1 FAKE_POST=ok
+REF=owner/repo#1 run "an owner/repo#N ref posts once, as the URL does" posted 1 1 FAKE_POST=ok
 run "a post that stored and then failed is not posted again" recorded 1 1 FAKE_POST=stored-error
 SEED=1 run "a record already on the PR is not posted" recorded 0 1 FAKE_POST=ok
 run "a post that always fails is tried 4 times and stores nothing" failed 4 0 FAKE_POST=fail
