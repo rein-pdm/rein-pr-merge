@@ -87,4 +87,14 @@ is "a bad ref exits 2" "$code" "2"
 out=$(env PATH="$tmp/bin:$PATH" FAKE_PR="MERGED false x" \
   bash scripts/remove-merged-worktree.sh o/r#7 "$tmp/none" 2>&1)
 is "a missing clone removes nothing" "$out" "no clone $tmp/none"
+git -C "$tmp" init -q -b main sub-src
+git -C "$tmp/sub-src" -c user.email=t@t -c user.name=t commit -q --allow-empty -m s
+git -C "$c" worktree add -q -b feat/sub "$tmp/wt-sub"
+git -C "$tmp/wt-sub" -c protocol.file.allow=always -c user.email=t@t -c user.name=t \
+  submodule add -q "$tmp/sub-src" lib >/dev/null 2>&1
+git -C "$tmp/wt-sub" -c user.email=t@t -c user.name=t commit -q -m sub
+out=$(run "MERGED false feat/sub")
+is "a clean worktree with a submodule is kept, with a message" "$out" "kept $tmp/wt-sub: submodule"
+if [ -d "$tmp/wt-sub" ]; then echo "ok   the submodule worktree stays"
+else echo "FAIL the submodule worktree was removed"; fail=1; fi
 exit $fail

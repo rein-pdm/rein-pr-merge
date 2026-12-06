@@ -19,5 +19,7 @@ scripts/sabotage-squash-haiku.sh || exit 1
 scripts/test-check-callers.sh || exit 1
 scripts/test-release-rein-program.sh || exit 1
 scripts/test-pin-readme.sh || exit 1
+scripts/test-merge-text.sh || exit 1
+scripts/test-package-ships.sh || exit 1
 scripts/test-is-language-repo.sh
 exit $?
