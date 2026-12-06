@@ -18,8 +18,8 @@
 #   released: v<version> (tagged earlier at this merge commit)
 #   released: v<version> (tag only, release.yml publishes; tagged earlier at this merge commit)
 #   failed: <reason>            (exit 1; the caller never retries)
-# A tag already at this merge commit is this release: it is installed when
-# missing, and the result says it was tagged earlier.
+# A tag already at this merge commit is this release: it is installed when the
+# installed version is missing or older, and the result says it was tagged earlier.
 # Step lines before the result: tagged: v<version> on <sha>, and
 # note: ignored new headings: <X.Y.Z, ...> when a merge adds several headings.
 # When a merge leaves the version unchanged and its tag exists, a line
@@ -630,8 +630,9 @@ if [[ "${tag_only:-}" == yes ]]; then
   exit 0
 fi
 
-# An earlier run made this tag at this commit: install only when it is missing.
-if [[ -n "$tagged_before" && "$(installed_version)" == "$version" ]]; then
+# An earlier run made this tag at this commit: install only when the installed
+# version is missing or older, so a rerun never downgrades it.
+if [[ -n "$tagged_before" ]] && ! is_newer "$version" "$(installed_version)"; then
   echo "released: $tag (tagged earlier at this merge commit)"
   exit 0
 fi

@@ -369,6 +369,10 @@ check "an earlier tag with its version installed runs no install" \
   'released: v0.15.0 (tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
   FAKE_INSTALLED=0.15.0
 installs "an installed earlier tag makes no install call" 0
+check "an earlier tag with a newer version installed is not downgraded" \
+  'released: v0.15.0 (tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
+  FAKE_INSTALLED=0.16.0
+installs "a newer installed version gets no install call" 0
 check "an earlier tag whose install leaves the old version fails" \
   'installed 0.7.0 not 0.15.0' 1 "$PR" FAKE_TAG=here FAKE_INSTALL=stale \
   FAKE_INSTALLED=0.7.0
