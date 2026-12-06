@@ -601,6 +601,12 @@ for attempt in 1 2; do
   fi
   install_out+="$attempt_out"$'\n'
   found="$(installed_version)"
+  # The install swaps the new copy in after it returns: a read right after can
+  # still see the old version. Wait once, then read again, before any retry.
+  if [[ "$found" != "$version" ]]; then
+    sleep "${RELEASE_REREAD_SECONDS:-3}"
+    found="$(installed_version)"
+  fi
   if [[ "$found" == "$version" ]]; then
     break
   fi
