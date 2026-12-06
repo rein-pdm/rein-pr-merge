@@ -326,6 +326,46 @@ if grep -q '"title":"docs(readme): pin the install to v0.2.0"' "$tmp/log.pr" &&
 else
   echo "FAIL the PR has its title, a Why section and the footer"; fail=1
 fi
+# A cargo install pin (the rein-lang/rein README shape) moves with the tag. A repo
+# with no rein.json (not a Rein program) keeps only this pin.
+printf '# r\n\n```sh\ncargo install --git https://github.com/o/r --tag v0.1.0 --locked r\n```\n' >"$tmp/cargo.md"
+printf '# r\n\n```sh\ncargo install --tag v0.1.0 --git https://github.com/o/r.git --locked r\n```\n' >"$tmp/cargo-order.md"
+printf '# r\n\n```sh\ncargo install --git https://github.com/x/y --tag v0.1.0 --locked y\n```\n' >"$tmp/cargo-other.md"
+printf '# r\n\n```sh\ncargo install --git https://github.com/o/r --tag v0.2.0 --locked r\n```\n' >"$tmp/cargo-same.md"
+sed 's/--tag v0.1.0/--tag v0.2.0/' "$tmp/cargo.md" >"$tmp/cargo-expected.md"
+check "a cargo install pin of this repo is opened as a PR" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_README_FILE="$tmp/cargo.md"
+if cmp -s "$tmp/log.readme" "$tmp/cargo-expected.md"; then
+  echo "ok   only the cargo install tag changes in README.md"
+else
+  echo "FAIL only the cargo install tag changes in README.md"; fail=1
+fi
+check "a cargo install pin with --tag before --git is moved" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_README_FILE="$tmp/cargo-order.md"
+if grep -q -F -- '--tag v0.2.0 --git https://github.com/o/r.git' "$tmp/log.readme"; then
+  echo "ok   the cargo pin is moved in either flag order"
+else
+  echo "FAIL the cargo pin is moved in either flag order"; fail=1
+fi
+check "a repo with no rein.json keeps its cargo pin moved" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_REIN_JSON=missing \
+  FAKE_README_FILE="$tmp/cargo.md"
+if cmp -s "$tmp/log.readme" "$tmp/cargo-expected.md"; then
+  echo "ok   a repo with no rein.json has its cargo pin moved"
+else
+  echo "FAIL a repo with no rein.json has its cargo pin moved"; fail=1
+fi
+check "a cargo pin already at the tag is skipped" 'skipped: pin already v0.2.0' 0 \
+  "$URL" v0.2.0 FAKE_REIN_JSON=missing FAKE_README_FILE="$tmp/cargo-same.md"
+no_write "a cargo pin already at the tag makes no write"
+check "a cargo pin of another repo is not this repo's pin" 'skipped: no pin' 0 \
+  "$URL" v0.2.0 FAKE_README_FILE="$tmp/cargo-other.md"
+no_write "a cargo pin of another repo makes no write"
+check "a repo with no rein.json and no pin is not a rein program" \
+  'skipped: not a rein program' 0 "$URL" v0.2.0 FAKE_REIN_JSON=missing \
+  FAKE_README_FILE="$tmp/none.md"
+no_write "a repo with no rein.json and no pin makes no write"
+
 if grep -q 'package.json' "$tmp/log"; then
   echo "FAIL package.json is never read or written"; fail=1
 else
