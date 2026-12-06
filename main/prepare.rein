@@ -34,7 +34,9 @@ export default async function prepare({ pr }: Input) {
     id or name>. Return: skipped ${pr}: waits for the parent pull
     request, and name its link. The merge of the parent points ${pr} at the
     default branch. If the parent is merged already, point ${pr} at the
-    default branch now, before you release, and say so. A later run of this
+    default branch now, before you release, and say so: run
+    \`scripts/retarget-pr.sh ${pr} <default branch>\`. It uses REST, since
+    \`gh pr edit --base\` fails on Projects (classic). A later run of this
     program then updates the branch, gets a fresh review, and merges.`;
   }
 
