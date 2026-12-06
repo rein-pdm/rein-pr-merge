@@ -27,6 +27,18 @@ case $out in
   *) echo "FAIL a false answer passes through: $out"; fail=1 ;;
 esac
 
+out=$(REIN_PR_HANDLING_DIR="$tmp/pr-handling" HAS_CI_ANSWER=true bash scripts/has-ci.sh fideslayer/registry#9)
+if [ "$out" != "$(printf 'called: %s\ntrue' "$URL")" ]; then
+  echo "FAIL the owner/repo#N form reaches pr-handling as a URL: $out"
+  fail=1
+fi
+
+out=$(REIN_PR_HANDLING_DIR="$tmp/pr-handling" HAS_CI_ANSWER=true bash scripts/has-ci.sh ../registry#9 2>/dev/null); rc=$?
+if [ "$rc" != 2 ] || [ -n "$out" ]; then
+  echo "FAIL a bad form exits 2 with no stdout: rc=$rc out=$out"
+  fail=1
+fi
+
 rc=0
 REIN_PR_HANDLING_DIR="$tmp/pr-handling" bash scripts/has-ci.sh "$URL" >/dev/null 2>&1 || rc=$?
 if [ "$rc" != 7 ]; then

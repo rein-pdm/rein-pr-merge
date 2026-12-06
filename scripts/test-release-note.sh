@@ -26,7 +26,7 @@ AFTER='- After-merge: https://github.com/owner/repo/pull/1'
 check() {
   name=$1 want=$2 comments=$3
   out=$(PATH="$tmp/bin:$PATH" FAKE_GH_COMMENTS="$comments" \
-    FAKE_GH_FAIL="${4:-}" bash scripts/release-note.sh "$PR" 2>/dev/null)
+    FAKE_GH_FAIL="${4:-}" bash scripts/release-note.sh "${REF:-$PR}" 2>/dev/null)
   if [ "$out" = "$want" ]; then echo "ok   $name"; else
     echo "FAIL $name: want $want, got: $out"; fail=1; fi
 }
@@ -38,6 +38,7 @@ printf '%s\n' \
   >"$after"
 check "an after-merge release after the last claim is recorded" \
   '{"state":"recorded","error":"-"}' "$after"
+REF=owner/repo#1 check "a short ref reads like the URL" '{"state":"recorded","error":"-"}' "$after"
 
 older_skip=$tmp/older_skip.jsonl
 printf '%s\n' \

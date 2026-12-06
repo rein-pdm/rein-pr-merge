@@ -68,9 +68,11 @@ check "a failed merged search is false" false 0 "$MINE" FAKE_FAIL=search \
   FAKE_PEOPLE="$TRUSTED"
 check "a failed people read is false" false 0 "$MINE" FAKE_FAIL=people
 check "an empty author is false" false 0 "$MINE" FAKE_AUTHOR= FAKE_MERGED=1
-check "a PR URL that is not parsed is false, exit 2" false 2 \
+check "a link that is not parsed prints nothing, exit 2" "" 2 \
   https://example.invalid/x
-check "a non-URL argument is false, exit 2" false 2 "o/r#7"
+check "a bad ref prints nothing, exit 2" "" 2 "o/r#x"
+check "a short ref of another owner is false" false 0 "o/r#7"
+check "a short ref of this account is true" true 0 "me/app#7" FAKE_MERGED=1
 # A workplace or failed check never reads the people repo as a yes.
 : >"$tmp/log"
 env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_LOGIN=me FAKE_AUTHOR=bob \

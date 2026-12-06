@@ -20,7 +20,7 @@ fi
 repo="${url#https://github.com/}"
 repo="${repo%/pull/*}"
 number="${url##*/}"
-pr="$(gh pr view "$url" --json title,number)"
+pr="$(gh pr view "$number" --repo "$repo" --json title,number)"
 # REST gives each full commit message (GraphQL cuts a long headline) and pages
 # past 100 commits. ponytail: GitHub lists at most 250 commits of a PR here.
 gh api --paginate --slurp "repos/$repo/pulls/$number/commits" | jq -r --arg extra "${PR_MERGE_COAUTHOR:-}" --argjson pr "$pr" '

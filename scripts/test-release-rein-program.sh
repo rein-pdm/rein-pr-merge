@@ -306,6 +306,8 @@ installs() {
 check "no URL prints usage and exits 2" 'usage: release-rein-program.sh' 2 ""
 check "a non-PR URL prints usage and exits 2" 'usage: release-rein-program.sh' 2 \
   "https://example.com/x"
+check "an owner/repo#N ref reads like the URL" 'skipped: not merged' 0 o/r#7 \
+  FAKE_MERGED=false
 check "a PR that is not merged is skipped" 'skipped: not merged' 0 "$PR" \
   FAKE_MERGED=false
 check "a stacked PR merged into its parent is skipped" \

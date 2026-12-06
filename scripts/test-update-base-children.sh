@@ -14,7 +14,7 @@ case "$*" in
     [ "$FAKE_LIST_FAIL" = true ] && { echo "gh: HTTP 500" >&2; exit 1; }
     printf '%s\n' "$FAKE_ROWS" ;;
   "api user --jq .login") echo me ;;
-  *"pull/9 --json author"*) echo stranger ;;
+  *"view 9 --repo "*"--json author"*) echo stranger ;;
   *"--json author"*) echo me ;;
   "search prs"*) echo 0 ;;
   *"people.json"*) echo "gh: HTTP 404" >&2; exit 1 ;;

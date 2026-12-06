@@ -9,7 +9,10 @@ if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: own-pr.sh <pr-url | owner/repo#N>" >&2
   exit 2
 fi
-author="$(gh pr view "$url" --json author --jq .author.login 2>/dev/null || true)"
+repo="${url#https://github.com/}"
+repo="${repo%/pull/*}"
+number="${url##*/}"
+author="$(gh pr view "$number" --repo "$repo" --json author --jq .author.login 2>/dev/null || true)"
 me="$(gh api user --jq .login 2>/dev/null || true)"
 if [[ -n "$author" && -n "$me" && "$author" == "$me" ]]; then
   echo true

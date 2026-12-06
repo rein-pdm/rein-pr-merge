@@ -5,10 +5,12 @@
 # Usage: merge-record.sh <pr-url> <agent> <model> <trigger> <why-file>
 set -uo pipefail
 
-if [[ $# -ne 5 ]] || [[ ! "$1" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$ ]]; then
-  echo "usage: merge-record.sh <pr-url> <agent> <model> <trigger> <why-file>" >&2
+dir="$(cd "$(dirname "$0")" && pwd)"
+if [[ $# -ne 5 ]] || ! ref="$("$dir/pr-url.sh" "$1")"; then
+  echo "usage: merge-record.sh <pr-url | owner/repo#N> <agent> <model> <trigger> <why-file>" >&2
   exit 2
 fi
+[[ "$ref" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
 repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 number="${BASH_REMATCH[3]}"
 pr="https://github.com/$repo/pull/$number"

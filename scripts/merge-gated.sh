@@ -25,6 +25,9 @@ if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "$usage" >&2
   exit 2
 fi
+[[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
+repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+number="${BASH_REMATCH[3]}"
 if [[ ! "${2:-}" =~ ^[0-9a-f]{40}$ ]]; then
   echo "$usage" >&2
   exit 2
@@ -44,7 +47,7 @@ esac
 # Returns 2 when the PR cannot be read: the merge may have landed.
 merged_at_pin() {
   local view state head
-  view="$(gh pr view "$url" --json state,mergeCommit,headRefOid \
+  view="$(gh pr view "$number" --repo "$repo" --json state,mergeCommit,headRefOid \
     --jq '.state + " " + .headRefOid')" || return 2
   read -r state head <<<"$view"
   [[ "$state" == MERGED && "$head" == "$sha" ]]
@@ -106,7 +109,7 @@ merge_pr() {
   return 1
 }
 
-head="$(gh pr view "$url" --json headRefOid --jq .headRefOid)"
+head="$(gh pr view "$number" --repo "$repo" --json headRefOid --jq .headRefOid)"
 if [[ "$head" != "$sha" ]]; then
   echo "refused: the head moved to $head; $sha was checked"
   exit 1

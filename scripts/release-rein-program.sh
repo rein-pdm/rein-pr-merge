@@ -242,10 +242,12 @@ installed_version() {
   fi
 }
 
-if [[ ! "${1:-}" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$ ]]; then
-  echo "usage: release-rein-program.sh <pr-url>" >&2
+dir="$(cd "$(dirname "$0")" && pwd)"
+if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
+  echo "usage: release-rein-program.sh <pr-url | owner/repo#N>" >&2
   exit 2
 fi
+[[ "$ref" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
 repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 name="${BASH_REMATCH[2]}"
 number="${BASH_REMATCH[3]}"

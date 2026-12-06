@@ -15,6 +15,9 @@ check https://github.com/Rein-Lang/REIN/pull/1 true
 check https://github.com/rein-lang/examples/pull/5 false
 check https://github.com/rein-lang/rein-lang.com/pull/131 false
 check https://github.com/tupe12334/rein/pull/2 false
+check rein-lang/rein#282 true
+check rein-lang/examples#5 false
 check not-a-link ""
+check "rein-lang/rein#" ""
 check "" ""
 exit $fail
