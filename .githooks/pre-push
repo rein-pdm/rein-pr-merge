@@ -11,6 +11,7 @@ scripts/test-follow-up-scripts.sh || exit 1
 scripts/test-merge-gated.sh || exit 1
 scripts/test-retarget-pr.sh || exit 1
 scripts/test-has-merge-record.sh || exit 1
+scripts/test-post-merge-record.sh || exit 1
 scripts/test-pr-state.sh || exit 1
 scripts/test-has-ci.sh || exit 1
 scripts/test-release-note.sh || exit 1

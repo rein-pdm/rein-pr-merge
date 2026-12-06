@@ -51,12 +51,15 @@ export default async function postMergeRecord({ pr }: Input) {
       Trigger is what started this run, such as pr-handling, scheduled action
       or owner request. Put the why file path in <why>: never put the
       reasons on the command line. Step 3: save the script output in a second
-      file made with mktemp, and post it as one comment with:
-        gh pr comment ${pr} --body-file <that file>
-      Do not edit the text of the comment. If the script or the post fails,
-      run the failed command again, up to 4 tries in all. Answer posted true
-      only when gh pr comment succeeded. If it still fails, answer posted
-      false. Then delete both files. Never undo or change the merge. The
-      answer you give here is the record answer: do not ask again.`;
+      file made with mktemp. Then run these two lines, and nothing else:
+        P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+        bash "$P/scripts/post-merge-record.sh" "${pr}" <that second file>
+      Do not edit the text of the record, and never post it with gh pr comment
+      yourself. The script checks for the record before each post and each
+      retry, so a record that was stored is never posted again. It prints one
+      JSON line: {"state": ..., "error": ...}. Answer posted true when state is
+      posted or recorded. Answer posted false when state is failed. Then delete
+      both files. Never undo or change the merge. The answer you give here is
+      the record answer: do not ask again.`;
   }
 }
