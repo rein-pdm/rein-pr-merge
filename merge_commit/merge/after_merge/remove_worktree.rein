@@ -5,7 +5,7 @@ interface Input {
 
 interface Removed {
   /** The one line the bundled script printed: removed <path>, dirty <path>,
-   * none, no clone <path>, or the error. */
+   * kept <path>: <files>, none, no clone <path>, or the error. */
   line: string;
 }
 
