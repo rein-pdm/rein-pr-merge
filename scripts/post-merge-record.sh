@@ -17,7 +17,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 err="$(mktemp)"
 trap 'rm -f "$err"' EXIT
 
-# done STATE ERROR: print the result line and exit.
+# done_with STATE ERROR: print the result line and exit.
 done_with() {
   jq -cn --arg s "$1" --arg e "$2" '{state: $s, error: $e}'
   exit $([[ "$1" == failed ]] && echo 1 || echo 0)
@@ -25,14 +25,18 @@ done_with() {
 
 for _ in 1 2 3 4; do
   check="$(bash "$here/has-merge-record.sh" "$pr")"
-  case "$(jq -r .state <<<"$check")" in
+  state="$(jq -r .state <<<"$check" 2>/dev/null)"
+  case "$state" in
     recorded) done_with recorded - ;;
-    unreadable) done_with failed "$(jq -r .error <<<"$check")" ;;
+    missing) ;;
+    *) done_with failed "$(jq -r '.error // "check failed"' <<<"$check" 2>/dev/null || echo "check failed")" ;;
   esac
   if gh pr comment "$pr" --body-file "$body" >/dev/null 2>"$err"; then
     done_with posted -
   fi
-  # The post may have stored the comment: the next pass checks before it posts.
+  # The post may have stored the comment, and a comment list can lag behind it:
+  # wait a moment, then the next pass checks before it posts again.
   last="$(head -c 400 "$err" | tr '\n' ' ')"
+  sleep "${PR_MERGE_RECHECK_SECONDS:-3}"
 done
 done_with failed "${last:-gh pr comment failed}"

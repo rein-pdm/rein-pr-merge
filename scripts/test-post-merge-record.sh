@@ -45,7 +45,7 @@ run() {
     jq -cn --arg pr "$PR" \
       '{body: ("🤖 Merge record\n\n- PR: " + $pr), user: {login: "agent-user"}}' >>"$comments"
   fi
-  out=$(env PATH="$tmp/bin:$PATH" FAKE_GH_COMMENTS="$comments" \
+  out=$(env PATH="$tmp/bin:$PATH" PR_MERGE_RECHECK_SECONDS=0 FAKE_GH_COMMENTS="$comments" \
     FAKE_GH_POSTS="$posts" "$@" bash scripts/post-merge-record.sh "$PR" "$body" 2>/dev/null)
   got_state=$(jq -r .state <<<"$out" 2>/dev/null)
   got_posts=$(wc -l <"$posts")

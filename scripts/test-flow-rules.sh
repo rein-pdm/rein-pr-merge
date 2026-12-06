@@ -177,7 +177,7 @@ expect "a failed release quotes its line in the copies text" \
 expect "the merge record step runs before the ticket step" \
   "\"key\":\"$A.record\"" --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK"
-expect "the record step posts the script output with --body-file" \
+expect "the record step calls post-merge-record.sh" \
   'post-merge-record.sh' --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECK"
 expect "the record step keeps the reasons off the command line" \
   'reasons on the command line' --entry "$A" --input line=- \
