@@ -5,13 +5,18 @@ cd "$(dirname "$0")/.." || exit 1
 fail=0
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/bin"
+mkdir -p "$tmp/bin" "$tmp/pr-handling/scripts"
+# has-ci.sh delegates to pr-handling; the fake answers as the 404 workflow stub did.
+printf "#!/bin/sh\necho false\n" >"$tmp/pr-handling/scripts/has-ci.sh"
+export REIN_PR_HANDLING_DIR="$tmp/pr-handling"
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 case "$*" in
   "pr view "*"--json title,number") echo '{"title":"feat: x","number":7}' ;;
   "api --paginate --slurp repos/o/r/pulls/7/commits") cat "$FAKE_DIR/commits.json" ;;
   "pr view "*"--json headRefOid"*) echo "$FAKE_SHA" ;;
+  "pr view "*"baseRefName"*) echo main ;;
+  "repo view "*) echo main ;;
   "pr merge "*) printf '%s\n' "$@" >"$FAKE_DIR/merge-args"
     for a in "$@"; do
       case $prev in --body-file) cp "$a" "$FAKE_DIR/merge-body" ;; esac

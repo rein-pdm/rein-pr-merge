@@ -15,9 +15,16 @@
 #     v<version> already tagged at <short sha> | tag v<version> exists
 #   released: v<version>
 #   released: v<version> (tag only, release.yml publishes)
+#   released: v<version> (tagged earlier at this merge commit)
+#   released: v<version> (tag only, release.yml publishes; tagged earlier at this merge commit)
 #   failed: <reason>            (exit 1; the caller never retries)
+# A tag already at this merge commit is this release: it is installed when
+# missing, and the result says it was tagged earlier.
 # Step lines before the result: tagged: v<version> on <sha>, and
 # note: ignored new headings: <X.Y.Z, ...> when a merge adds several headings.
+# When a merge leaves the version unchanged and its tag exists, a line
+# warning: merged change is unreleased; version <version> not bumped comes
+# before the skipped result, which stays the last line.
 # A Rein program has a rein engine or a .rein entry in files in package.json.
 # A Rust release has a version in Cargo.toml ([workspace.package], else
 # [package], else the one version of its [workspace] members) and a workflow
@@ -421,17 +428,33 @@ if [[ -z "$kind" ]]; then
       # A missing tag answers 404 or 422 (No commit found for SHA).
       if tag_sha="$(gh api "repos/$repo/commits/v$version" --jq .sha \
         2>"$errs")"; then
-        echo "skipped: v$version already tagged at ${tag_sha:0:7}"
+        result="skipped: v$version already tagged at ${tag_sha:0:7}"
       elif grep -Eq 'HTTP (404|422)' "$errs"; then
-        echo "skipped: version $version not bumped"
+        result="skipped: version $version not bumped"
       else
         echo "failed: read tag v$version: $(tr '\n' ' ' <"$errs")"
         exit 1
       fi
+      # The warning comes before the result line, which stays the last line.
+      echo "warning: merged change is unreleased; version $version not bumped"
+      echo "$result"
       exit 0
     fi
     cargo_ver="$version"
     version="$(printf '%s' "$new_versions" | highest)"
+
+    # A tag at this merge commit is an earlier run's tag-only release: the floor
+    # below would skip it, since the tag is the newest v tag. A missing tag
+    # answers 404 or 422, as above; any other error stops the run.
+    if tag_at="$(gh api "repos/$repo/commits/v$version" --jq .sha 2>"$errs")"; then
+      if [[ "$tag_at" == "$sha" ]]; then
+        echo "released: v$version (tag only, release.yml publishes; tagged earlier at this merge commit)"
+        exit 0
+      fi
+    elif ! grep -Eq 'HTTP (404|422)' "$errs"; then
+      echo "failed: read tag v$version: $(tr '\n' ' ' <"$errs")"
+      exit 1
+    fi
 
     # The floor: the highest base heading or v tag. A backfill, a renamed
     # heading or an old version is never released.
@@ -492,26 +515,72 @@ else
     --locked "$crate")
 fi
 
-# A 404 means the tag is free; any other error stops the release.
+# A 404 means the tag is free; any other error stops the release. A tag at this
+# merge commit was made by an earlier run of this merge: it is this release.
+tag_exists=""
 if gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>"$errs"; then
-  echo "skipped: tag $tag exists"
-  exit 0
-fi
-if ! grep -q 'HTTP 404' "$errs"; then
+  tag_exists=yes
+elif ! grep -q 'HTTP 404' "$errs"; then
   echo "failed: read tag $tag: $(tr '\n' ' ' <"$errs")"
   exit 1
 fi
 
-if ! gh api "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" \
-  >/dev/null 2>"$errs"; then
-  echo "failed: create tag $tag: $(tr '\n' ' ' <"$errs")"
-  exit 1
+tagged_before=""
+if [[ "$tag_exists" == yes ]]; then
+  if ! tag_sha="$(gh api "repos/$repo/commits/$tag" --jq .sha 2>"$errs")"; then
+    echo "failed: read tag $tag commit: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  if [[ "$tag_sha" == "$sha" ]]; then
+    tagged_before=yes
+  else
+    if [[ "$kind" == rein ]]; then
+      # A rein program has no CHANGELOG check: compare its package.json version
+      # with the parent of the merge commit, as the rust path does with Cargo.toml.
+      if ! parent="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha \
+        2>"$errs")"; then
+        echo "failed: read parent of $sha: $(tr '\n' ' ' <"$errs")"
+        exit 1
+      fi
+      if base_pkg="$(gh api "repos/$repo/contents/package.json?ref=$parent" \
+        --jq .content 2>"$errs")"; then
+        base_version="$(printf '%s' "$base_pkg" | base64 -d | node -e '
+          const p = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          console.log(p.version || "");
+        ')"
+      elif grep -q 'HTTP 404' "$errs"; then
+        base_version=""
+      else
+        echo "failed: read base package.json: $(tr '\n' ' ' <"$errs")"
+        exit 1
+      fi
+      if [[ "$base_version" == "$version" ]]; then
+        echo "warning: merged change is unreleased; version $version not bumped"
+      fi
+    fi
+    echo "skipped: tag $tag exists"
+    exit 0
+  fi
 fi
-echo "tagged: $tag on $sha"
+
+if [[ -z "$tagged_before" ]]; then
+  if ! gh api "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" \
+    >/dev/null 2>"$errs"; then
+    echo "failed: create tag $tag: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  echo "tagged: $tag on $sha"
+fi
 
 # release.yml publishes the artifacts of a tag-only release: no install here.
 if [[ "${tag_only:-}" == yes ]]; then
   echo "released: $tag (tag only, release.yml publishes)"
+  exit 0
+fi
+
+# An earlier run made this tag at this commit: install only when it is missing.
+if [[ -n "$tagged_before" && "$(installed_version)" == "$version" ]]; then
+  echo "released: $tag (tagged earlier at this merge commit)"
   exit 0
 fi
 
@@ -534,6 +603,12 @@ for attempt in 1 2; do
   fi
   install_out+="$attempt_out"$'\n'
   found="$(installed_version)"
+  # The install swaps the new copy in after it returns: a read right after can
+  # still see the old version. Wait once, then read again, before any retry.
+  if [[ "$found" != "$version" ]]; then
+    sleep "${RELEASE_REREAD_SECONDS:-3}"
+    found="$(installed_version)"
+  fi
   if [[ "$found" == "$version" ]]; then
     break
   fi
@@ -545,4 +620,21 @@ if [[ "$found" != "$version" ]]; then
   exit 1
 fi
 echo "installed: $tag"
-echo "released: $tag"
+# A Rein program's caller lines come before released:, which stays the last line.
+# A missing or failing check-callers.sh stops here: no released: line is printed.
+if [[ "$kind" == rein ]]; then
+  callers="$(dirname "$0")/check-callers.sh"
+  if [[ ! -f "$callers" ]]; then
+    echo "failed: check-callers.sh is missing at $callers; $tag is not reported released" >&2
+    exit 1
+  fi
+  if ! "$callers" "$pkg_name" "$version"; then
+    echo "failed: check-callers.sh failed for $pkg_name $version; $tag is not reported released" >&2
+    exit 1
+  fi
+fi
+if [[ -n "$tagged_before" ]]; then
+  echo "released: $tag (tagged earlier at this merge commit)"
+else
+  echo "released: $tag"
+fi

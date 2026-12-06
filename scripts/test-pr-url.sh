@@ -24,4 +24,5 @@ check "a short ref with letters is a usage error" "" 2 owner/repo#x
 check "a bare number is a usage error" "" 2 7
 check "an issue URL is a usage error" "" 2 https://github.com/owner/repo/issues/7
 check "an empty ref is a usage error" "" 2 ""
+check "a parent-directory owner is a usage error" "" 2 ../repo#1
 exit $fail
