@@ -51,11 +51,14 @@ printf 'build/\n' >"$tmp/wt-live/.gitignore"
 git -C "$tmp/wt-live" add .gitignore
 git -C "$tmp/wt-live" -c user.email=t@t -c user.name=t commit -q -m ignore
 mkdir "$tmp/wt-live/build" && touch "$tmp/wt-live/build/out"
+touch "$tmp/wt-live/loose"
 out=$(run "MERGED false feat/live")
-is "ignored files count as dirty" "$out" "dirty $tmp/wt-live"
-rm -r "$tmp/wt-live/build"
+is "an untracked file makes the worktree dirty" "$out" "dirty $tmp/wt-live"
+rm "$tmp/wt-live/loose"
 out=$(run "MERGED false feat/live")
-is "it removes the worktree of whichever branch merged" "$out" "removed $tmp/wt-live"
+is "ignored build output does not make it dirty" "$out" "removed $tmp/wt-live"
+if [ -d "$tmp/wt-live" ]; then echo "FAIL the ignored-output worktree was kept"; fail=1
+else echo "ok   the worktree with ignored output is removed"; fi
 git -C "$c" worktree add -q -b feat/locked "$tmp/wt-locked"
 git -C "$c" worktree lock "$tmp/wt-locked"
 out=$(run "MERGED false feat/locked")
