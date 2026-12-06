@@ -11,6 +11,9 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$LOG"
 case "$*" in
+  "repo clone "*)
+    [ "$FAKE_CLONE" = fail ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    mkdir -p "$4"; exit 0 ;;
   *" --jq .merged")
     [ "$FAKE_MERGED" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "$FAKE_MERGED" ;;
@@ -88,12 +91,17 @@ STUB
 # stale_once does so on the first install only.
 cat >"$tmp/bin/rein" <<'STUB'
 #!/bin/sh
-echo "rein $*" >>"$LOG"
-# FAKE_CHECK=error makes rein check fail, as a broken caller does.
+# FAKE_CHECK=error makes rein check fail, as a broken caller does. The release
+# script sets XDG_CONFIG_HOME for its candidate check only; FAKE_CANDIDATE_CHECK=error
+# fails that one. A check is logged as "check", so no_write sees no install.
 if [ "$1" = check ]; then
-  [ "$FAKE_CHECK" = error ] && { echo "error: missing argument \`owner_decision\` in call to \`@p\`"; exit 1; }
+  echo "check $*" >>"$LOG"
+  bad=$FAKE_CHECK
+  [ -n "$XDG_CONFIG_HOME" ] && bad=$FAKE_CANDIDATE_CHECK
+  [ "$bad" = error ] && { echo "error: missing argument \`owner_decision\` in call to \`@p\`"; exit 1; }
   exit 0
 fi
+echo "rein $*" >>"$LOG"
 # FAKE_INSTALL=settle: the new copy shows on the second read after install, as a
 # store swapped in after the install returns does.
 if [ "$1" = list ]; then
@@ -121,6 +129,10 @@ echo "installed"
 STUB
 # The stub cargo lists its last install as "<crate> <tag>:", as cargo does.
 # FAKE_CARGO_INSTALL=stale and stale_once work as for rein.
+cat >"$tmp/bin/git" <<'STUB'
+#!/bin/sh
+echo "git $*" >>"$LOG"
+STUB
 cat >"$tmp/bin/cargo" <<'STUB'
 #!/bin/sh
 echo "cargo $*" >>"$LOG"
@@ -141,7 +153,7 @@ done
 echo "$crate $tag:" >"$LOG.cargo"
 echo "installed"
 STUB
-chmod +x "$tmp/bin/gh" "$tmp/bin/rein" "$tmp/bin/cargo"
+chmod +x "$tmp/bin/gh" "$tmp/bin/rein" "$tmp/bin/git" "$tmp/bin/cargo"
 
 PR=https://github.com/o/r/pull/7
 SHA=0123456789abcdef0123456789abcdef01234567
@@ -218,7 +230,7 @@ check() {
   mkdir -p "$tmp/empty"
   rm -f "$tmp/log.rein" "$tmp/log.tries" "$tmp/log.cargo" "$tmp/log.ctries"
   rm -f "$tmp/log.pending" "$tmp/log.reads"
-  out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
+  out=$(env -u XDG_CONFIG_HOME PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
     RELEASE_REREAD_SECONDS=0 \
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
     FAKE_BASE=main FAKE_DEFAULT=main \
@@ -694,6 +706,24 @@ programs="$tmp/callers" check "a rein release prints the broken caller line" \
   'caller broken: caller https://github.com/o/caller/issues/3' 0 "$PR" FAKE_CHECK=error
 programs=
 last_is "the released line stays last after the caller lines" "released: v0.15.0"
+
+# The installed callers are checked on the new version before the tag is made.
+programs="$tmp/callers" check "a caller that fails the candidate check blocks the tag" \
+  'caller broken: caller error: missing argument' 1 "$PR" FAKE_CANDIDATE_CHECK=error
+programs="$tmp/callers" check "a blocked tag says the tag is not made" \
+  'the tag is not made' 1 "$PR" FAKE_CANDIDATE_CHECK=error
+last_is "the blocked line stays the last line" \
+  'failed: tag blocked: p 0.15.0 breaks 1 caller(s); the tag is not made'
+no_write "a caller that fails the candidate check makes no tag and no install"
+programs="$tmp/callers" check "a caller that passes the candidate check lets the release proceed" \
+  'released: v0.15.0' 0 "$PR"
+logged "a caller that passes the candidate check gets its tag" \
+  "-f ref=refs/tags/v0.15.0 -f sha=$SHA"
+programs=
+check "a failed candidate clone blocks the tag" 'failed: clone o/r for the candidate' 1 \
+  "$PR" FAKE_CLONE=fail
+no_write "a failed candidate clone makes no tag and no install"
+check "a rein release with no installed callers is released" 'released: v0.15.0' 0 "$PR"
 
 # A missing or failing check-callers.sh fails the release: no released line.
 for variant in missing failing; do
