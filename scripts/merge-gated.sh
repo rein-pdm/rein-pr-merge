@@ -122,10 +122,30 @@ if [[ "$base" != "$default" ]]; then
   exit 1
 fi
 
+# validation_marked: the only red check is FidesLayer validation, and the owner-rule
+# marker that pr-handling's validation-only-red.sh posts is newer than the head commit.
+# pr-merge honours that decision; it does not judge the review again.
+validation_marked() {
+  local checks red me head_at marker number="${url##*/}"
+  checks="$(gh pr checks "$url" --json name,bucket 2>/dev/null || true)"
+  red="$(jq -r '[.[] | select(.bucket == "fail" or .bucket == "pending" or .bucket == "cancel")
+    | .name] | join(" ")' <<<"${checks:-[]}")" || return 1
+  [[ "$red" == validation ]] || return 1
+  me="$(gh api user --jq .login)" || return 1
+  head_at="$(gh api "repos/$repo/commits/$sha" --jq .commit.committer.date)" || return 1
+  marker="$(gh api --paginate "repos/$repo/issues/$number/comments" --jq ".[]
+    | select(.user.login == \"$me\" and (.body | startswith(\"🤖 FidesLayer validation red; owner rule\")))
+    | .created_at" | sort | tail -n 1)" || return 1
+  [[ -n "$marker" && "$marker" > "$head_at" ]]
+}
+
 # A has-ci failure stops here (ERR trap), so it never skips the CI checks.
 has="$("$dir/has-ci.sh" "$url")"
-if [[ "$has" == true ]]; then
-  gh pr checks "$url" >/dev/null
+if [[ "$has" == true ]] && ! gh pr checks "$url" >/dev/null 2>&1; then
+  if ! validation_marked; then
+    echo "refused: a check on $sha is red or pending, and it is not the FidesLayer validation check under the owner rule"
+    exit 1
+  fi
 fi
 
 if [[ "$method" == --squash ]]; then

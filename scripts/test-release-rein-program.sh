@@ -675,6 +675,38 @@ programs="$tmp/callers" check "a rein release prints the broken caller line" \
 programs=
 last_is "the released line stays last after the caller lines" "released: v0.15.0"
 
+# A missing or failing check-callers.sh fails the release: no released line.
+for variant in missing failing; do
+  mkdir -p "$tmp/empty"
+  rm -rf "$tmp/$variant"
+  mkdir -p "$tmp/$variant"
+  cp -r scripts "$tmp/$variant/scripts"
+  if [ "$variant" = missing ]; then
+    rm -f "$tmp/$variant/scripts/check-callers.sh"
+  else
+    printf '#!/bin/sh\nexit 1\n' >"$tmp/$variant/scripts/check-callers.sh"
+  fi
+  : >"$tmp/log"
+  out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
+    FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
+    FAKE_BASE=main FAKE_DEFAULT=main \
+    FAKE_CARGO=missing FAKE_BASE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
+    FAKE_LOG=missing FAKE_BASE_LOG=missing FAKE_TAG_NAMES= FAKE_CI_BODY= \
+    FAKE_BASE_SHA=1111111111111111111111111111111111111111 \
+    FAKE_LOGIN=o FAKE_ROLE=missing FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
+    FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" \
+    REIN_PROGRAMS_DIR="$tmp/empty" bash "$tmp/$variant/scripts/release-rein-program.sh" "$PR" 2>&1) &&
+    code=0 || code=$?
+  case $out in
+    *"failed: check-callers.sh"*) ;;
+    *) echo "FAIL $variant check-callers: no failed line: $out"; fail=1 ;;
+  esac
+  case $out in
+    *"released: "*) echo "FAIL $variant check-callers: a released line was printed"; fail=1 ;;
+  esac
+  [ "$code" = 1 ] || { echo "FAIL $variant check-callers: want exit 1, got $code"; fail=1; }
+done
+
 if [ "$fail" = 0 ]; then
   echo "all release checks passed"
 else
