@@ -14,6 +14,8 @@ scripts/test-has-merge-record.sh || exit 1
 scripts/test-post-merge-record.sh || exit 1
 scripts/test-pr-state.sh || exit 1
 scripts/test-has-ci.sh || exit 1
+scripts/test-sync-base.sh || exit 1
+scripts/sabotage-sync-base.sh || exit 1
 scripts/test-release-note.sh || exit 1
 scripts/test-squash-message.sh || exit 1
 scripts/sabotage-squash-haiku.sh || exit 1
