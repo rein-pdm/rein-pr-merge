@@ -177,8 +177,8 @@ expect "a failed release quotes its line in the copies text" \
 expect "the merge record step runs before the ticket step" \
   "\"key\":\"$A.record\"" --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK"
-expect "the record step posts the script output with --body-file" \
-  'gh pr comment PR --body-file' --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECK"
+expect "the record step calls post-merge-record.sh" \
+  'post-merge-record.sh' --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECK"
 expect "the record step keeps the reasons off the command line" \
   'reasons on the command line' --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK"
@@ -1039,9 +1039,9 @@ expect "the record check runs before the record post" \
 expect "a recorded merge is not posted again" 'is already on it' \
   --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECKEY={\"state\":\"recorded\",\"error\":\"-\"}"
 never "a recorded merge never reaches the record post" \
-  'gh pr comment PR --body-file' 'is already on it' --entry "$A" --input line=- \
+  'post-merge-record.sh' 'is already on it' --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECKEY={\"state\":\"recorded\",\"error\":\"-\"}"
-expect "a missing record is posted" 'gh pr comment PR --body-file' \
+expect "a missing record is posted" 'post-merge-record.sh' \
   --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECKEY={\"state\":\"missing\",\"error\":\"-\"}"
 TKEY="$U/note_open.check"
 TICKET="--entry $U --answer $U.key={\"found\":true,\"key\":\"ABC-1\"}"
@@ -1061,7 +1061,7 @@ expect "an unreadable record check names the gh error" \
   'record is posted: gh: HTTP 500' --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$UNREAD"
 never "an unreadable record check never posts a record" \
-  'gh pr comment PR --body-file' 'record is posted: gh: HTTP 500' --entry "$A" --input line=- \
+  'post-merge-record.sh' 'record is posted: gh: HTTP 500' --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$UNREAD"
 expect "an unreadable record check answers posted false" \
   'Answer posted false. The merge' --entry "$A" --input line=- \
