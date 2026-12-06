@@ -106,6 +106,8 @@ if [ "$1" = list ]; then
   [ -n "$v" ] && echo "user  $v  ${FAKE_LIST_NAME:-p}  /fake/path"
   exit 0
 fi
+# FAKE_SWAP=<dir>: an install removes that dir, as an install swaps the program out.
+[ "$1" = install ] && [ -n "$FAKE_SWAP" ] && rm -rf "$FAKE_SWAP"
 tries=$(( $(cat "$LOG.tries" 2>/dev/null || echo 0) + 1 ))
 echo "$tries" >"$LOG.tries"
 [ "$FAKE_INSTALL" = fail ] && { echo "rein: install failed" >&2; exit 1; }
@@ -208,6 +210,7 @@ printf '%s\n' "$MEMBER_SDK_NEW" >"$tmp/poly-differ/packages/sdk-rust/Cargo.toml"
 
 # check <name> <text the output must hold> <exit code> <url> [VAR=value ...]
 # The programs dir is $programs, else an empty dir, so no caller is checked.
+# The script is $rel, else the repo's; the pr-merge dir is the repo's unless set.
 check() {
   name=$1 want=$2 want_code=$3 url=$4
   shift 4
@@ -225,7 +228,8 @@ check() {
     FAKE_LOGIN=o FAKE_ROLE=missing \
     FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
     FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" \
-    REIN_PROGRAMS_DIR="${programs:-$tmp/empty}" "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
+    REIN_PROGRAMS_DIR="${programs:-$tmp/empty}" REIN_PR_MERGE_DIR="$PWD" "$@" \
+    bash "${rel:-scripts/release-rein-program.sh}" "$url" 2>&1)
   code=$?
   out_last=$(printf '%s\n' "$out" | tail -n 1)
   case $out in
@@ -711,7 +715,8 @@ for variant in missing failing; do
     FAKE_BASE_SHA=1111111111111111111111111111111111111111 \
     FAKE_LOGIN=o FAKE_ROLE=missing FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
     FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" \
-    REIN_PROGRAMS_DIR="$tmp/empty" bash "$tmp/$variant/scripts/release-rein-program.sh" "$PR" 2>&1) &&
+    REIN_PROGRAMS_DIR="$tmp/empty" REIN_PR_MERGE_DIR="$tmp/$variant" \
+    bash "$tmp/$variant/scripts/release-rein-program.sh" "$PR" 2>&1) &&
     code=0 || code=$?
   case $out in
     *"failed: check-callers.sh"*) ;;
@@ -722,6 +727,25 @@ for variant in missing failing; do
   esac
   [ "$code" = 1 ] || { echo "FAIL $variant check-callers: want exit 1, got $code"; fail=1; }
 done
+
+# The install swaps the program dir: the dir the script ran from is removed, and
+# the installed dir holds a check-callers.sh that passes.
+rm -rf "$tmp/swap"
+mkdir -p "$tmp/swap/from" "$tmp/swap/pm/scripts"
+cp -r scripts "$tmp/swap/from/scripts"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/swap/pm/scripts/check-callers.sh"
+chmod +x "$tmp/swap/pm/scripts/check-callers.sh"
+rel="$tmp/swap/from/scripts/release-rein-program.sh" check \
+  "a swapped program dir is released from the installed check-callers.sh" \
+  'released: v0.15.0' 0 "$PR" FAKE_SWAP="$tmp/swap/from" REIN_PR_MERGE_DIR="$tmp/swap/pm"
+rel=
+lacks "a swapped program dir prints no missing line" 'check-callers.sh is missing'
+
+# The installed dir has no check-callers.sh: the release fails, no released line.
+mkdir -p "$tmp/nocall/pm/scripts"
+check "an installed dir with no check-callers.sh fails as missing" \
+  'failed: check-callers.sh is missing at' 1 "$PR" REIN_PR_MERGE_DIR="$tmp/nocall/pm"
+lacks "a missing installed check-callers.sh prints no released line" 'released: '
 
 if [ "$fail" = 0 ]; then
   echo "all release checks passed"
