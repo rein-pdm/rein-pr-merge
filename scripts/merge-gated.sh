@@ -11,6 +11,10 @@
 # Prints merged on success. Any refusal or error prints refused and exits 1.
 # A merge whose outcome cannot be read prints unknown and exits 1.
 # A usage error prints nothing on stdout and exits 2.
+# A PR merges only into the default branch: a base that is not the default
+# branch is refused, and scripts/retarget-pr.sh moves the PR first. A merge
+# refused as not mergeable syncs the branch with its base; the head moved, so
+# the refusal says the checks run again on the new head.
 set -euo pipefail
 
 trap 'echo "refused: error at line $LINENO"; exit 1' ERR
@@ -46,6 +50,30 @@ merged_at_pin() {
   [[ "$state" == MERGED && "$head" == "$sha" ]]
 }
 
+# A merge refused as not mergeable: sync the branch with its base, then read
+# the head again. A sync moves the head, so the checks must run on the new one.
+sync_after_refusal() {
+  local now number state
+  state="$(gh pr view "$url" --json mergeStateStatus --jq .mergeStateStatus)"
+  if [[ "$state" != BEHIND ]]; then
+    echo "refused: not mergeable ($state), not behind its base: nothing synced"
+    exit 1
+  fi
+  number="${url##*/}"
+  if ! gh api -X PUT "repos/$repo/pulls/$number/update-branch" \
+    -f expected_head_sha="$sha" >/dev/null 2>&1; then
+    echo "refused: not mergeable, and the sync with the base failed"
+    exit 1
+  fi
+  now="$(gh pr view "$url" --json headRefOid --jq .headRefOid)"
+  if [[ "$now" == "$sha" ]]; then
+    echo "refused: not mergeable at $sha, and the sync left the head as it was"
+    exit 1
+  fi
+  echo "refused: synced with the base; the head is now $now, $sha was checked: run the checks on $now"
+  exit 1
+}
+
 # One merge call. A transient 401 or 5xx gets one more try after 2 seconds.
 # Any other failure stops at once: it is GitHub's answer, not a glitch.
 merge_pr() {
@@ -72,12 +100,25 @@ merge_pr() {
     fi
   fi
   echo "$out" >&2
+  if grep -q 'not mergeable' <<<"$out"; then
+    sync_after_refusal
+  fi
   return 1
 }
 
 head="$(gh pr view "$url" --json headRefOid --jq .headRefOid)"
 if [[ "$head" != "$sha" ]]; then
   echo "refused: the head moved to $head; $sha was checked"
+  exit 1
+fi
+
+# Only the default branch takes a merge. A stacked part on another base stops
+# here: scripts/retarget-pr.sh points it at the default branch first.
+repo="$(sed -E 's#^https://github\.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")"
+base="$(gh pr view "$url" --json baseRefName --jq .baseRefName)"
+default="$(gh repo view "$repo" --json defaultBranchRef --jq .defaultBranchRef.name)"
+if [[ "$base" != "$default" ]]; then
+  echo "refused: base $base is not the default branch $default; retarget the PR to $default first (scripts/retarget-pr.sh)"
   exit 1
 fi
 

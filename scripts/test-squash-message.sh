@@ -12,6 +12,8 @@ case "$*" in
   "pr view "*"--json title,number") echo '{"title":"feat: x","number":7}' ;;
   "api --paginate --slurp repos/o/r/pulls/7/commits") cat "$FAKE_DIR/commits.json" ;;
   "pr view "*"--json headRefOid"*) echo "$FAKE_SHA" ;;
+  "pr view "*"baseRefName"*) echo main ;;
+  "repo view "*) echo main ;;
   "pr merge "*) printf '%s\n' "$@" >"$FAKE_DIR/merge-args"
     for a in "$@"; do
       case $prev in --body-file) cp "$a" "$FAKE_DIR/merge-body" ;; esac
