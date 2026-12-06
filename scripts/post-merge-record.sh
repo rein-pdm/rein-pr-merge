@@ -3,17 +3,15 @@
 # the PR for a record by its marker. A post that stored the comment but returned
 # an error is then never posted again. Prints one JSON line {"state", "error"}:
 # posted (this run posted it), recorded (the PR has the record), or failed.
-# Usage: post-merge-record.sh <pr-url> <body-file>
+# Usage: post-merge-record.sh <pr-url | owner/repo#N> <body-file>
 set -uo pipefail
 
-url_re='^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$'
-if [[ ! "${1:-}" =~ $url_re ]] || [[ ! -r "${2:-}" ]]; then
-  echo "usage: post-merge-record.sh <pr-url> <body-file>" >&2
+here="$(cd "$(dirname "$0")" && pwd)"
+if ! pr="$("$here/pr-url.sh" "${1:-}")" || [[ ! -r "${2:-}" ]]; then
+  echo "usage: post-merge-record.sh <pr-url | owner/repo#N> <body-file>" >&2
   exit 2
 fi
-pr="https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/pull/${BASH_REMATCH[3]}"
 body=$2
-here="$(cd "$(dirname "$0")" && pwd)"
 err="$(mktemp)"
 trap 'rm -f "$err"' EXIT
 
