@@ -613,8 +613,17 @@ if [[ "$found" != "$version" ]]; then
 fi
 echo "installed: $tag"
 # A Rein program's caller lines come before released:, which stays the last line.
+# A missing or failing check-callers.sh stops here: no released: line is printed.
 if [[ "$kind" == rein ]]; then
-  "$(dirname "$0")/check-callers.sh" "$pkg_name" "$version" || true
+  callers="$(dirname "$0")/check-callers.sh"
+  if [[ ! -f "$callers" ]]; then
+    echo "failed: check-callers.sh is missing at $callers; $tag is not reported released" >&2
+    exit 1
+  fi
+  if ! "$callers" "$pkg_name" "$version"; then
+    echo "failed: check-callers.sh failed for $pkg_name $version; $tag is not reported released" >&2
+    exit 1
+  fi
 fi
 if [[ -n "$tagged_before" ]]; then
   echo "released: $tag (tagged earlier at this merge commit)"

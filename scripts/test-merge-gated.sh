@@ -9,7 +9,7 @@ tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/scripts"
 cp scripts/merge-gated.sh scripts/pr-url.sh "$tmp/scripts/"
-printf '#!/bin/sh\necho false\n' >"$tmp/scripts/has-ci.sh"
+printf '#!/bin/sh\necho "${HAS_CI:-false}"\n' >"$tmp/scripts/has-ci.sh"
 printf '#!/bin/sh\nprintf "feat: x (#7)\\n\\nbody\\n"\n' >"$tmp/scripts/squash-message.sh"
 chmod +x "$tmp/scripts"/*.sh
 cat >"$tmp/bin/gh" <<'STUB'
@@ -25,6 +25,10 @@ case "$*" in
     if [ -e "$FAKE_DIR/synced" ]; then echo "$NEW"; else echo "$SHA"; fi ;;
   "pr view "*) echo "$SHA" ;;
   "repo view "*) echo "${DEFAULT:-main}" ;;
+  "pr checks "*) echo "${CHECKS_JSON:-[]}"; exit "${CHECKS_RC:-0}" ;;
+  "api user"*) echo o ;;
+  "api --paginate "*) echo "$MARKER_AT" ;;
+  "api repos/"*"/commits/"*) echo "${HEAD_AT:-2026-12-05T09:00:00Z}" ;;
   "api -X PUT "*)
     echo "$*" >>"$FAKE_DIR/puts"
     [ -z "$SYNC_FAIL" ] || { echo "HTTP 422" >&2; exit 1; }
@@ -119,4 +123,17 @@ check "not mergeable: a failed sync is refused" "refused: not mergeable, and the
 run refused MERGE_STATE=BLOCKED
 check "not mergeable and blocked by policy: nothing is synced" "refused: not mergeable (BLOCKED)" 1
 if [ -e "$tmp/puts" ]; then echo "FAIL a blocked PR is synced"; fail=1; else echo "ok   a blocked PR gets no update-branch call"; fi
+# FidesLayer validation as the only red check: pr-handling's owner-rule marker decides.
+RED_VALIDATION='[{"name":"validation","bucket":"fail"}]'
+run none HAS_CI=true CHECKS_RC=1 CHECKS_JSON="$RED_VALIDATION" MARKER_AT=2026-12-05T10:00:00Z
+check "a red validation check with the owner marker after the head merges" merged 1
+run none HAS_CI=true CHECKS_RC=1 CHECKS_JSON="$RED_VALIDATION" MARKER_AT=
+check "a red validation check without the owner marker is refused" "refused: a check on $SHA" 0
+run none HAS_CI=true CHECKS_RC=1 CHECKS_JSON="$RED_VALIDATION" MARKER_AT=2026-12-05T08:00:00Z
+check "an owner marker older than the head does not count" "refused: a check on $SHA" 0
+run none HAS_CI=true CHECKS_RC=1 MARKER_AT=2026-12-05T10:00:00Z \
+  CHECKS_JSON='[{"name":"validation","bucket":"fail"},{"name":"unit","bucket":"fail"}]'
+check "a red check other than validation is refused even with the marker" "refused: a check on $SHA" 0
+run none HAS_CI=true CHECKS_RC=0 CHECKS_JSON='[{"name":"validation","bucket":"pass"}]'
+check "all checks green merges without any marker" merged 1
 exit $fail

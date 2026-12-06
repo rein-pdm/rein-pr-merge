@@ -1,6 +1,6 @@
 {
   "name": "pr-merge",
-  "version": "0.27.3",
+  "version": "0.27.4",
   "description": "Merge one ready pull request at the commit that passed its checks.",
   "license": "MIT",
   "private": true,
