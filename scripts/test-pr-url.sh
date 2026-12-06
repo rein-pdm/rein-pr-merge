@@ -29,4 +29,13 @@ check "a repo that starts with a dot is kept" "https://github.com/owner/.github/
 check "a dot-named repo in a URL is kept" "https://github.com/owner/.github/pull/7" 0 https://github.com/owner/.github/pull/7
 check "a repo named . is a usage error" "" 2 owner/.#7
 check "a repo named .. in a URL is a usage error" "" 2 https://github.com/owner/../pull/7
+
+# Each PR script must take its PR argument through pr-url.sh.
+for s in release-note is-language-repo delete-merged-branch merge-gated post-merge-record trusted-author update-base-children; do
+  if grep -qF 'pr-url.sh' "scripts/$s.sh"; then
+    echo "ok   $s.sh calls pr-url.sh"
+  else
+    echo "FAIL $s.sh does not call pr-url.sh"; fail=1
+  fi
+done
 exit $fail
