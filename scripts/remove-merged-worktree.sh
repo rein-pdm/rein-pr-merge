@@ -4,7 +4,7 @@
 # even a clean one: it may belong to a live session.
 # Usage: remove-merged-worktree.sh <pr-url | owner/repo#N> [clone-path]
 # The clone defaults to $CODE_ROOT/<owner>/<repo> (CODE_ROOT=~/dev/git/github).
-# Prints one line: removed <path> | dirty <path> | kept <path>: <files> |
+# Prints one line: removed <path> | dirty <path> | kept <path>: <files or submodule> |
 # in use <path> | none | no clone <path>. A worktree that a running process has
 # as its working directory is in use (a live session), and stays.
 # A fork head is never matched: a local branch of the same name is not it.
@@ -71,6 +71,12 @@ while IFS= read -r line; do
 done < <(grep '^!! ' <<<"$status")
 if [[ -n "$kept" ]]; then
   echo "kept $path: $kept"
+  exit 0
+fi
+# git refuses to remove a worktree that holds a submodule, even a clean one, so
+# it is kept with a message: the run never fails on it.
+if git -C "$path" ls-files -s | awk '$1 == 160000 { found = 1 } END { exit !found }'; then
+  echo "kept $path: submodule"
   exit 0
 fi
 # shortcut: reads /proc, so only Linux sees a live session; add lsof for macOS.

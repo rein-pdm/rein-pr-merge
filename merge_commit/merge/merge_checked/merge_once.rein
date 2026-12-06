@@ -52,10 +52,11 @@ export default async function mergeOnce({ pr, sha }: Input) {
   /** What happened when you ran the merge? */
   const result: MergeResult = await request(`Merge the pull request ${pr}.
     In the folder where this program (pr-merge) is installed, not in the
-    pull request's repository, run scripts/merge-gated.sh "${pr}" ${sha} once.
+    pull request's repository, run
+    scripts/merge-gated.sh "${pr}" ${sha} --squash.
     Run these two lines, and no other merge command:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
-      bash "$P/scripts/merge-gated.sh" "${pr}" ${sha}
+      bash "$P/scripts/merge-gated.sh" "${pr}" ${sha} --squash
     It merges only that commit, and GitHub refuses the merge if the head
     moved. Check on GitHub that it is merged.
     Do not delete the branch in the merge command: the next step deletes it.
