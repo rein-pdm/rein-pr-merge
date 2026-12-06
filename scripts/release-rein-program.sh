@@ -35,10 +35,13 @@
 # newest v tag, and the release workflow must read the version from the tag.
 # A Rust repo releases only when the account owns it or is an admin of its org.
 # Needs node, which rein itself needs, to read package.json and Cargo.toml.
+# A Rein program's installed callers must pass rein check on the new version
+# before the tag is made; a failing caller fails the release (failed: tag blocked).
 set -euo pipefail
 
 errs="$(mktemp)"
-trap 'rm -f "$errs"' EXIT
+cand=""
+trap 'rm -f "$errs"; [[ -z "$cand" ]] || rm -rf "$cand"' EXIT
 trap 'echo "failed: error at line $LINENO"; exit 1' ERR
 
 # Reads a workflow on stdin; true when on.push.tags lists a v release tag: v*,
@@ -560,6 +563,55 @@ if [[ "$tag_exists" == yes ]]; then
     fi
     echo "skipped: tag $tag exists"
     exit 0
+  fi
+fi
+
+# A Rein program's installed callers must pass rein check on the new version before
+# the tag. The candidate is the merge commit. A temp XDG_CONFIG_HOME, which rein
+# reads before HOME, links the installed programs and this one at the candidate,
+# so the real install does not change.
+if [[ "$kind" == rein && -z "$tagged_before" ]]; then
+  cand="$(mktemp -d)"
+  if ! gh repo clone "$repo" "$cand/src" >/dev/null 2>"$errs"; then
+    echo "failed: clone $repo for the candidate: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  if ! git -C "$cand/src" checkout -q "$sha" 2>"$errs"; then
+    echo "failed: check out $sha for the candidate: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  installed="${REIN_PROGRAMS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rein/programs/npm/node_modules}"
+  installed="$(cd "$installed" && pwd)" ||
+    { echo "failed: no programs folder at $installed"; exit 1; }
+  xdg="$cand/cfg"
+  cfg="$xdg/rein/programs/npm/node_modules"
+  mkdir -p "$(dirname "$cfg/$pkg_name")"
+  ln -s "$cand/src" "$cfg/$pkg_name"
+  # Every installed program, scoped ones as @scope/name, is linked for the imports.
+  # The glob with no match stays literal, so -d skips it.
+  rels="$(cd "$installed" && printf '%s\n' [!@]*/ @*/*/ | sed 's#/$##')"
+  while IFS= read -r rel; do
+    [[ -n "$rel" && -d "$installed/$rel" && "$rel" != "$pkg_name" ]] || continue
+    mkdir -p "$(dirname "$cfg/$rel")"
+    ln -s "$installed/$rel" "$cfg/$rel"
+  done <<<"$rels"
+  esc="$(sed 's/[][\\.*^$+?(){}|]/\\&/g' <<<"$pkg_name")"
+  broken=0
+  while IFS= read -r rel; do
+    [[ -n "$rel" && -d "$installed/$rel" && "$rel" != "$pkg_name" ]] || continue
+    grep -rqE --include='*.rein' --exclude-dir=node_modules "from \"$esc(/[^\"]*)?\"" \
+      "$installed/$rel" || continue
+    code=0
+    XDG_CONFIG_HOME="$xdg" rein check "$cfg/$rel" >"$cand/check.out" 2>&1 || code=$?
+    if [[ $code -ne 0 ]] || grep -q 'error:' "$cand/check.out"; then
+      first="$(grep -m1 'error:' "$cand/check.out" || head -n 1 "$cand/check.out")"
+      echo "caller broken: $rel ${first:-rein check exit $code}"
+      broken=$((broken + 1))
+    fi
+  done <<<"$rels"
+  if [[ "$broken" -gt 0 ]]; then
+    echo "failed: tag blocked: $pkg_name $version breaks $broken caller(s); the tag is not made"
+    exit 1
   fi
 fi
 
