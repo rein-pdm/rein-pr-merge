@@ -623,7 +623,9 @@ echo "installed: $tag"
 # A Rein program's caller lines come before released:, which stays the last line.
 # A missing or failing check-callers.sh stops here: no released: line is printed.
 if [[ "$kind" == rein ]]; then
-  callers="$(dirname "$0")/check-callers.sh"
+  # $0 is the copy the install replaces: read the installed pr-merge instead.
+  pm_dir="$(readlink -f "${REIN_PR_MERGE_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-merge}")"
+  callers="$pm_dir/scripts/check-callers.sh"
   if [[ ! -f "$callers" ]]; then
     echo "failed: check-callers.sh is missing at $callers; $tag is not reported released" >&2
     exit 1
