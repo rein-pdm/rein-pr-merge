@@ -1,29 +1,31 @@
 #!/bin/sh
 command -v rein >/dev/null || { echo "rein not found; install it to push"; exit 1; }
-rein check . || exit 1
-scripts/test-flow-rules.sh || exit 1
-scripts/test-delete-merged-branch.sh || exit 1
-scripts/test-remove-merged-worktree.sh || exit 1
-scripts/test-update-base-children.sh || exit 1
-scripts/test-trusted-author.sh || exit 1
-scripts/test-merge-record.sh || exit 1
-scripts/test-follow-up-scripts.sh || exit 1
-scripts/test-merge-gated.sh || exit 1
-scripts/test-retarget-pr.sh || exit 1
-scripts/test-has-merge-record.sh || exit 1
-scripts/test-pr-url.sh || exit 1
-scripts/test-post-merge-record.sh || exit 1
-scripts/test-pr-state.sh || exit 1
-scripts/test-has-ci.sh || exit 1
-scripts/test-sync-base.sh || exit 1
-scripts/sabotage-sync-base.sh || exit 1
-scripts/test-release-note.sh || exit 1
-scripts/test-squash-message.sh || exit 1
-scripts/sabotage-squash-haiku.sh || exit 1
-scripts/test-check-callers.sh || exit 1
-scripts/test-release-rein-program.sh || exit 1
-scripts/test-pin-readme.sh || exit 1
-scripts/test-merge-text.sh || exit 1
-scripts/test-package-ships.sh || exit 1
-scripts/test-is-language-repo.sh
+scripts/retry-transient.sh rein check . || exit 1
+scripts/retry-transient.sh scripts/test-flow-rules.sh || exit 1
+scripts/retry-transient.sh scripts/test-delete-merged-branch.sh || exit 1
+scripts/retry-transient.sh scripts/test-remove-merged-worktree.sh || exit 1
+scripts/retry-transient.sh scripts/test-update-base-children.sh || exit 1
+scripts/retry-transient.sh scripts/test-trusted-author.sh || exit 1
+scripts/retry-transient.sh scripts/test-merge-record.sh || exit 1
+scripts/retry-transient.sh scripts/test-follow-up-scripts.sh || exit 1
+scripts/retry-transient.sh scripts/test-merge-gated.sh || exit 1
+scripts/retry-transient.sh scripts/test-retarget-pr.sh || exit 1
+scripts/retry-transient.sh scripts/test-has-merge-record.sh || exit 1
+scripts/retry-transient.sh scripts/test-pr-url.sh || exit 1
+scripts/retry-transient.sh scripts/test-post-merge-record.sh || exit 1
+scripts/retry-transient.sh scripts/test-pr-state.sh || exit 1
+scripts/retry-transient.sh scripts/test-has-ci.sh || exit 1
+scripts/retry-transient.sh scripts/test-sync-base.sh || exit 1
+scripts/retry-transient.sh scripts/sabotage-sync-base.sh || exit 1
+scripts/retry-transient.sh scripts/test-release-note.sh || exit 1
+scripts/retry-transient.sh scripts/test-squash-message.sh || exit 1
+scripts/retry-transient.sh scripts/sabotage-squash-haiku.sh || exit 1
+scripts/retry-transient.sh scripts/test-check-callers.sh || exit 1
+scripts/retry-transient.sh scripts/test-release-rein-program.sh || exit 1
+scripts/retry-transient.sh scripts/test-pin-readme.sh || exit 1
+scripts/retry-transient.sh scripts/test-merge-text.sh || exit 1
+scripts/retry-transient.sh scripts/test-package-ships.sh || exit 1
+scripts/retry-transient.sh scripts/test-retry-transient.sh || exit 1
+scripts/retry-transient.sh scripts/test-open-points-rule.sh || exit 1
+scripts/retry-transient.sh scripts/test-is-language-repo.sh
 exit $?
