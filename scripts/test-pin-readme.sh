@@ -42,6 +42,7 @@ case "$*" in
     [ "$FAKE_BRANCH" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   "api repos/o/r/pulls/77 --jq .body")
+    if [ -n "$FAKE_PR_BODY" ]; then printf '%s\n' "$FAKE_PR_BODY"; exit 0; fi
     printf '## Why\n\nThe release step made v0.1.0. The README install line still names v0.1.0.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' ;;
   "api -X PATCH repos/o/r/pulls/77 "*) echo '{}' ;;
   "api repos/o/r/git/ref/heads/main --jq .object.sha") echo "$FAKE_HEAD" ;;
@@ -195,6 +196,19 @@ fi
 logged "the open PR is retitled to the new tag" \
   '-X PATCH repos/o/r/pulls/77 -f title=docs(readme): pin the install to v0.2.0'
 logged "the open PR's body names the new tag" 'The release step made v0.2.0.'
+# A second update: the branch name still says v0.1.0, but its pin is v0.1.5.
+# The body must name the new tag, so the old tag comes from the branch pin.
+sed 's/v0\.1\.0/v0.1.5/g' "$tmp/old.md" > "$tmp/second.md"
+second_body='## Why
+
+The release step made v0.1.5. The README install line still names v0.1.5.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)'
+check "a second update of an open pin PR takes its body tag from the branch pin" \
+  'updated https://github.com/o/r/pull/77' 0 "$URL" v0.2.0 FAKE_OPEN_PR="$OPEN_OLD" \
+  FAKE_BRANCH_README_FILE="$tmp/second.md" FAKE_PR_BODY="$second_body"
+logged "the second update names the new tag in the body" 'The release step made v0.2.0.'
+logged "the second update keeps its footer" 'Generated with [Claude Code]'
 logged "the open PR's body keeps its footer" 'Generated with [Claude Code]'
 OPEN_NEW=$(printf 'docs/pin-v0.3.0\thttps://github.com/o/r/pull/77')
 check "an open pin PR for a newer tag is skipped, not downgraded" \

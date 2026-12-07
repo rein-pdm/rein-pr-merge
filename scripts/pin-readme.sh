@@ -209,7 +209,7 @@ if [[ -n "$open_line" ]]; then
   put_branch_pin
   # The PR title and body name the new tag. Only the old tag text in the body changes.
   number="${open_url##*/}"
-  old_tag="${branch#docs/pin-}"
+  old_tag="$branch_old"
   pr_body="$(gh api "repos/$repo/pulls/$number" --jq .body 2>"$errs")" &&
     gh api -X PATCH "repos/$repo/pulls/$number" -f "title=docs(readme): pin the install to $tag" \
       -f "body=${pr_body//"$old_tag"/"$tag"}" >/dev/null 2>"$errs" ||
