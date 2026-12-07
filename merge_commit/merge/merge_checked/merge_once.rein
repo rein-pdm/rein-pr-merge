@@ -69,8 +69,8 @@ export default async function mergeOnce({ pr, sha }: Input) {
     refusal. Never call session or MCP tools, such as archive_session.`);
 
   if (result.merged) {
-    /** What did the branch step answer: deleted, skipped or failed? */
-    const branch: Branch = await deleteBranch(pr=pr);
+    /** What did the delete script print first? */
+    const branch: Branch = await request(deleteBranch(pr=pr));
     /** What did the release step answer: released, skipped or failed? */
     const release: Release = await releaseProgram(pr=pr);
     return afterMerge(pr=pr, release=release.outcome, line=release.line);
