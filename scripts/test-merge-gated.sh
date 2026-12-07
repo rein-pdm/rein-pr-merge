@@ -19,6 +19,7 @@ case "$*" in
     echo x >>"$FAKE_DIR/views"
     [ -z "$VIEW_FAIL" ] || { echo "HTTP 500" >&2; exit 1; }
     echo "${VIEW_STATE:-OPEN} ${VIEW_HEAD:-$SHA}" ;;
+  "pr view "*"headRefName"*) echo "${HEAD_REF:-feat/x} ${HEAD_OWNER:-o} ${HEAD_NAME:-r}" ;;
   "pr view "*"baseRefName"*) echo "${BASE:-main}" ;;
   "pr view "*"mergeStateStatus"*) echo "${MERGE_STATE:-BEHIND}" ;;
   "pr view "*"headRefOid"*)
@@ -108,6 +109,22 @@ run none DEFAULT=develop BASE=develop
 check "a PR on the default branch develop merges" merged 1
 run none DEFAULT=develop BASE=main
 check "a PR on main is refused when develop is the default" "refused: base main" 0
+run none DEFAULT=develop BASE=main HEAD_REF=release/promote-x
+check "a promotion PR from this repo into main merges" merged 1
+case $out in
+  *"promotion: merging release/promote-x into main"*) echo "ok   the promotion line names the head and base" ;;
+  *) echo "FAIL the promotion line is missing: $out"; fail=1 ;;
+esac
+run none DEFAULT=develop BASE=master HEAD_REF=release/promote-x
+check "a promotion PR into master merges" merged 1
+run none DEFAULT=develop BASE=main HEAD_REF=release/promote-x HEAD_OWNER=fork
+check "a promotion PR from a fork is refused" "refused: base main" 0
+run none DEFAULT=develop BASE=main HEAD_REF=feature/x
+check "a feature head into main is refused" "refused: base main" 0
+run none DEFAULT=develop BASE=feat/y HEAD_REF=release/promote-x
+check "a promotion head into another base is refused" "refused: base feat/y" 0
+run none BASE=feat/y HEAD_REF=feat/part
+check "a stacked part with base feat/y is refused" "refused: base feat/y" 0
 # A merge refused as not mergeable syncs the branch, then the head must be read again.
 run refused NEW=$NEW
 check "not mergeable: the branch is synced and the new head is named" "refused: synced with the base; the head is now $NEW" 1

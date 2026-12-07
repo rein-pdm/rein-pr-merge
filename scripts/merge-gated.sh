@@ -116,13 +116,23 @@ if [[ "$head" != "$sha" ]]; then
 fi
 
 # Only the default branch takes a merge. A stacked part on another base stops
-# here: scripts/retarget-pr.sh points it at the default branch first.
+# here: scripts/retarget-pr.sh points it at the default branch first. The one
+# exception is a production promotion: a release/promote-* branch of this repo
+# (not a fork) into main or master.
 repo="$(sed -E 's#^https://github\.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")"
 base="$(gh pr view "$url" --json baseRefName --jq .baseRefName)"
 default="$(gh repo view "$repo" --json defaultBranchRef --jq .defaultBranchRef.name)"
 if [[ "$base" != "$default" ]]; then
-  echo "refused: base $base is not the default branch $default; retarget the PR to $default first (scripts/retarget-pr.sh)"
-  exit 1
+  read -r head_ref head_owner head_name <<<"$(gh pr view "$url" \
+    --json headRefName,headRepository,headRepositoryOwner \
+    --jq '[.headRefName, (.headRepositoryOwner.login // ""), (.headRepository.name // "")] | join(" ")')"
+  if [[ "$head_ref" =~ ^release/promote- && ("$base" == main || "$base" == master) ]] &&
+    [[ "${head_owner,,}/${head_name,,}" == "${repo,,}" ]]; then
+    echo "promotion: merging $head_ref into $base" >&2
+  else
+    echo "refused: base $base is not the default branch $default; retarget the PR to $default first (scripts/retarget-pr.sh)"
+    exit 1
+  fi
 fi
 
 # validation_marked: the only red check is FidesLayer validation, and the owner-rule

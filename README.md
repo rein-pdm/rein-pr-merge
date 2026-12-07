@@ -25,6 +25,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 ## Flow
 
 - A stacked pull request, whose base branch is the head branch of another open pull request, or of a merged one that is not the default branch, is never merged into its parent branch. It is skipped, and waits for the parent.
+- A promotion pull request (`release/promote-*` from this repository into `main` or `master`) merges like any other. Other non-default bases are still refused.
 - The title and body are fixed first when they do not match the final diff (`edit_pr_text.rein`).
 - Each open review point is tracked in the pull request's tracker (`track_points.rein`):
   - A pull request with its own Jira key (branch name, title or body) uses that Jira ticket, never a GitHub issue. No repository read is needed for it.
