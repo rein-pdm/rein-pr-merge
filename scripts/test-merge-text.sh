@@ -51,4 +51,15 @@ else
   echo "FAIL control: a stray word should be a usage error, got exit $rc: $out"
   fail=1
 fi
+
+# The delete_branch text moves children to the merged PR's base branch, not the default branch.
+dtext=merge_commit/merge/merge_checked/merge_once/delete_branch.rein
+dflat=$(tr '\n' ' ' <"$dtext" | tr -s ' ')
+if printf '%s' "$dflat" | grep -q 'at the base branch that the merged pull request merged into' &&
+  ! printf '%s' "$dflat" | grep -q 'based on that branch at the default branch'; then
+  echo "ok   delete_branch text names the merged PR base branch for children"
+else
+  echo "FAIL delete_branch text should name the merged PR base branch, not the default branch"
+  fail=1
+fi
 exit $fail

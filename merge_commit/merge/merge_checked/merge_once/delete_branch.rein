@@ -10,9 +10,11 @@ interface Input {
  */
 export default function deleteBranch({ pr }: Input) {
   return `Run the bundled script that deletes the merged branch of ${pr}. It
-    points each open pull request based on that branch at the default branch,
-    so the delete does not close it, then deletes the branch. It skips a pull
-    request that is not merged, a fork branch, and the default branch. Run
+    points each open pull request based on that branch at the base branch that
+    the merged pull request merged into, so the delete does not close it. A
+    stacked child moves to its parent, not the default branch. Then it deletes
+    the branch. It skips a pull request that is not merged, a fork branch, and
+    the default branch. Run
     these two lines, and nothing else:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
       bash "$P/scripts/delete-merged-branch.sh" "${pr}"
