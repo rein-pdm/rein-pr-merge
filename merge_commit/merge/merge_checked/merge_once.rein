@@ -47,7 +47,7 @@ export default async function mergeOnce({ pr, sha }: Input) {
     older skip note does not count. Otherwise answer no.`);
 
   if (refused_before) {
-    return `Return: skipped ${pr}: refused before at ${sha}. No retry.`;
+    return `skipped ${pr}: refused before at ${sha}. No retry.`;
   }
   /** What happened when you ran the merge? */
   const result: MergeResult = await request(`Merge the pull request ${pr}.

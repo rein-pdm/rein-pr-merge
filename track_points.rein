@@ -56,7 +56,7 @@ export default async function trackPoints({ pr }: Input) {
 
   if (owner.critical_open) {
     return `Do not merge ${pr}. Post no tracker comment. Release your claim on
-    ${pr}: 🤖 Released by <you>. Return: skipped ${pr}: a critical review
+    ${pr}: 🤖 Released by <you>. skipped ${pr}: a critical review
     point is open.`;
   }
 
@@ -65,7 +65,7 @@ export default async function trackPoints({ pr }: Input) {
   }
 
   if (owner.ready_asked) {
-    return `Return: skipped ${pr}: the owner was asked to mark it ready.
+    return `skipped ${pr}: the owner was asked to mark it ready.
     Post no tracker comment. Release your claim on ${pr}: 🤖 Released by <you>.`;
   }
 

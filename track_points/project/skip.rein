@@ -11,5 +11,5 @@ interface Input {
  */
 export default function skipProject({ pr, reason }: Input) {
   return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,
-    🤖 Released by <your session id or name>. Return: skipped ${pr}: ${reason}.`;
+    🤖 Released by <your session id or name>. skipped ${pr}: ${reason}.`;
 }

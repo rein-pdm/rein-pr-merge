@@ -15,14 +15,14 @@ export default async function releaseClaim({ pr, posted }: Input) {
     posted.`);
 
   if (!released) {
-    return `Return: waiting: code freeze for ${pr}, but its claim
+    return `waiting ${pr}: code freeze for ${pr}, but its claim
     could not be released.`;
   }
 
   if (!posted) {
-    return `Return: waiting: code freeze for ${pr}. Its hold note
+    return `waiting ${pr}: code freeze for ${pr}. Its hold note
     could not be posted. Say so in your result.`;
   }
 
-  return `Return: waiting: code freeze for ${pr}. It did not merge.`;
+  return `waiting ${pr}: code freeze for ${pr}. It did not merge.`;
 }

@@ -33,9 +33,9 @@ export default async function mergeNow({ pr }: Input) {
     case "merged":
       return finishMerged(pr=pr);
     case "closed":
-      return `Return: skipped ${pr}: it is closed. Merge nothing.`;
+      return `skipped ${pr}: it is closed. Merge nothing.`;
     case "unreadable":
-      return `Return: skipped ${pr}: its state could not be read, so nothing
+      return `skipped ${pr}: its state could not be read, so nothing
       merged: ${pr_state.error}. Rerun to check again.`;
     case "open":
       return authorGate(pr=pr);

@@ -27,7 +27,7 @@ export default async function jira({ pr, key }: Input) {
 
   if (!tracked) {
     return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,
-    🤖 Released by <your session id or name>. Return: skipped ${pr}: the
+    🤖 Released by <your session id or name>. skipped ${pr}: the
     open review points could not be tracked on its Jira ticket, so it did
     not merge.`;
   }
