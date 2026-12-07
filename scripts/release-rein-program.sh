@@ -520,7 +520,8 @@ fi
 tag="v$version"
 
 if [[ "$kind" == rein ]]; then
-  install=(rein install -g "github:$repo#$tag")
+  # The package name, not the repo name, is the name callers import.
+  install=(rein install -g "$pkg_name@github:$repo#$tag")
   retry=("${install[@]}")
 else
   install=(cargo install --git "https://github.com/$repo" --tag "$tag" \
