@@ -5,6 +5,7 @@ import { refreshDocs } from "./after_merge/refresh_docs";
 import { updateCopies } from "./after_merge/update_copies";
 import { removeWorktree } from "./after_merge/remove_worktree";
 import { updateBaseChildren } from "./after_merge/update_base_children";
+import { promoteService } from "./after_merge/promote_service";
 
 interface Input {
   /** The link of the merged pull request. */
@@ -33,6 +34,11 @@ interface Posted {
 interface Started {
   /** Did the update of the open pull requests on the same base start? */
   started: boolean;
+}
+
+interface Promoted {
+  /** Was the production promotion started, or none was due? */
+  handled: boolean;
 }
 
 interface Worktree {
@@ -68,6 +74,10 @@ export default async function afterMerge({ pr, release, line }: Input) {
 
   /** Did the detached update of the open pull requests on the base start? */
   const children: Started = await updateBaseChildren(pr=pr);
+
+  /** Was production-promotion started for a deployed service? A failure here
+   * never undoes the merge. */
+  const promoted: Promoted = await promoteService(pr=pr);
 
   if (release === "released") {
     return refreshDocs(pr=pr, status=ticket.status);

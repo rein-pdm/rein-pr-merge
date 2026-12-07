@@ -73,6 +73,10 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   - Each comment is read first, and posted once. The merge record is checked by `scripts/has-merge-record.sh`. The release comment is checked by `scripts/release-note.sh`. It counts only comments of this account, and posts only for a claim of this account that is still active. Its line `- After-merge: <pr>` marks it, so an older skip note never counts. The Jira comments are read through the Atlassian tools.
   - Any read that fails posts nothing and says why, so a rerun checks again.
 
+## Promotion
+
+After a merge into `develop`, a FidesLayer deployable service goes on to production. pr-merge starts the `production-promotion` program for the merge commit, with the service repo, the commit and the `<owner>/infrastructure` repo. It does this only when the repo's develop digests file pins the service. Any other merge, such as one into another branch or of a repo with no deployed image, says no promotion and stops there. The merge stands whatever the promotion answers. A blocked promotion is reported, never undone. The check is `scripts/promotion-target.sh`, and a gh error there means no promotion, never a failed merge.
+
 ## Results
 
 - `merged <pr>`: the pull request is merged.
