@@ -7,8 +7,16 @@ interface Input {
   pr: string;
 }
 
+/** The open-points answer of the shared rule in pr-handling. */
+interface Check {
+  /** Did open-points.sh print true or false, and exit 0? */
+  read: boolean;
+  /** Did open-points.sh print true? */
+  open: boolean;
+}
+
 interface OpenPoints {
-  /** Is there at least one open review point? */
+  /** Is there at least one open review point to list? */
   any: boolean;
   /** One line per open review point: its file, its line and its link. */
   lines: string;
@@ -20,21 +28,30 @@ interface OpenPoints {
  * issue, and never ask the owner where the points go.
  */
 export default async function noTracker({ pr }: Input) {
-  /** Is every review point fixed, so none is open? */
-  const none_open: boolean = await request(`Read every review on ${pr}.
-    Answer yes only if no review point is open: each one that is not about
-    the title or body of ${pr} is closed. A point is closed when it is fixed
-    in ${pr}, answered with a disagree reply, or its thread is resolved.
-    Open no issue. If yes, post one comment on ${pr}: No review point is
-    open. Start each post with 🤖.`);
+  /** Are review points open? The shared open-points rule decides, not prose. */
+  const check: Check = await request(`Set \`H\` with
+    \`H="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-handling)"\`.
+    Run \`bash "$H/scripts/open-points.sh" ${pr}\`. read is yes only when it
+    prints true or false and exits 0. read is no when the script is missing or
+    exits nonzero. open is yes only when it prints true. Else open is no.
+    Do not decide open yourself. When read is yes and open is no, post one
+    comment on ${pr}: No review point is open. Start each post with 🤖.
+    Open no issue.`);
 
-  if (none_open) {
+  if (!check.read) {
+    return `Release your claim on ${pr}: post a comment, 🤖 Released by <your
+    session id or name>. Return: skipped ${pr}: its open review points
+    could not be read.`;
+  }
+
+  if (!check.open) {
     return mergeCommit(pr=pr);
   }
 
   /** The open review points, to list on the pull request. */
   const open_points: OpenPoints = await request(`Read every review on ${pr}.
-    List each review point that is not closed. any is yes only when lines
+    List only the points that open-points.sh counts as open, by the same
+    rules: unresolved threads and unclosed reviews. any is yes only when lines
     holds a point. lines has one line per point: its file, its line, and its
     link. Open no issue and post no comment.`);
 

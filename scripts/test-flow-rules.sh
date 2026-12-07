@@ -16,7 +16,8 @@ ISSUES_ON="track_points/project.tracker={\"github_issues\":true,\"checked\":true
 NO_ISSUES="track_points/project.tracker={\"github_issues\":false,\"checked\":true}"
 UNREADABLE="track_points/project.tracker={\"github_issues\":false,\"checked\":false}"
 GI=track_points/project/github_issue
-GI_POINTS="$GI.points={\"open\":true,\"place\":\"owner/repo\",\"body\":\"- L1 a.ts:1 link\"}"
+GI_CHECK="$GI.check={\"read\":true,\"open\":true}"
+GI_POINTS="$GI.points={\"place\":\"owner/repo\",\"body\":\"- L1 a.ts:1 link\"}"
 GI_ISSUE="track_points/project/github_issue/create_issue.issue={\"created\":true,\"reused\":false,\"key\":\"owner/repo#7\",\"url\":\"https://github.com/owner/repo/issues/7\"}"
 GI_LINK=track_points/project/github_issue/link_issue
 GI_LINKED="$GI_LINK.linked={\"tracked\":true}"
@@ -66,7 +67,7 @@ expect "the merge leaves the branch for the delete step" \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' \
   --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false \
   --answer "$SYNC_OK" --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
 
@@ -77,7 +78,7 @@ expect "open points go to issue-creation for one follow-up issue" \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" \
-  --answer "$GI_POINTS" --answer "$GI_FOUND_NO"
+  --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO"
 # A review point about the PR's own title or body is fixed on the PR with
 # gh api PATCH, never tracked as an issue: after the merge the text is history.
 # never <name> <text it must not hold> <text it must hold> <rein step args>
@@ -236,25 +237,25 @@ expect "post rule: issue link comment" "$RULE" \
   --entry track_points/project/github_issue
 # The GitHub route: the open points, then the one follow-up issue that
 # issue-creation creates or reuses, then the comment that links it.
-GI_NONE="$GI.points={\"open\":false,\"place\":\"owner/repo\",\"body\":\"-\"}"
+GI_NONE="$GI.check={\"read\":true,\"open\":false}"
 GI_NOT_ISSUE="track_points/project/github_issue/create_issue.issue={\"created\":false,\"reused\":false,\"key\":\"-\",\"url\":\"-\"}"
 GI_NOT_LINKED="$GI_LINK.linked={\"tracked\":false}"
 expect "the link check names the issue from issue-creation" \
   'link-comment.sh\" PR https://github.com/owner/repo/issues/7' --entry $GI \
-  --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE"
+  --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE"
 expect "an absent link comment posts the issue url once" \
   'https://github.com/owner/repo/issues/7. Start it' --entry $GI \
-  --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" \
+  --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" \
   --answer "$GI_ABSENT"
 expect "a link comment already present goes on to the merge" \
-  '"key":"merge_commit.draft"' --entry $GI --answer "$GI_POINTS" \
+  '"key":"merge_commit.draft"' --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" \
   --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_PRESENT"
 never "a link comment already present is not posted again" \
   "\"key\":\"$GI_LINK.linked\"" '"key":"merge_commit.draft"' --entry $GI \
-  --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" \
+  --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" \
   --answer "$GI_PRESENT"
 expect "a linked issue reaches the merge" '"key":"merge_commit.draft"' \
-  --entry $GI --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED"
+  --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED"
 expect "no open point is noted, not made into an issue" \
   '"key":"track_points/project/note_no_points.noted"' --entry $GI \
   --answer "$GI_NONE"
@@ -263,46 +264,54 @@ never "no open point never reaches issue-creation" '@issue-creation' \
   --answer "$GI_NONE"
 expect "an issue neither created nor reused ends skipped" \
   'tracked in one follow-up issue.' --entry $GI \
-  --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_NOT_ISSUE"
+  --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_NOT_ISSUE"
 never "an issue neither created nor reused never posts the link" \
   "\"key\":\"$GI_LINK.linked\"" 'tracked in one follow-up issue.' \
-  --entry $GI --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_NOT_ISSUE"
+  --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_NOT_ISSUE"
 expect "a link comment not posted ends skipped" \
   'tracked in one follow-up issue.' --entry $GI \
-  --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_NOT_LINKED"
+  --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_NOT_LINKED"
 expect "a no-point comment not posted ends skipped" 'was not posted' \
   --entry $GI --answer "$GI_NONE" \
   --answer 'track_points/project/note_no_points.noted={"tracked":false}'
 # An open issue found by its title or source line takes the points as
 # checklist lines, and no new issue is made. A failed add skips the pull request.
 ADD=track_points/project/github_issue/add_existing
+# An open-points check that cannot be read skips the PR: no look-up, no issue.
+GI_UNREAD="$GI.check={\"read\":false,\"open\":false}"
+expect "an unreadable open-points check skips the PR, never files an issue" \
+  'its open review points are unknown' --entry $GI --answer "$GI_UNREAD"
+never "an unreadable open-points check never reaches issue-creation" '@issue-creation' \
+  'are unknown' --entry $GI --answer "$GI_UNREAD"
+never "an unreadable open-points check never reaches the follow-up look-up" \
+  'follow-up-issue.sh' 'are unknown' --entry $GI --answer "$GI_UNREAD"
 GI_FOUND_FAIL="$GI.found={\"read\":false,\"found\":false,\"url\":\"-\"}"
 expect "a failed follow-up lookup skips the PR, never opens a second issue" \
-  'could not be looked' --entry $GI --answer "$GI_POINTS" --answer "$GI_FOUND_FAIL"
+  'could not be looked' --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_FAIL"
 GI_FOUND="$GI.found={\"read\":true,\"found\":true,\"url\":\"https://github.com/owner/repo/issues/9\"}"
 ADDED="$ADD.added={\"added\":true}"
 NOT_ADDED="$ADD.added={\"added\":false}"
 expect "an issue found by its title or source line is added to" \
-  "\"key\":\"$ADD.added\"" --entry $GI --answer "$GI_POINTS" --answer "$GI_FOUND"
+  "\"key\":\"$ADD.added\"" --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND"
 never "an issue found by its link never reaches issue-creation" '@issue-creation' \
-  "\"key\":\"$ADD.added\"" --entry $GI --answer "$GI_POINTS" --answer "$GI_FOUND"
+  "\"key\":\"$ADD.added\"" --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND"
 expect "the add step names the found issue in its updated line" \
   'updated https://github.com/owner/repo/issues/9' --entry $GI \
-  --answer "$GI_POINTS" --answer "$GI_FOUND"
+  --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND"
 expect "an added found issue goes on to the link check" \
-  "\"key\":\"$GI_LINK.present\"" --entry $GI --answer "$GI_POINTS" \
+  "\"key\":\"$GI_LINK.present\"" --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" \
   --answer "$GI_FOUND" --answer "$ADDED"
 expect "a found issue whose points are not added ends skipped" \
-  'tracked in one follow-up issue.' --entry $GI --answer "$GI_POINTS" \
+  'tracked in one follow-up issue.' --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" \
   --answer "$GI_FOUND" --answer "$NOT_ADDED"
 
 # The points leave out bot comments and any line that links the follow-up
 # issue. The add step drops every line that holds the issue url first.
 expect "the points step leaves out bot comments and self links" \
-  'but keep the points of reviews, also an' --entry $GI
+  'but keep the points of reviews, also an' --entry $GI --answer "$GI_CHECK"
 expect "the add step drops every line that links the found issue" \
   'awk -v u=\"https://github.com/owner/repo/issues/9\"' \
-  --entry $GI --answer "$GI_POINTS" --answer "$GI_FOUND"
+  --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND"
 
 # A Jira-linked PR tracks its open points on the Jira ticket, never a
 # GitHub issue, even in a repo that uses GitHub issues.
@@ -310,6 +319,9 @@ never "a Jira-linked PR defers to Jira, not a GitHub issue" \
   'track_points/project/github_issue' 'on the Jira ticket PR-1' \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_JIRA"
 NT=track_points/project/no_tracker
+NT_OPEN="$NT.check={\"read\":true,\"open\":true}"
+NT_NONE="$NT.check={\"read\":true,\"open\":false}"
+NT_UNREAD="$NT.check={\"read\":false,\"open\":false}"
 # The tracker read checks the repository's GitHub issues with gh api.
 expect "the tracker read checks has_issues with gh api" \
   'gh api repos/<owner>/<repo> --jq .has_issues' --entry track_points \
@@ -317,35 +329,35 @@ expect "the tracker read checks has_issues with gh api" \
   --answer "$README_NONE"
 # Issues off and no Jira: the no-tracker check runs, and no owner is asked.
 expect "issues off with no Jira goes to the no-tracker check" \
-  "\"key\":\"$NT.none_open\"" --entry track_points --answer "$NOT_ASKED" \
+  "\"key\":\"$NT.check\"" --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$NO_ISSUES"
 never "no tracker with an open point opens no issue, asks no owner" \
   'Asked owner where to track' 'it has open review points, and' \
   --entry track_points --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$NO_ISSUES" --answer $NT.none_open=false \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$NO_ISSUES" --answer "$NT_OPEN" \
   --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
   --answer $NT/list_points.listed=true \
   --answer $NT/list_points.released=true
 never "no path asks the owner where to track the points" \
   'Where should these points be tracked' 'it has open review points, and' \
   --entry track_points --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$NO_ISSUES" --answer $NT.none_open=false \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$NO_ISSUES" --answer "$NT_OPEN" \
   --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
   --answer $NT/list_points.listed=true \
   --answer $NT/list_points.released=true
 expect "open points are listed on the PR in one comment" \
   'Open review points, not tracked' --entry $NT \
-  --answer $NT.none_open=false --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}"
+  --answer "$NT_OPEN" --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}"
 expect "a listed set of open points ends skipped, claim released" \
   'it has open review points, and' --entry $NT \
-  --answer $NT.none_open=false --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
+  --answer "$NT_OPEN" --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
   --answer $NT/list_points.listed=true \
   --answer $NT/list_points.released=true
 expect "empty open points end skipped" 'could not be read' \
-  --entry $NT --answer $NT.none_open=false \
+  --entry $NT --answer "$NT_OPEN" \
   --answer "$NT.open_points={\"any\":false,\"lines\":\"-\"}"
 expect "a failed claim release on the list path ends skipped" \
-  'could not be released' --entry $NT --answer $NT.none_open=false \
+  'could not be released' --entry $NT --answer "$NT_OPEN" \
   --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" --answer $NT/list_points.listed=true \
   --answer $NT/list_points.released=false
 expect "an owner merge order wins over a draft ask" \
@@ -358,15 +370,15 @@ expect "an unreadable GitHub issues setting ends skipped" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" \
   --answer "$UNREADABLE"
 expect "open points not listed end skipped" 'could not be listed' \
-  --entry $NT --answer $NT.none_open=false \
+  --entry $NT --answer "$NT_OPEN" \
   --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" --answer $NT/list_points.listed=false
 path_never "the no-tracker list never runs the merge, at any step" \
   'merge-gated.sh' \
-  "$NT" "$NT.none_open=false" "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
+  "$NT" "$NT_OPEN" "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
   "$NT/list_points.listed=true" "$NT/list_points.released=true"
 path_never "the no-tracker list never marks a PR ready, at any step" \
   'gh pr ready' \
-  "$NT" "$NT.none_open=false" "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
+  "$NT" "$NT_OPEN" "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
   "$NT/list_points.listed=true" "$NT/list_points.released=true"
 # The owner's comment counts only when its author is the owner login, not a
 # bot post, and it comes after the latest review. The walks check each route.
@@ -399,7 +411,12 @@ expect "no tracker with no open point goes on to the draft check" \
   --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" \
   --answer "$NO_ISSUES" \
-  --answer track_points/project/no_tracker.none_open=true
+  --answer "$NT_NONE"
+# An open-points check that cannot be read ends skipped: no merge, no none-open note.
+expect "an unreadable open-points check ends skipped, claim released" \
+  'skipped PR: its open review points' --entry $NT --answer "$NT_UNREAD"
+path_never "an unreadable open-points check never merges" 'merge-gated.sh' \
+  "$NT" "$NT_UNREAD"
 
 # A draft with an owner-level item waits for the owner. The ask posts its
 # comment and releases the claim before the owner question. This path never
@@ -465,7 +482,7 @@ expect "a draft by a trusted author reaches make_ready" \
   --answer author_gate.trusted_author=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
   --answer "$DRAFT_YES" --answer "$NO_OWNER"
 expect "a non-draft goes to merge" '"key":"merge_commit/merge/merge_checked.sync"' \
   --entry $R --answer "$DRAFT_NO" \
@@ -780,7 +797,7 @@ never "a merge order never reaches the merge on the main path" \
   '"key":"merge_commit/merge/merge_checked.sync"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=true
 expect "no merge order goes on to the merge" \
@@ -805,7 +822,7 @@ expect "an own PR reaches the merge" \
   '"key":"merge_commit/merge/merge_checked.sync"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
   --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 never "an own PR is never asked whether the user asked" \
@@ -827,7 +844,7 @@ expect "a trusted author's PR in a personal repo reaches the merge" \
   --answer author_gate.trusted_author=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 expect "a PR by another author that the user asked to merge reaches the merge" \
@@ -835,7 +852,7 @@ expect "a PR by another author that the user asked to merge reaches the merge" \
   --answer author_gate.own_pr=false --answer author_gate.merge_asked=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
   --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 # A skipped PR posts one skip note per head, then releases the claim.
