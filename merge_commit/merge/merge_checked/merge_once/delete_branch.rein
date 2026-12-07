@@ -21,6 +21,8 @@ export default function deleteBranch({ pr }: Input) {
     Answer outcome with the first word of the last line the script prints:
     deleted, skipped or failed. A branch that is already gone prints
     deleted: already gone. Answer deleted for it, and do not run it again.
+    Answer key \`merge_commit/merge/merge_checked/merge_once.branch\`, one JSON
+    object {"outcome": "deleted" or "skipped" or "failed"}.
     If the permission layer refuses the script, answer failed.
     Do not run any other command to delete the branch, and do not retry.
     The merge stands.`;

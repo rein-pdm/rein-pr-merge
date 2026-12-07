@@ -62,4 +62,13 @@ else
   echo "FAIL delete_branch text should name the merged PR base branch, not the default branch"
   fail=1
 fi
+
+# The delete_branch text prints the exact answer key, not the longer key ending in delete_branch.done.
+if printf '%s' "$dflat" | grep -qF 'Answer key \`merge_commit/merge/merge_checked/merge_once.branch\`' &&
+  ! printf '%s' "$dflat" | grep -q 'delete_branch\.done'; then
+  echo "ok   delete_branch text prints the exact answer key"
+else
+  echo "FAIL delete_branch text should print the exact answer key merge_commit/merge/merge_checked/merge_once.branch"
+  fail=1
+fi
 exit $fail
