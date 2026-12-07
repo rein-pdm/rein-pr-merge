@@ -12,7 +12,9 @@
 # A merge whose outcome cannot be read prints unknown and exits 1.
 # A usage error prints nothing on stdout and exits 2.
 # A PR merges only into the default branch: a base that is not the default
-# branch is refused, and scripts/retarget-pr.sh moves the PR first. A merge
+# branch is refused, and scripts/retarget-pr.sh moves the PR first. The one
+# exception is a promotion: a release/promote-* head of this repo into main or
+# master. A merge
 # refused as not mergeable syncs the branch with its base; the head moved, so
 # the refusal says the checks run again on the new head.
 set -euo pipefail

@@ -119,6 +119,8 @@ run none DEFAULT=develop BASE=master HEAD_REF=release/promote-x
 check "a promotion PR into master merges" merged 1
 run none DEFAULT=develop BASE=main HEAD_REF=release/promote-x HEAD_OWNER=fork
 check "a promotion PR from a fork is refused" "refused: base main" 0
+run none DEFAULT=develop BASE=main HEAD_REF=release/promote-x HEAD_NAME=other
+check "a promotion PR from another repo of the same owner is refused" "refused: base main" 0
 run none DEFAULT=develop BASE=main HEAD_REF=feature/x
 check "a feature head into main is refused" "refused: base main" 0
 run none DEFAULT=develop BASE=feat/y HEAD_REF=release/promote-x

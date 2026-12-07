@@ -25,7 +25,6 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 ## Flow
 
 - A stacked pull request, whose base branch is the head branch of another open pull request, or of a merged one that is not the default branch, is never merged into its parent branch. It is skipped, and waits for the parent.
-- A promotion pull request (`release/promote-*` from this repository into `main` or `master`) merges like any other. Other non-default bases are still refused.
 - The title and body are fixed first when they do not match the final diff (`edit_pr_text.rein`).
 - Each open review point is tracked in the pull request's tracker (`track_points.rein`):
   - A pull request with its own Jira key (branch name, title or body) uses that Jira ticket, never a GitHub issue. No repository read is needed for it.
@@ -73,6 +72,10 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   - After a `released` merge, `merge_commit/merge/after_merge/refresh_docs.rein` checks with `scripts/is-language-repo.sh` whether the repo is `rein-lang/rein`. It releases the claim in every case. Only for `rein-lang/rein`, and only after the claim is released, does it hand off `post-release` as its last step, so the docs and examples follow the release. A claim that is not released stops the hand-off. Every other merge ends as before.
   - Each comment is read first, and posted once. The merge record is checked by `scripts/has-merge-record.sh`. The release comment is checked by `scripts/release-note.sh`. It counts only comments of this account, and posts only for a claim of this account that is still active. Its line `- After-merge: <pr>` marks it, so an older skip note never counts. The Jira comments are read through the Atlassian tools.
   - Any read that fails posts nothing and says why, so a rerun checks again.
+
+## Promotion
+
+After a merge into `develop`, a FidesLayer deployable service goes on to production. pr-merge starts the `production-promotion` program for the merge commit, with the service repo, the commit and the `<owner>/infrastructure` repo. It does this only when the repo's develop digests file pins the service. Any other merge, such as one into another branch or of a repo with no deployed image, says no promotion and stops there. The merge stands whatever the promotion answers. A blocked promotion is reported, never undone. The check is `scripts/promotion-target.sh`, and a gh error there means no promotion, never a failed merge.
 
 ## Results
 
