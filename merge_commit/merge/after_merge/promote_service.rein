@@ -1,0 +1,50 @@
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+}
+
+interface Target {
+  /** Promote the merge commit? True only when the pull request merged into
+   * develop of a service that production pins. */
+  promote: boolean;
+  /** The service repo name, or -. */
+  service: string;
+  /** The full sha of the develop merge commit, or -. */
+  commit: string;
+  /** The infra repo as owner/name, or -. */
+  infra_repo: string;
+  /** Why the promotion holds or not, copied from the script. */
+  reason: string;
+}
+
+/**
+ * After a merge into develop, start production-promotion for a deployed
+ * service, so the merge reaches production without a second request. The
+ * merge stands whatever the promotion answers, and this step never undoes it.
+ */
+export default async function promoteService({ pr }: Input) {
+  /** Which service and commit, if any, does this merge promote? Read only. */
+  const target: Target = await request(`Run these two lines, and nothing else,
+    from the folder where pr-merge is installed:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/promotion-target.sh" "${pr}"
+    It prints one JSON line. Copy promote, service, commit, infra_repo and
+    reason exactly as printed. Change nothing.`);
+
+  if (!target.promote) {
+    return `Return: no production promotion for ${pr}: ${target.reason}. The
+    merge stands. Answer handled true.`;
+  }
+
+  return `Return: ${pr} merged into develop, and ${target.service} is a deployed
+    service. Start the production-promotion program now:
+      rein step --flow production-promotion --json \\
+        --input service=${target.service} --input commit=${target.commit} \\
+        --input infra_repo=${target.infra_repo}
+    and follow it to its end (it proves the staging image, dispatches the
+    staging deploy when needed, opens the digest PR and the promotion PR
+    through pr-handling, and verifies the deploy). The merge stands whatever
+    the promotion answers; a blocked promotion is reported, never undone.
+    Answer handled true when the promotion ran to its end or stopped at a
+    blocked return. Answer handled false when it did not start.`;
+}

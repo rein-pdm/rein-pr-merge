@@ -31,7 +31,7 @@ check "a repo named . is a usage error" "" 2 owner/.#7
 check "a repo named .. in a URL is a usage error" "" 2 https://github.com/owner/../pull/7
 
 # Each PR script must take its PR argument through pr-url.sh.
-for s in release-note is-language-repo delete-merged-branch merge-gated post-merge-record trusted-author update-base-children; do
+for s in release-note is-language-repo delete-merged-branch merge-gated post-merge-record trusted-author update-base-children promotion-target; do
   if grep -qF 'pr-url.sh' "scripts/$s.sh"; then
     echo "ok   $s.sh calls pr-url.sh"
   else
