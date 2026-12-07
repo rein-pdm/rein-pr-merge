@@ -23,7 +23,7 @@ export default async function editPrText({ pr }: Input) {
 
   if (!edited) {
     return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,
-    🤖 Released by <your session id or name>. Return: skipped ${pr}: its
+    🤖 Released by <your session id or name>. skipped ${pr}: its
     title or body could not be fixed, so it did not merge.`;
   }
 

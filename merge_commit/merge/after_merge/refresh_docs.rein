@@ -39,7 +39,7 @@ export default async function refreshDocs({ pr, status }: Input) {
     release="released");
 
   if (!claim.released) {
-    return `Return: merged ${pr}. The claim was not released, so post-release
+    return `merged ${pr}. The claim was not released, so post-release
     did not run. Rerun to check again.`;
   }
 

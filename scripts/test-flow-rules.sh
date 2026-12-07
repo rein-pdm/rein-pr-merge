@@ -460,7 +460,7 @@ path_never "the owner-level ask never marks a draft ready, at any step" \
   'gh pr ready' \
   $R "$DRAFT_YES" "$OWNER" "$R/ask_owner_ready.asked=true" \
   "$R/ask_owner_ready.released=true"
-expect "a draft ask ends as asked" 'Return: asked PR:' --entry $R \
+expect "a draft ask ends as asked" 'asked PR:' --entry $R \
   --answer "$DRAFT_YES" --answer "$OWNER" \
   --answer $R/ask_owner_ready.asked=true \
   --answer $R/ask_owner_ready.released=true
@@ -481,7 +481,7 @@ expect "make_ready posts the ready note after the reviewers" \
   '"key":"merge_commit/make_ready.noted"' --entry $R \
   --answer "$DRAFT_YES" --answer "$NO_OWNER" --answer $MR.readied=true
 expect "make_ready releases the claim, then returns readied" \
-  'Return: readied PR:' --entry $R --answer "$DRAFT_YES" \
+  'readied PR:' --entry $R --answer "$DRAFT_YES" \
   --answer "$NO_OWNER" --answer $MR.readied=true \
   --answer $MR.noted=true --answer $MR.released=true
 expect "make_ready that cannot mark the draft ready ends skipped" \
@@ -955,7 +955,7 @@ expect "a posted hold note goes on to release the claim" \
   --entry $CF_HOLD --input reason=release-freeze \
   --input until=2026-11-20T18:00:00Z --answer $CF_HOLD.posted=true
 expect "a hold ends waiting: code freeze, and says it did not merge" \
-  'Return: waiting: code freeze for PR' --entry $CF_HOLD \
+  'waiting PR: code freeze for PR' --entry $CF_HOLD \
   --input reason=release-freeze --input until=2026-11-20T18:00:00Z \
   --answer $CF_HOLD.posted=true --answer $CF_HOLD/release_claim.released=true
 expect "a hold whose note is not posted says so" 'could not be posted' \
@@ -1253,10 +1253,10 @@ expect "the base head is synced before the commit question" \
   "\"key\":\"$SYNC_Q.sync\"" --entry $SYNC_Q --answer $SYNC_Q.merge_after=false
 expect "the sync runs the bundled script" 'scripts/sync-base.sh' \
   --entry $SYNC_Q --answer $SYNC_Q.merge_after=false
-expect "an updated branch waits for new checks" 'waiting: PR: the branch got' \
+expect "an updated branch waits for new checks" 'waiting PR: the branch got' \
   --entry $SYNC_Q --answer $SYNC_Q.merge_after=false --answer "$SYNC_UPDATED"
 never "an updated branch never reaches the merge" \
-  "\"key\":\"$SYNC_Q.checked\"" 'waiting: PR' \
+  "\"key\":\"$SYNC_Q.checked\"" 'waiting PR:' \
   --entry $SYNC_Q --answer $SYNC_Q.merge_after=false --answer "$SYNC_UPDATED"
 expect "a blocked sync skips and merges nothing" 'skipped PR: the branch cannot take' \
   --entry $SYNC_Q --answer $SYNC_Q.merge_after=false --answer "$SYNC_BLOCKED"
@@ -1266,5 +1266,30 @@ expect "an up-to-date branch goes straight to the checked head" \
 expect "a branch that cannot be updated keeps the old merge path" \
   "\"key\":\"$SYNC_Q.checked\"" --entry $SYNC_Q \
   --answer $SYNC_Q.merge_after=false --answer "$SYNC_SKIPPED"
+
+# An end text starts with its typed word. The done step prints it as "instruction".
+expect "a merged PR ends with the typed word merged" '"instruction":"merged PR.' \
+  --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECK" \
+  --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS --answer "$RN_REC"
+never "a merged PR never keeps the old Return prefix" 'Return: merged PR' '"instruction":"merged PR.' \
+  --entry "$A" --input line=- --answer "$A.release=skipped" --answer "$RECK" \
+  --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS --answer "$RN_REC"
+expect "a waiting PR ends with the typed word waiting" '"instruction":"waiting PR:' \
+  --entry $SYNC_Q --answer $SYNC_Q.merge_after=false --answer "$SYNC_UPDATED"
+expect "a closed PR ends with the typed word skipped" '"instruction":"skipped PR: it is closed.' \
+  --entry main --answer 'main.pr_state={"state":"closed","error":"-"}'
+# The asked text starts after the ask prose, so its return line is checked.
+expect "a draft ask returns asked on its own line" '\nasked PR: mark it ready for review.' \
+  --entry merge_commit --answer "merge_commit.draft=true" --answer "merge_commit.owner_must_know=true" \
+  --answer merge_commit/ask_owner_ready.asked=true --answer merge_commit/ask_owner_ready.released=true
+expect "a draft ready mark ends with the typed word readied" '"instruction":"readied PR:' \
+  --entry merge_commit --answer "merge_commit.draft=true" --answer "merge_commit.owner_must_know=false" \
+  --answer merge_commit/make_ready.readied=true --answer merge_commit/make_ready.noted=true \
+  --answer merge_commit/make_ready.released=true
+expect "a refused merge ends with the typed word refused" '"instruction":"refused PR at ' \
+  --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" \
+  --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}" \
+  --answer "$M.merge_after=false" --answer "$MO/not_merged.released=false"
 
 exit $fail
