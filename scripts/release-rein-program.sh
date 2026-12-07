@@ -607,6 +607,14 @@ if [[ "$kind" == rein && -z "$tagged_before" ]]; then
     mkdir -p "$(dirname "$cfg/$rel")"
     ln -s "$installed/$rel" "$cfg/$rel"
   done <<<"$rels"
+  # Peer imports resolve through the programs manifest and lockfile: copy both.
+  mkdir -p "$xdg/rein/programs/npm"
+  for f in package.json pnpm-lock.yaml; do
+    if [[ -f "$installed/../$f" ]]; then
+      cp "$installed/../$f" "$xdg/rein/programs/npm/$f" ||
+        { echo "failed: copy $f for the candidate"; exit 1; }
+    fi
+  done
   esc="$(sed 's/[][\\.*^$+?(){}|]/\\&/g' <<<"$pkg_name")"
   broken=0
   while IFS= read -r rel; do
