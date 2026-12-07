@@ -67,6 +67,15 @@ SEED=1 run "a record already on the PR is not posted" recorded 0 1 FAKE_POST=ok
 run "a post that always fails is tried 4 times and stores nothing" failed 4 0 FAKE_POST=fail
 run "an unreadable record is never posted" failed 0 0 FAKE_READ=fail
 
+# Bodies that are not this PR's record, such as a merge-record.sh error text.
+good_body=$body
+body=$tmp/error.md
+echo "merge-record.sh: $PR is not merged" >"$body"
+run "an error text is never posted" failed 0 0 FAKE_POST=ok
+printf '🤖 Merge record\n\n**What**\n- PR: https://github.com/owner/repo/pull/2\n' >"$body"
+run "a record of another PR is never posted" failed 0 0 FAKE_POST=ok
+body=$good_body
+
 out=$(bash scripts/post-merge-record.sh not-a-link "$body" 2>/dev/null); status=$?
 if [ "$status" -eq 2 ] && [ -z "$out" ]; then
   echo "ok   a bad link is a usage error"
