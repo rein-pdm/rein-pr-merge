@@ -35,15 +35,15 @@ export default async function releaseClaim({ pr, status, release }: Input) {
 
   switch (note.state) {
     case "recorded":
-      return `Return: merged ${pr}. Ticket status: ${status}. The after-merge
+      return `merged ${pr}. Ticket status: ${status}. The after-merge
       release comment is already on it: post nothing. The release step
       answered ${release}. Say so in your result.`;
     case "unclaimed":
-      return `Return: merged ${pr}. Ticket status: ${status}. No claim of this
+      return `merged ${pr}. Ticket status: ${status}. No claim of this
       account is active on it, so no release comment is posted. The release
       step answered ${release}. Say so in your result.`;
     case "unreadable":
-      return `Return: merged ${pr}. Ticket status: ${status}. The release
+      return `merged ${pr}. Ticket status: ${status}. The release
       comment could not be checked, so none was posted: ${note.error}. The
       release step answered ${release}. Rerun to check again.`;
     case "missing":

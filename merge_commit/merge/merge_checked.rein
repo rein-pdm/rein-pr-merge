@@ -42,7 +42,7 @@ export default async function mergeChecked({ pr }: Input) {
     blocked with its error as the reason.`);
 
   if (sync.result === "updated") {
-    return `Return: waiting: ${pr}: the branch got the latest base head, so
+    return `waiting ${pr}: the branch got the latest base head, so
     its checks run again on the new head. Merge nothing now. Release your
     claim on ${pr}: post a comment, 🤖 Released by <your session id or
     name>. A later run merges it once the new head passed its checks.`;
@@ -50,7 +50,7 @@ export default async function mergeChecked({ pr }: Input) {
 
   if (sync.result === "blocked") {
     return `Release your claim on ${pr}: post a comment, 🤖 Released by
-    <your session id or name>. Return: skipped ${pr}: the branch cannot take
+    <your session id or name>. skipped ${pr}: the branch cannot take
     the latest base head (${sync.reason}). Merge nothing.`;
   }
 

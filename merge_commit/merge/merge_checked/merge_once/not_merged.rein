@@ -30,7 +30,7 @@ export default async function notMerged({
 }: Input) {
   if (!refused) {
     return `Release your claim on ${pr}: post a comment, 🤖 Released by
-    <your session id or name>. Return: skipped ${pr}: merge failed:
+    <your session id or name>. skipped ${pr}: merge failed:
     ${reason}.`;
   }
 
@@ -41,7 +41,7 @@ export default async function notMerged({
     Refused at ${sha}: ${evidence}. Answer yes if it is posted.`);
 
   if (!released) {
-    return `Return: refused ${pr} at ${sha}, and its note could not be
+    return `refused ${pr} at ${sha}, and its note could not be
     posted. Do not run this merge again. Say so to the owner.`;
   }
 
