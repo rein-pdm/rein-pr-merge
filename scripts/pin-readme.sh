@@ -4,9 +4,11 @@
 # in README.md of the default branch. A repo with no rein.json (not a Rein
 # program) has only its `cargo install --git https://github.com/<owner>/<repo>
 # ... --tag v...` line moved. Only that tag changes; package.json does not.
+# An open pin PR (head branch docs/pin-*) is updated instead of opening another.
 # Usage: pin-readme.sh <pr-url | owner/repo#N> <tag>
-# Prints one result line and exits 0. Its first word is opened, skipped or failed:
-#   opened <url>
+# Prints one result line and exits 0. Its first word is opened, updated, skipped
+# or failed:
+#   opened <url> | updated <url>
 #   skipped: not a rein program | skipped: no pin | skipped: pin already <tag>
 #   skipped: pin PR open <url> | skipped: pin PR closed <url> |
 #     skipped: pin PR merged <url>
@@ -14,7 +16,7 @@
 # A usage error prints usage and exits 2. A failed README commit deletes the
 # branch this run made. A failed PR open leaves its branch: the next run commits
 # the pin to that branch when its README lacks the tag, then opens the PR. A
-# branch with a PR of any state is not reused.
+# branch with a closed or merged PR is not reused.
 set -Eeuo pipefail
 
 errs="$(mktemp)"
@@ -148,6 +150,62 @@ put_readme() {
   put_readme_once "$tmp/retry-new.md" "$retry_sha"
 }
 
+# Merges the default branch into $branch. Exits 0 after a failed line.
+merge_default() {
+  if ! gh api -X POST "repos/$repo/merges" -f "base=$branch" -f "head=$default" \
+    >/dev/null 2>"$errs"; then
+    if grep -q 'HTTP 409' "$errs"; then
+      echo "failed: pin branch conflicts with $default"
+    else
+      echo "failed: merge $default into $branch: $(tr '\n' ' ' <"$errs")"
+    fi
+    exit 0
+  fi
+}
+
+# Reads the pin of $path on $branch: sets branch_sha and branch_old, and writes
+# the pin moved to $tag to $tmp/branch-new.md. Exits 0 after a failed line.
+read_branch_pin() {
+  if ! gh api "repos/$repo/contents/$path?ref=$branch" >"$tmp/branch.json" 2>"$errs"; then
+    echo "failed: read $path on $branch: $(tr '\n' ' ' <"$errs")"
+    exit 0
+  fi
+  info="$(decode "$tmp/branch.json" "$tmp/branch.md")"
+  branch_sha="$(sed -n 2p <<<"$info")"
+  branch_old="$(rewrite_pin "$tmp/branch.md" "$tmp/branch-new.md")"
+  if [[ -z "$branch_old" ]]; then
+    echo "failed: no pin in $path on $branch"
+    exit 0
+  fi
+}
+
+# Commits $tmp/branch-new.md over $branch_sha on $branch. Exits 0 after a failed line.
+put_branch_pin() {
+  put_readme "$tmp/branch-new.md" "$branch_sha" ||
+    { echo "failed: commit $path: $(tr '\n' ' ' <"$errs")"; exit 0; }
+}
+
+# An open pin PR of any tag takes the pin: its branch is updated, no PR opens.
+open_line="$(gh api --paginate "repos/$repo/pulls?state=open" --jq '.[]
+  | select(((.head.repo.full_name // "") | ascii_downcase) == ("'"$repo"'" | ascii_downcase)
+    and (.head.ref | startswith("docs/pin-")))
+  | [.head.ref, .html_url] | @tsv' 2>"$errs")" ||
+  { echo "failed: read open PRs: $(tr '\n' ' ' <"$errs")"; exit 0; }
+if [[ -n "$open_line" ]]; then
+  IFS=$'\t' read -r branch open_url <<<"$(sed -n 1p <<<"$open_line")"
+  read_branch_pin
+  if [[ "$branch_old" == "$tag" ]]; then
+    echo "skipped: pin PR open $open_url"
+    exit 0
+  fi
+  # The pin is read before the merge. A merge that changes README makes the
+  # commit a 409, and put_readme then moves the pin on a fresh read.
+  merge_default
+  put_branch_pin
+  echo "updated $open_url"
+  exit 0
+fi
+
 existing=""
 if gh api "repos/$repo/git/ref/heads/$branch" >/dev/null 2>"$errs"; then
   existing=yes
@@ -175,32 +233,10 @@ if [[ "$existing" == yes ]]; then
     exit 0
   fi
   # No PR from the branch: the default branch comes in first, then the pin.
-  if ! gh api -X POST "repos/$repo/merges" -f "base=$branch" -f "head=$default" \
-    >/dev/null 2>"$errs"; then
-    if grep -q 'HTTP 409' "$errs"; then
-      echo "failed: pin branch conflicts with $default"
-    else
-      echo "failed: merge $default into $branch: $(tr '\n' ' ' <"$errs")"
-    fi
-    exit 0
-  fi
+  merge_default
   # The pin must be on the branch before its PR opens.
-  if ! gh api "repos/$repo/contents/$path?ref=$branch" >"$tmp/branch.json" 2>"$errs"; then
-    echo "failed: read $path on $branch: $(tr '\n' ' ' <"$errs")"
-    exit 0
-  fi
-  info="$(decode "$tmp/branch.json" "$tmp/branch.md")"
-  branch_sha="$(sed -n 2p <<<"$info")"
-  branch_old="$(rewrite_pin "$tmp/branch.md" "$tmp/branch-new.md")"
-  if [[ -z "$branch_old" ]]; then
-    echo "failed: no pin in $path on $branch"
-    exit 0
-  fi
-  if [[ "$branch_old" != "$tag" ]] &&
-    ! put_readme "$tmp/branch-new.md" "$branch_sha"; then
-    echo "failed: commit $path: $(tr '\n' ' ' <"$errs")"
-    exit 0
-  fi
+  read_branch_pin
+  if [[ "$branch_old" != "$tag" ]]; then put_branch_pin; fi
 else
   head="$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha 2>"$errs")" ||
     { echo "failed: read $default: $(tr '\n' ' ' <"$errs")"; exit 0; }
