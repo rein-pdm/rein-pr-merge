@@ -19,6 +19,7 @@
   "peerDependencies": {
     "code-freeze": "*",
     "issue-creation": ">=0.2.0",
+    "pr-handling": "*",
     "post-release": "*"
   },
   "engines": {

@@ -50,9 +50,10 @@ export default async function noTracker({ pr }: Input) {
 
   /** The open review points, to list on the pull request. */
   const open_points: OpenPoints = await request(`Read every review on ${pr}.
-    List the open review points that the check found. any is yes only when
-    lines holds a point. lines has one line per point: its file, its line, and
-    its link. Open no issue and post no comment.`);
+    List only the points that open-points.sh counts as open, by the same
+    rules: unresolved threads and unclosed reviews. any is yes only when lines
+    holds a point. lines has one line per point: its file, its line, and its
+    link. Open no issue and post no comment.`);
 
   if (!open_points.any) {
     return `Release your claim on ${pr}: post a comment, 🤖 Released by <your

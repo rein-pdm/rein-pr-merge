@@ -56,13 +56,13 @@ export default async function githubIssue({ pr }: Input) {
     return noteNoPoints(pr=pr);
   }
 
-  /** The open review points of the pull request, for its follow-up issue. */
+  /** The open review points, for the follow-up issue. */
   const points: Points = await request(`Read every review and review comment
-    on ${pr}. Leave out issue comments that start with 🤖 or 🧭 and any line
-    that links the follow-up issue titled Review follow-ups for its number,
+    on ${pr}. List only the points open-points.sh counts as open: unresolved
+    threads and reviews not closed later. Leave out 🤖 or 🧭 issue comments
+    and lines linking the follow-up issue titled Review follow-ups,
     but keep the points of reviews, also an agent review that starts with 🤖.
-    place is the owner/name of ${pr}. body has one line per open point: the
-    point, its file and line, and a link to the review.`);
+    place is the owner/name of ${pr}. body: one line per point: file, line.`);
   /** The open follow-up issue of the pull request, if any. */
   const found: Found = await request(`Set \`P\` with
     \`P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"\`.
