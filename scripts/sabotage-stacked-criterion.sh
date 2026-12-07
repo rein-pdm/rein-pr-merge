@@ -13,7 +13,7 @@ sabotage() {
     echo "sabotage did not apply: the $2 text is not in main/prepare.rein"
     fail=1
   elif (cd "$tmp" && sh scripts/test-flow-rules.sh) |
-    grep -q "^FAIL $2\$"; then
+    grep -Eq "^FAIL $2(:|\$)"; then
     echo "sabotage fails as expected: the walk catches the removal of $2"
   else
     echo "sabotage passed: the walks do not guard the $2"
@@ -25,4 +25,6 @@ sabotage 's/is the head branch of another pull request that is/is some branch/' 
   "the stacked request names the open-PR criterion"
 sabotage 's/, or that is MERGED and whose head branch is not the default branch//' \
   "the stacked request names the merged-parent criterion"
+sabotage 's#A long-lived head never counts: the default branch, develop, or release/\*\.##' \
+  "a long-lived parent branch is not a stack parent"
 exit $fail

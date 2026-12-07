@@ -19,6 +19,9 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/bin/gh"
+printf '#!/bin/sh\necho TestOS 9\n' >"$tmp/bin/uname"
+printf '#!/bin/sh\necho test-host\n' >"$tmp/bin/hostname"
+chmod +x "$tmp/bin/uname" "$tmp/bin/hostname"
 
 HEAD=1111111111111111111111111111111111111111
 MERGE=2222222222222222222222222222222222222222
@@ -46,7 +49,7 @@ JSON
 }
 # record [VAR=value ...]: run the script with the stub gh and a clean env.
 record() {
-  env -u GITHUB_ACTIONS -u CLAUDE_SESSION_ID PATH="$tmp/bin:$PATH" \
+  env -u GITHUB_ACTIONS -u CLAUDE_SESSION_ID -u PR_MERGE_SESSION PATH="$tmp/bin:$PATH" \
     FAKE_DIR="$tmp" "$@" bash scripts/merge-record.sh "$PR" agent-1 model-x \
     pr-handling "$tmp/why.txt" 2>&1
 }
@@ -75,13 +78,15 @@ has "no agent review says none counted" 'Agent review: none counted'
 has "no why file still prints" '(the agent gave no reasons)'
 has "merged at is the GitHub time" '2026-11-25T10:00:00Z (UTC)'
 has "merged by is the GitHub login" 'Merged by: bob'
-has "agent and model print" 'Model: model-x'
+has "agent and model print" 'Merged-By-Agent: agent-1'
+has "the model prints" 'Merged-By-Model: model-x'
+has "the identity lines are list items" '- Merged-By-Model: model-x'
 has "trigger prints" 'Trigger: pr-handling'
 has "the version comes from package.json" 'pr-merge 0.'
 has "both SHAs print" "Head merged: \`$HEAD\`"
 has "the merge SHA prints with its method" "\`$MERGE\` (squash (inferred))"
 lacks "no Actions env prints no workflow" 'Workflow:'
-lacks "no session env prints no session" 'Claude session:'
+has "no session env prints an unverified session" 'Merged-By-Session: unverified'
 
 with_ci_and_reviews
 printf '%s\n' '- version-only rule: passed' '- review verdict: https://x/1' >"$tmp/why.txt"
@@ -103,16 +108,35 @@ out=$(record GITHUB_ACTIONS=true GITHUB_WORKFLOW=merge RUNNER_NAME=pi-1 \
 has "Actions env prints the workflow" 'Workflow: merge'
 has "Actions env prints the runner" 'Runner: pi-1'
 has "Actions env prints the run URL" 'https://github.com/o/r/actions/runs/99'
-has "a session id prints" 'Claude session: sess-42'
+has "a session id prints" 'Merged-By-Session: sess-42'
 [ -n "$SAMPLE_OUT" ] && printf '%s\n' "$out" >"$SAMPLE_OUT"
 
 out=$(record PR_MERGE_MODEL=qwen-env PR_MERGE_AGENT=pi-env)
-has "env model wins over the argument" 'Model: qwen-env'
-lacks "env model replaces the argument" 'Model: model-x'
-has "env agent wins over the argument" 'Agent: pi-env'
+has "env model wins over the argument" 'Merged-By-Model: qwen-env'
+lacks "env model replaces the argument" 'Merged-By-Model: model-x'
+has "env agent wins over the argument" 'Merged-By-Agent: pi-env'
 out=$(record PR_MERGE_MODEL= PR_MERGE_AGENT=)
-has "empty env model falls back to the argument" 'Model: model-x'
-has "empty env agent falls back to the argument" 'Agent: agent-1'
+has "empty env model falls back to the argument" 'Merged-By-Model: model-x'
+has "empty env agent falls back to the argument" 'Merged-By-Agent: agent-1'
+out=$(record PR_MERGE_SESSION=pi-5 CLAUDE_SESSION_ID=sess-42)
+has "PR_MERGE_SESSION names the session before the Claude id" 'Merged-By-Session: pi-5'
+out=$(record)
+has "the OS line comes from the identity source" 'Merged-By-OS: TestOS 9'
+has "the host line comes from the identity source" 'Merged-By-Host: test-host'
+ids=$(printf '%s\n' "$out" | grep -o 'Merged-By-[A-Za-z]*' | tr '\n' ' ')
+if [ "$ids" = "Merged-By-Agent Merged-By-Model Merged-By-Session Merged-By-OS Merged-By-Host " ]; then
+  echo "ok   the five identity lines print in order"
+else
+  echo "FAIL the identity lines: $ids"; fail=1
+fi
+# A rebase keeps the commits: the record says so, and names no commit identity.
+echo '{"parents":[{}],"commit":{"message":"feat: x"}}' >"$tmp/commit.json"
+out=$(record)
+has "a rebase prints the commit identity line" '- Commit identity: none (rebase keeps commits)'
+has "a rebase still records the merger identity" '- Merged-By-Model: model-x'
+echo '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commit.json"
+out=$(record)
+lacks "a squash prints no commit identity line" 'Commit identity'
 
 # one_review BODY: one COMMENTED review by me at the head, text BODY.
 one_review() {

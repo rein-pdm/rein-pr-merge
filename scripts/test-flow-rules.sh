@@ -52,6 +52,10 @@ expect() {
 # A stacked pull request never merges into its parent branch.
 expect "stacked waits for the parent" 'skipped PR: waits for the parent' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=true
+# A parent on a long-lived branch (default, develop, release/*) is no stack parent.
+expect "a long-lived parent branch is not a stack parent" \
+  'A long-lived head never counts: the default branch, develop, or release/*.' \
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true
 # A child of a parent already merged is pointed at the default branch now.
 expect "a merged parent points the child at the default branch now" \
   'If the parent is merged already, point' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true \
@@ -513,7 +517,12 @@ expect "a draft whose ask is not posted ends skipped, no owner question" \
   'could not be posted' --entry $R/ask_owner_ready \
   --answer $R/ask_owner_ready.asked=false
 expect "a non-draft after the owner's mark merges at the checked sha" \
-  "merge-gated.sh \\\"PR\\\" $SHA" --entry $R \
+  "merge-gated.sh\\\" \\\"PR\\\" $SHA" --entry $R \
+  --answer "$DRAFT_NO" \
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false \
+  --answer "$SYNC_OK" --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
+expect "the merge command names the agent and model" \
+  "PR_MERGE_AGENT=<agent> PR_MERGE_MODEL=<model>" --entry $R \
   --answer "$DRAFT_NO" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false \
   --answer "$SYNC_OK" --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
