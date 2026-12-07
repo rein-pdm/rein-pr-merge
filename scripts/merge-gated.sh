@@ -12,7 +12,9 @@
 # A merge whose outcome cannot be read prints unknown and exits 1.
 # A usage error prints nothing on stdout and exits 2.
 # A PR merges only into the default branch: a base that is not the default
-# branch is refused, and scripts/retarget-pr.sh moves the PR first. A merge
+# branch is refused, and scripts/retarget-pr.sh moves the PR first. The one
+# exception is a promotion: a release/promote-* head of this repo into main or
+# master. A merge
 # refused as not mergeable syncs the branch with its base; the head moved, so
 # the refusal says the checks run again on the new head.
 set -euo pipefail
@@ -116,13 +118,23 @@ if [[ "$head" != "$sha" ]]; then
 fi
 
 # Only the default branch takes a merge. A stacked part on another base stops
-# here: scripts/retarget-pr.sh points it at the default branch first.
+# here: scripts/retarget-pr.sh points it at the default branch first. The one
+# exception is a production promotion: a release/promote-* branch of this repo
+# (not a fork) into main or master.
 repo="$(sed -E 's#^https://github\.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")"
 base="$(gh pr view "$url" --json baseRefName --jq .baseRefName)"
 default="$(gh repo view "$repo" --json defaultBranchRef --jq .defaultBranchRef.name)"
 if [[ "$base" != "$default" ]]; then
-  echo "refused: base $base is not the default branch $default; retarget the PR to $default first (scripts/retarget-pr.sh)"
-  exit 1
+  read -r head_ref head_owner head_name <<<"$(gh pr view "$url" \
+    --json headRefName,headRepository,headRepositoryOwner \
+    --jq '[.headRefName, (.headRepositoryOwner.login // ""), (.headRepository.name // "")] | join(" ")')"
+  if [[ "$head_ref" =~ ^release/promote- && ("$base" == main || "$base" == master) ]] &&
+    [[ "${head_owner,,}/${head_name,,}" == "${repo,,}" ]]; then
+    echo "promotion: merging $head_ref into $base" >&2
+  else
+    echo "refused: base $base is not the default branch $default; retarget the PR to $default first (scripts/retarget-pr.sh)"
+    exit 1
+  fi
 fi
 
 # validation_marked: the only red check is FidesLayer validation, and the owner-rule
