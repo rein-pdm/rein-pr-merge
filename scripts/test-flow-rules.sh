@@ -517,7 +517,12 @@ expect "a draft whose ask is not posted ends skipped, no owner question" \
   'could not be posted' --entry $R/ask_owner_ready \
   --answer $R/ask_owner_ready.asked=false
 expect "a non-draft after the owner's mark merges at the checked sha" \
-  "merge-gated.sh \\\"PR\\\" $SHA" --entry $R \
+  "merge-gated.sh\\\" \\\"PR\\\" $SHA" --entry $R \
+  --answer "$DRAFT_NO" \
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false \
+  --answer "$SYNC_OK" --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
+expect "the merge command names the agent and model" \
+  "PR_MERGE_AGENT=<agent> PR_MERGE_MODEL=<model>" --entry $R \
   --answer "$DRAFT_NO" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false \
   --answer "$SYNC_OK" --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
