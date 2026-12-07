@@ -9,15 +9,19 @@ interface Input {
   pr: string;
 }
 
-interface Points {
-  /** Is at least one review point of the pull request open? A point is
-   * open when it is not critical, is not fixed in the pull request, and is
-   * not about its title or body. */
+/** The open-points answer of the shared rule in pr-handling. */
+interface Check {
+  /** Did open-points.sh print true or false, and exit 0? */
+  read: boolean;
+  /** Did open-points.sh print true? */
   open: boolean;
+}
+
+interface Points {
   /** `owner/name` of the repository of the pull request. */
   place: string;
   /** One line per open point: the point, its file and line, and its review
-   * link. `-` when no point is open. */
+   * link. */
   body: string;
 }
 
@@ -38,23 +42,28 @@ interface Found {
  * already linked to the pull request is reused, not created again.
  */
 export default async function githubIssue({ pr }: Input) {
-  /** The open review points of the pull request, for its follow-up issue. */
-  const points: Points = await request(`Read every review and review comment
-    on ${pr}. Leave out issue comments that start with 🤖 or 🧭, such as the
-    link to the follow-up issue, but keep the points of reviews, also an
-    agent review that starts with 🤖. Leave out any line that links the
-    follow-up issue of ${pr}, titled Review follow-ups for its number. open is
-    yes only when a review point is open, as its field says. place is the
-    owner/name of the repository of ${pr}. body has one line per open point:
-    the point, its file and line, and a link to the review. body is - when no
-    point is open.`);
+  /** Are review points open? The shared open-points rule decides. */
+  const check: Check = await request(`Set \`H\` with \`H="$(readlink -f
+    ~/.config/rein/programs/npm/node_modules/pr-handling)"\`. Run
+    \`bash "$H/scripts/open-points.sh" ${pr}\`. read is no when the script is
+    missing or exits nonzero. open is yes only when it prints true.`);
 
-  if (!points.open) {
+  if (!check.read) {
+    return skipProject(pr=pr, reason=`its open review points are unknown`);
+  }
+
+  if (!check.open) {
     return noteNoPoints(pr=pr);
   }
 
-  /** The open follow-up issue of the pull request, by its title or source
-   * line. */
+  /** The open review points of the pull request, for its follow-up issue. */
+  const points: Points = await request(`Read every review and review comment
+    on ${pr}. Leave out issue comments that start with 🤖 or 🧭 and any line
+    that links the follow-up issue titled Review follow-ups for its number,
+    but keep the points of reviews, also an agent review that starts with 🤖.
+    place is the owner/name of ${pr}. body has one line per open point: the
+    point, its file and line, and a link to the review.`);
+  /** The open follow-up issue of the pull request, if any. */
   const found: Found = await request(`Set \`P\` with
     \`P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"\`.
     Run \`bash "$P/scripts/follow-up-issue.sh" ${pr}\`. read is no when it
