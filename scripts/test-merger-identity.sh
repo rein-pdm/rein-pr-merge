@@ -70,6 +70,8 @@ out=$(ident PR_MERGE_MODEL='a: b')
 has "a value with colon-space prints unverified" "Merged-By-Model: unverified"
 out=$(ident PR_MERGE_AGENT='a;b')
 has "a value with a shell character prints unverified" "Merged-By-Agent: unverified"
+out=$(ident PR_MERGE_MODEL='Opus 4.5 (1M context)')
+has "a model name with parentheses is kept" "Merged-By-Model: Opus 4.5 (1M context)"
 long=$(printf '%081d' 0 | tr 0 a)
 out=$(ident PR_MERGE_AGENT="$long")
 has "a value over 80 characters prints unverified" "Merged-By-Agent: unverified"

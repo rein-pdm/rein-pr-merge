@@ -7,9 +7,9 @@
 # A non-empty PR_MERGE_* variable wins over the argument that merge-record.sh gives.
 set -uo pipefail
 
-# The check: 1 to 80 characters of letters, digits and ._:/ -. A ": " (a second
+# The check: 1 to 80 characters of letters, digits and ._:/() -. A ": " (a second
 # trailer) fails it.
-re='^[A-Za-z0-9._:/ -]{1,80}$'
+re='^[A-Za-z0-9._:/() -]{1,80}$'
 # field KEY VALUE: one line. The check reads the whole value, so a newline fails it.
 field() {
   local v="$2"
