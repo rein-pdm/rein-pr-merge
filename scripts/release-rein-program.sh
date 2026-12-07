@@ -245,6 +245,18 @@ installed_version() {
   fi
 }
 
+# Prints the pin of the program in the programs manifest $1, or nothing.
+manifest_pin() {
+  node -e '
+    const fs = require("fs");
+    let pin = "";
+    try {
+      pin = (JSON.parse(fs.readFileSync(process.argv[1], "utf8")).dependencies || {})[process.argv[2]] || "";
+    } catch (e) {}
+    console.log(pin);
+  ' "$1" "$pkg_name"
+}
+
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: release-rein-program.sh <pr-url | owner/repo#N>" >&2
@@ -671,6 +683,22 @@ if [[ "$found" != "$version" ]]; then
     "install it by hand: ${install[*]}"
   printf '%s\n' "$install_out"
   exit 1
+fi
+# A Rein program's manifest pin must name this tag too, or the release is not installed.
+if [[ "$kind" == rein ]]; then
+  programs_dir="${REIN_PROGRAMS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rein/programs/npm/node_modules}"
+  manifest="$programs_dir/../package.json"
+  want_pin="github:$repo#$tag"
+  pin="$(manifest_pin "$manifest")"
+  if [[ "$pin" != "$want_pin" ]]; then
+    sleep "${RELEASE_REREAD_SECONDS:-3}"
+    pin="$(manifest_pin "$manifest")"
+  fi
+  if [[ "$pin" != "$want_pin" ]]; then
+    shown="${pin#github:$repo#}"
+    echo "failed: tag $tag created; manifest pin for $pkg_name is ${shown:-none}, not $tag"
+    exit 1
+  fi
 fi
 echo "installed: $tag"
 # A Rein program's caller lines come before released:, which stays the last line.
