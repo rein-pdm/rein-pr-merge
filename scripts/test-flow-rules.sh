@@ -52,6 +52,10 @@ expect() {
 # A stacked pull request never merges into its parent branch.
 expect "stacked waits for the parent" 'skipped PR: waits for the parent' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=true
+# A parent on a long-lived branch (default, develop, release/*) is no stack parent.
+expect "a long-lived parent branch is not a stack parent" \
+  'A long-lived head never counts: the default branch, develop, or release/*.' \
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true
 # A child of a parent already merged is pointed at the default branch now.
 expect "a merged parent points the child at the default branch now" \
   'If the parent is merged already, point' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true \
