@@ -41,6 +41,9 @@ case "$*" in
     [ "$FAKE_BRANCH" = exists ] && { echo '{}'; exit 0; }
     [ "$FAKE_BRANCH" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  "api repos/o/r/pulls/77 --jq .body")
+    printf '## Why\n\nThe release step made v0.1.0. The README install line still names v0.1.0.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' ;;
+  "api -X PATCH repos/o/r/pulls/77 "*) echo '{}' ;;
   "api repos/o/r/git/ref/heads/main --jq .object.sha") echo "$FAKE_HEAD" ;;
   "api -X DELETE repos/o/r/git/refs/heads/docs/pin-"*) echo '{}' ;;
   "api -X POST repos/o/r/git/refs "*)
@@ -77,6 +80,7 @@ printf '# r\n\nInstall: rein install -g github:o/r#v0.1.0, then use it.\n' >"$tm
 printf '# r\n\nChanged after the first read.\n\nInstall: `rein install -g github:o/r#v0.1.0`\n\nUse it.\n' >"$tmp/changed.md"
 sed 's/#v0.1.0/#v0.2.0/' "$tmp/changed.md" >"$tmp/changed-expected.md"
 printf '# r\n\nInstall: rein install -g github:O/R#v0.1.0\n' >"$tmp/upper.md"
+printf '# r\n\nInstall: `rein install -g github:o/r#v0.3.0`\n' >"$tmp/newer.md"
 
 URL=https://github.com/o/r/pull/7
 
@@ -109,7 +113,7 @@ check() {
 
 # no_write <name>: the last run made no POST and no PUT.
 no_write() {
-  if grep -q -e '-X POST' -e '-X PUT' "$tmp/log"; then
+  if grep -q -e '-X POST' -e '-X PUT' -e '-X PATCH' "$tmp/log"; then
     echo "FAIL $1: a write call was made"; fail=1
   else
     echo "ok   $1"
@@ -188,6 +192,15 @@ if grep -q '"branch":"docs/pin-v0.1.0"' "$tmp/log.branch" &&
 else
   echo "FAIL the pin moves on the open PR's branch"; fail=1
 fi
+logged "the open PR is retitled to the new tag" \
+  '-X PATCH repos/o/r/pulls/77 -f title=docs(readme): pin the install to v0.2.0'
+logged "the open PR's body names the new tag" 'The release step made v0.2.0.'
+logged "the open PR's body keeps its footer" 'Generated with [Claude Code]'
+OPEN_NEW=$(printf 'docs/pin-v0.3.0\thttps://github.com/o/r/pull/77')
+check "an open pin PR for a newer tag is skipped, not downgraded" \
+  'skipped: pin PR open https://github.com/o/r/pull/77' 0 "$URL" v0.2.0 \
+  FAKE_OPEN_PR="$OPEN_NEW" FAKE_BRANCH_README_FILE="$tmp/newer.md"
+no_write "an open pin PR for a newer tag makes no write"
 check "an open pin PR whose branch conflicts with the default branch fails" \
   'failed: pin branch conflicts with main' 0 "$URL" v0.2.0 FAKE_OPEN_PR="$OPEN_OLD" \
   FAKE_MERGE=conflict

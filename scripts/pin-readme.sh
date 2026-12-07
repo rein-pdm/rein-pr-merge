@@ -4,7 +4,8 @@
 # in README.md of the default branch. A repo with no rein.json (not a Rein
 # program) has only its `cargo install --git https://github.com/<owner>/<repo>
 # ... --tag v...` line moved. Only that tag changes; package.json does not.
-# An open pin PR (head branch docs/pin-*) is updated instead of opening another.
+# An open pin PR (head branch docs/pin-*) is updated instead of opening another,
+# only to a newer tag; its title and body then name the new tag.
 # Usage: pin-readme.sh <pr-url | owner/repo#N> <tag>
 # Prints one result line and exits 0. Its first word is opened, updated, skipped
 # or failed:
@@ -185,7 +186,11 @@ put_branch_pin() {
     { echo "failed: commit $path: $(tr '\n' ' ' <"$errs")"; exit 0; }
 }
 
-# An open pin PR of any tag takes the pin: its branch is updated, no PR opens.
+# Exits 0 when tag $1 is strictly newer than tag $2 (vX.Y.Z), else 1.
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
+
+# An open pin PR takes the pin when $tag is newer than its branch pin: its branch
+# is updated, no PR opens. An older or same tag skips it.
 open_line="$(gh api --paginate "repos/$repo/pulls?state=open" --jq '.[]
   | select(((.head.repo.full_name // "") | ascii_downcase) == ("'"$repo"'" | ascii_downcase)
     and (.head.ref | startswith("docs/pin-")))
@@ -194,7 +199,7 @@ open_line="$(gh api --paginate "repos/$repo/pulls?state=open" --jq '.[]
 if [[ -n "$open_line" ]]; then
   IFS=$'\t' read -r branch open_url <<<"$(sed -n 1p <<<"$open_line")"
   read_branch_pin
-  if [[ "$branch_old" == "$tag" ]]; then
+  if ! newer "$tag" "$branch_old"; then
     echo "skipped: pin PR open $open_url"
     exit 0
   fi
@@ -202,6 +207,13 @@ if [[ -n "$open_line" ]]; then
   # commit a 409, and put_readme then moves the pin on a fresh read.
   merge_default
   put_branch_pin
+  # The PR title and body name the new tag. Only the old tag text in the body changes.
+  number="${open_url##*/}"
+  old_tag="${branch#docs/pin-}"
+  pr_body="$(gh api "repos/$repo/pulls/$number" --jq .body 2>"$errs")" &&
+    gh api -X PATCH "repos/$repo/pulls/$number" -f "title=docs(readme): pin the install to $tag" \
+      -f "body=${pr_body//"$old_tag"/"$tag"}" >/dev/null 2>"$errs" ||
+    { echo "failed: retitle $open_url: $(tr '\n' ' ' <"$errs")"; exit 0; }
   echo "updated $open_url"
   exit 0
 fi
