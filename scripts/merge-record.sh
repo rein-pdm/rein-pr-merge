@@ -111,18 +111,18 @@ fi
 labels="$(j '[.labels[].name] | join(", ")')"
 version="$(jq -r .version "$here/../package.json" 2>/dev/null || echo unknown)"
 
+# The merger identity lines of scripts/merger-identity.sh, as "- " items.
+identity="$(PR_MERGE_AGENT="$agent" PR_MERGE_MODEL="$model" "$here/merger-identity.sh" | sed 's/^/- /')"
 who="- Merged by: $(j '.mergedBy.login // "unknown"')
-- Agent: $agent
-- Model: $model
-- Host: $(hostname)"
+$identity"
 if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
   who="$who
 - Workflow: ${GITHUB_WORKFLOW:-unknown}
 - Runner: ${RUNNER_NAME:-unknown}
 - Run: ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-$repo}/actions/runs/${GITHUB_RUN_ID:-unknown}"
 fi
-[[ -z "${CLAUDE_SESSION_ID:-}" ]] || who="$who
-- Claude session: $CLAUDE_SESSION_ID"
+[[ "$method" != "rebase (inferred)" ]] || who="$who
+- Commit identity: none (rebase keeps commits)"
 
 if [[ -r "$why_file" && -s "$why_file" ]]; then
   why="$(cat "$why_file")"

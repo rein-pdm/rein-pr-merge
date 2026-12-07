@@ -7,7 +7,8 @@
 # have all its checks passing (gh pr checks). The branch is kept: after the
 # merge, scripts/delete-merged-branch.sh points child PRs at the default branch
 # and deletes it.
-# A squash merge takes its subject and body from scripts/squash-message.sh.
+# A squash merge takes its subject and body from scripts/squash-message.sh. A
+# squash or --merge commit ends with the merger identity (scripts/merger-identity.sh).
 # Prints merged on success. Any refusal or error prints refused and exits 1.
 # A merge whose outcome cannot be read prints unknown and exits 1.
 # A usage error prints nothing on stdout and exits 2.
@@ -163,18 +164,25 @@ if [[ "$has" == true ]] && ! gh pr checks "$url" >/dev/null 2>&1; then
   fi
 fi
 
+body="$(mktemp)"
+msg="$(mktemp)"
+trap 'rm -f "$body" "$msg"' EXIT
 if [[ "$method" == --squash ]]; then
   # The squash message is built here, without a Claude Haiku co-author trailer.
-  # --merge and --rebase keep the commits, so they cannot clean trailers.
-  body="$(mktemp)"
-  trap 'rm -f "$body" "${msg:-}"' EXIT
-  msg="$(mktemp)"
+  # The merger identity trailers end it, after a blank line.
   "$dir/squash-message.sh" "$url" >"$msg"
   subject="$(head -n 1 "$msg")"
-  tail -n +2 "$msg" >"$body"
+  { tail -n +2 "$msg"; echo; "$dir/merger-identity.sh"; } >"$body"
   merge_pr "$url" --squash --subject "$subject" --body-file "$body" \
     --match-head-commit "$sha"
+elif [[ "$method" == --merge ]]; then
+  # A merge commit has no squash message: its body holds the identity only.
+  title="$(gh pr view "$url" --json title --jq .title)"
+  "$dir/merger-identity.sh" >"$body"
+  merge_pr "$url" --merge --subject "$title (#$number)" --body-file "$body" \
+    --match-head-commit "$sha"
 else
+  # A rebase keeps the commits, so it cannot carry an identity.
   merge_pr "$url" "$method" --match-head-commit "$sha"
 fi
 echo merged

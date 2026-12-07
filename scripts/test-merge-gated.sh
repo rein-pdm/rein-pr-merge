@@ -8,9 +8,9 @@ fail=0
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/scripts"
-cp scripts/merge-gated.sh scripts/pr-url.sh "$tmp/scripts/"
+cp scripts/merge-gated.sh scripts/pr-url.sh scripts/merger-identity.sh "$tmp/scripts/"
 printf '#!/bin/sh\necho "${HAS_CI:-false}"\n' >"$tmp/scripts/has-ci.sh"
-printf '#!/bin/sh\nprintf "feat: x (#7)\\n\\nbody\\n"\n' >"$tmp/scripts/squash-message.sh"
+printf '#!/bin/sh\nprintf "feat: x (#7)\\n\\nbody\\n\\nCo-Authored-By: Ann <ann@example.com>\\n"\n' >"$tmp/scripts/squash-message.sh"
 chmod +x "$tmp/scripts"/*.sh
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
@@ -24,6 +24,7 @@ case "$*" in
   "pr view "*"mergeStateStatus"*) echo "${MERGE_STATE:-BEHIND}" ;;
   "pr view "*"headRefOid"*)
     if [ -e "$FAKE_DIR/synced" ]; then echo "$NEW"; else echo "$SHA"; fi ;;
+  "pr view "*"--json title"*) echo "${TITLE:-feat: x}" ;;
   "pr view "*) echo "$SHA" ;;
   "repo view "*) echo "${DEFAULT:-main}" ;;
   "pr checks "*) echo "${CHECKS_JSON:-[]}"; exit "${CHECKS_RC:-0}" ;;
@@ -37,6 +38,14 @@ case "$*" in
     exit 0 ;;
   "pr merge "*)
     echo "$*" >>"$FAKE_DIR/args"
+    prev=
+    for a in "$@"; do
+      case $prev in
+        --subject) echo "$a" >"$FAKE_DIR/subject" ;;
+        --body-file) cp "$a" "$FAKE_DIR/body" ;;
+      esac
+      prev=$a
+    done
     n=$(($(cat "$FAKE_DIR/calls" 2>/dev/null || echo 0) + 1))
     echo $n >"$FAKE_DIR/calls"
     case "$MODE" in
@@ -58,12 +67,18 @@ SHA=0123456789abcdef0123456789abcdef01234567
 OTHER=ffffffffffffffffffffffffffffffffffffffff
 NEW=1111111111111111111111111111111111111111
 PR=https://github.com/o/r/pull/7
+method= # set to --merge or --rebase for one run; empty is the default squash
 run() { # run MODE [VAR=value ...]: one merge attempt, its output in out
   mode=$1
   shift
-  rm -f "$tmp/calls" "$tmp/args" "$tmp/views" "$tmp/puts" "$tmp/synced"
-  out=$(env PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" SHA=$SHA NEW=$NEW MODE="$mode" "$@" \
-    bash "$tmp/scripts/merge-gated.sh" "$PR" "$SHA" 2>&1)
+  rm -f "$tmp/calls" "$tmp/args" "$tmp/views" "$tmp/puts" "$tmp/synced" "$tmp/subject" "$tmp/body"
+  rm -rf "$tmp/t" && mkdir "$tmp/t"
+  out=$(env -u CLAUDE_SESSION_ID -u PR_MERGE_SESSION PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" \
+    SHA=$SHA NEW=$NEW MODE="$mode" TMPDIR="$tmp/t" "$@" \
+    bash "$tmp/scripts/merge-gated.sh" "$PR" "$SHA" $method 2>&1)
+}
+no_temp() { # no_temp NAME: the script left no temp file behind
+  if [ -z "$(ls -A "$tmp/t")" ]; then echo "ok   $1"; else echo "FAIL $1: $(ls -A "$tmp/t")"; fail=1; fi
 }
 check() { # check NAME WANT_TEXT WANT_CALLS: WANT_TEXT starts the last output line
   last=$(printf '%s\n' "$out" | tail -n 1)
@@ -155,4 +170,54 @@ run none HAS_CI=true CHECKS_RC=1 MARKER_AT=2026-12-05T10:00:00Z \
 check "a red check other than validation is refused even with the marker" "refused: a check on $SHA" 0
 run none HAS_CI=true CHECKS_RC=0 CHECKS_JSON='[{"name":"validation","bucket":"pass"}]'
 check "all checks green merges without any marker" merged 1
+# Merger identity: a squash commit ends with the five Merged-By trailers.
+ID='PR_MERGE_AGENT=pi-1 PR_MERGE_MODEL=qwen-2 PR_MERGE_SESSION=sess-9'
+run none $ID
+check "a squash merge merges" merged 1
+no_temp "a squash merge leaves no temp file"
+if [ "$(cat "$tmp/subject")" = "feat: x (#7)" ]; then
+  echo "ok   a squash merge passes the title and number as subject"
+else
+  echo "FAIL a squash subject: $(cat "$tmp/subject")"; fail=1
+fi
+{ cat "$tmp/subject"; echo; cat "$tmp/body"; } >"$tmp/message"
+git interpret-trailers --parse "$tmp/message" >"$tmp/trailers"
+if [ "$(cut -d: -f1 "$tmp/trailers" | tr '\n' ' ')" = "Merged-By-Agent Merged-By-Model Merged-By-Session Merged-By-OS Merged-By-Host " ] &&
+  grep -qx 'Merged-By-Agent: pi-1' "$tmp/trailers" &&
+  grep -qx 'Merged-By-Session: sess-9' "$tmp/trailers"; then
+  echo "ok   the squash trailers parse with git interpret-trailers, in order"
+else
+  echo "FAIL the squash trailers: $(cat "$tmp/trailers")"; fail=1
+fi
+if grep -qx 'Co-Authored-By: Ann <ann@example.com>' "$tmp/body"; then
+  echo "ok   the squash body keeps its Co-Authored-By line"
+else
+  echo "FAIL the squash body lost its Co-Authored-By line"; fail=1
+fi
+# Merge commit: the subject is the title and number, the body the identity only.
+method=--merge
+run none $ID TITLE='feat: y'
+method=
+check "a --merge merge merges" merged 1
+no_temp "a --merge merge leaves no temp file"
+if [ "$(cat "$tmp/subject")" = "feat: y (#7)" ] && [ "$(wc -l <"$tmp/body")" = 5 ] &&
+  [ "$(grep -c '^Merged-By-' "$tmp/body")" = 5 ]; then
+  echo "ok   --merge uses the title as subject and the five identity lines as body"
+else
+  echo "FAIL --merge subject or body: $(cat "$tmp/subject") / $(cat "$tmp/body")"; fail=1
+fi
+# Rebase keeps the commits: the call is as it was, with no subject or body.
+method=--rebase
+run none
+method=
+check "a rebase merge merges" merged 1
+no_temp "a rebase merge leaves no temp file"
+if grep -qxF "pr merge $PR --rebase --match-head-commit $SHA" "$tmp/args" &&
+  ! grep -q -e '--subject' -e '--body-file' "$tmp/args"; then
+  echo "ok   a rebase merge passes no subject and no body"
+else
+  echo "FAIL a rebase merge call: $(cat "$tmp/args")"; fail=1
+fi
+run refused
+no_temp "a refused merge leaves no temp file"
 exit $fail

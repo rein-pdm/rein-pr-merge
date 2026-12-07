@@ -13,6 +13,7 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 case "$*" in
   "pr view "*"--json title,number") echo '{"title":"feat: x","number":7}' ;;
+  "pr view "*"--json title --jq .title") echo "feat: x" ;;
   "api --paginate --slurp repos/o/r/pulls/7/commits") cat "$FAKE_DIR/commits.json" ;;
   "pr view "*"--json headRefOid"*) echo "$FAKE_SHA" ;;
   "pr view "*"baseRefName"*) echo main ;;
@@ -162,13 +163,21 @@ case $args in
     echo "ok   merge-gated.sh passes subject, body file and head pin" ;;
   *) echo "FAIL merge-gated.sh arguments: $args"; fail=1 ;;
 esac
-out=$(cat "$tmp/merge-body" 2>/dev/null)
-is "the body file has no Haiku line" "why"
+n=$(grep -c '^Merged-By-' "$tmp/merge-body")
+if [ "$n" = 5 ] && ! grep -q Haiku "$tmp/merge-body"; then
+  echo "ok   the body file has no Haiku line and ends with the five identity lines"
+else
+  echo "FAIL the body file: $(cat "$tmp/merge-body")"; fail=1
+fi
 rm -f "$tmp/merge-args"
 PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAKE_SHA="$SHA" \
   bash scripts/merge-gated.sh "$PR" "$SHA" --merge >/dev/null 2>&1
 out=$(tr '\n' ' ' <"$tmp/merge-args")
-is "--merge stays as it was" "pr merge $PR --merge --match-head-commit $SHA "
+case $out in
+  "pr merge $PR --merge --subject feat: x (#7) --body-file "*" --match-head-commit $SHA ")
+    echo "ok   --merge passes the title and number as subject, and a body file" ;;
+  *) echo "FAIL --merge arguments: $out"; fail=1 ;;
+esac
 out=$(PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAKE_SHA=2222222222222222222222222222222222222222 \
   bash scripts/merge-gated.sh "$PR" "$SHA" --squash 2>&1)
 case $out in
