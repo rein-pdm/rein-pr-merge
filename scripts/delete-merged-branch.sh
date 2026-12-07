@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Delete the head branch of a merged PR, after its open child PRs point at the
-# default branch, so that the delete does not close them.
+# merged PR's base branch, so that the delete does not close them.
 # Usage: delete-merged-branch.sh <pr-url | owner/repo#N>
 # Prints one line per step, then one result line. The first word of the result
 # is deleted, skipped or failed:
@@ -50,18 +50,20 @@ if ! err="$(gh api "repos/$repo/git/ref/heads/$ref" 2>&1 >/dev/null)"; then
   exit 1
 fi
 
-# Each open PR based on the branch is pointed at the default branch first.
+# Each open PR based on the branch is pointed at the merged PR's base branch
+# first. For a stacked PR that is its parent, not the default branch.
+target="$(gh api "repos/$repo/pulls/$number" --jq .base.ref)"
 # The rows are number and base branch, tab-separated.
 open_rows="$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" \
   --jq '.[] | [.number, .base.ref] | @tsv')"
 while IFS=$'\t' read -r child base; do
   [[ "$base" == "$ref" ]] || continue
-  if ! err="$(gh api -X PATCH "repos/$repo/pulls/$child" -f base="$default" \
+  if ! err="$(gh api -X PATCH "repos/$repo/pulls/$child" -f base="$target" \
     2>&1 >/dev/null)"; then
     echo "failed: retarget #$child: $(tr '\n' ' ' <<<"$err")"
     exit 1
   fi
-  echo "retargeted: #$child to $default"
+  echo "retargeted: #$child to $target"
 done <<<"$open_rows"
 
 if ! err="$(gh api -X DELETE "repos/$repo/git/refs/heads/$ref" 2>&1 >/dev/null)"; then
