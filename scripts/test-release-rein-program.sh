@@ -125,6 +125,9 @@ echo "$tries" >"$LOG.tries"
 ver=${3##*#}
 if [ "$FAKE_INSTALL" = settle ]; then echo "${ver#v}" >"$LOG.pending"; rm -f "$LOG.reads"; fi
 [ "$FAKE_INSTALL" = settle ] || echo "${ver#v}" >"$LOG.rein"
+# The install writes the manifest pin of the program, unless FAKE_PIN=stale leaves it.
+pname=$(printf '%s' "$FAKE_PKG" | sed 's/.*"name":"\([^"]*\)".*/\1/')
+[ "$FAKE_PIN" = stale ] || printf '{"dependencies":{"%s":"%s"}}\n' "$pname" "$3" >"$REIN_PROGRAMS_DIR/../package.json"
 echo "installed"
 STUB
 # The stub cargo lists its last install as "<crate> <tag>:", as cargo does.
@@ -427,6 +430,16 @@ check "an install whose copy shows after one re-read is released without a retry
 installs "a settling install runs once" 1
 check "an install with no installed copy reports none" \
   'installed none not 0.15.0' 1 "$PR" FAKE_INSTALL=stale
+# The install runs but the manifest pin stays at the old tag: the release fails.
+rm -rf "$tmp/pin"
+mkdir -p "$tmp/pin/node_modules"
+printf '%s\n' '{"dependencies":{"p":"github:o/r#v0.14.0"}}' >"$tmp/pin/package.json"
+programs="$tmp/pin/node_modules" check "an install that leaves the manifest pin at an old tag fails" \
+  'failed: tag v0.15.0 created; manifest pin for p is v0.14.0, not v0.15.0' 1 "$PR" \
+  FAKE_PIN=stale
+lacks "a stale manifest pin prints no installed line" 'installed: '
+lacks "a stale manifest pin prints no released line" 'released: '
+installs "a stale manifest pin runs the install once" 1
 
 check "a regex-style list tag pattern is released" 'released: v0.1.6' 0 "$PR" \
   FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
