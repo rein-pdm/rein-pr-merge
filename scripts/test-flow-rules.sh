@@ -686,10 +686,9 @@ MO=$M/merge_once
 MERGED="$MO.result={\"merged\":true,\"reason\":\"merged\",\"refused\":false,\"evidence\":\"-\"}"
 # The branch step runs right after a merge, before the release question. Its
 # answer is recorded only, so every outcome goes on to the release question.
-DONE="$MO.branch>$MO/delete_branch.done={\"outcome\":\"deleted\"}"
 BR="$MO.branch={\"outcome\":\"deleted\"}"
 expect "a merge first runs the branch step" \
-  "\"key\":\"$MO.branch>$MO/delete_branch.done\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  "\"key\":\"$MO.branch\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false"
 expect "the branch step names the script and its two lines" \
   '$P/scripts/delete-merged-branch.sh' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
@@ -706,25 +705,25 @@ PIN="$PIN_KEY={\"line\":\"opened https://github.com/o/r/pull/9\"}"
 # question, and its answer is recorded only: each outcome goes on to it.
 expect "the branch step is followed by the release step" \
   "\"key\":\"$MO.release>$MO/release_program.done\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR"
 expect "the release step names each broken caller line in the result" \
   'caller broken: or caller check failed: in your result' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR"
 expect "the release return names each caller broken or check failed line" \
   'Name each caller broken: and caller check failed: line the script' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" --answer "$MO.release>$MO/release_program.done={\"outcome\":\"skipped\",\"line\":\"skipped: tag v1.2.3 exists\"}"
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" --answer "$MO.release>$MO/release_program.done={\"outcome\":\"skipped\",\"line\":\"skipped: tag v1.2.3 exists\"}"
 expect "the release step names the script and its two lines" \
   '$P/scripts/release-rein-program.sh' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR"
 expect "the release step reads the last line the script prints" \
   'LAST line the script prints' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR"
 # The install and the caller checks can outlast the 120 s tool default, so the
 # release lines get a 10 minute command timeout. The JSON holds each line break
 # as \n, which sed turns into a space before the sentence is searched for.
 out=$(rein step --root . --json --input pr=PR --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" \
   --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" | sed 's/\\n/ /g')
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" | sed 's/\\n/ /g')
 case $out in
   *'Run these two lines with a command timeout of at least 10 minutes (600000 ms in a Bash tool), and nothing else:'*)
     echo "ok   the release step sets a 10 minute command timeout" ;;
@@ -734,52 +733,61 @@ for outcome in deleted skipped failed; do
   expect "a $outcome branch step is followed by the release step" \
     "\"key\":\"$MO.release>$MO/release_program.done\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" \
-    --answer "$MO.branch>$MO/delete_branch.done={\"outcome\":\"$outcome\"}" \
     --answer "$MO.branch={\"outcome\":\"$outcome\"}"
 done
+# The branch step is asked once: after a deleted answer, the release step
+# follows and the branch key is never asked again.
+never "a deleted branch is asked once, the release step follows" "\"key\":\"$MO.branch\"" 'merge_once/release_program' \
+  --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR"
+# A gone branch: the script prints deleted: already gone, so the step answers
+# deleted and never runs the script again.
+expect "a gone branch is answered deleted, never run again" \
+  'Answer deleted for it, and do not run it again' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false"
 REC_FIRST="merge_commit/merge/after_merge.record>merge_commit/merge/after_merge/post_merge_record.check"
 # Only a released outcome runs the pin step, so only its walk answers $PIN.
 expect "a released release step goes to the merge record check first" \
   "\"key\":\"$REC_FIRST\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
   --answer "$MO.release>$MO/release_program.done={\"outcome\":\"released\",\"line\":\"-\"}" \
   --answer "$PIN" --answer "$MO.release={\"outcome\":\"released\",\"line\":\"-\"}"
 for rel in skipped failed; do
   expect "a $rel release step goes to the merge record check first" \
     "\"key\":\"$REC_FIRST\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
     --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}"
 done
 expect "a released outcome makes the new release in the after-merge copies" \
   'merged, with a new release' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
   --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 expect "a released program is already installed by the release step" \
   'already installed this release' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
   --answer "$RL_DONE" --answer "$PIN" --answer "$RL" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 for rel in skipped failed; do
   expect "a $rel release changes no installed tool" \
     'Change no installed' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
     --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
 done
 # The pin step runs after a released release only. Its script and tag are named.
 expect "a released release runs the pin step" \
   "\"key\":\"$PIN_KEY\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
   --answer "$RL_DONE"
 expect "the pin step names the pin script" \
   '$P/scripts/pin-readme.sh' --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
   --answer "$RL_DONE"
 for rel in skipped failed; do
   never "a $rel release never runs the pin step" "\"key\":\"$PIN_KEY\"" \
     "\"key\":\"$REC_FIRST\"" --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" \
     --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+    --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
     --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}"
 done
@@ -787,19 +795,19 @@ done
 # The release step tells the run to restart after its own install.
 expect "the release step holds the restart rule" 'the program changed' --entry $M \
   --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR"
 expect "the restart rule starts pr-merge again on the same PR" \
   'start pr-merge again on the same PR' --entry $M \
   --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR"
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR"
 LINE_SKIP='skipped: tag v1.2.3 exists'
 expect "the merge step passes the release line to the copies text" \
   'instruction: [skipped: tag v1.2.3 exists]' --entry $M \
   --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
-  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$DONE" --answer "$BR" \
+  --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
   --answer "$MO.release>$MO/release_program.done={\"outcome\":\"skipped\",\"line\":\"$LINE_SKIP\"}" \
   --answer "$MO.release={\"outcome\":\"skipped\",\"line\":\"$LINE_SKIP\"}" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
-never "a merge that did not finish never reaches the branch step" 'delete_branch' 'merge failed:' \
+never "a merge that did not finish never reaches the branch step" 'delete-merged-branch.sh' 'merge failed:' \
   --entry $M --answer "$SYNC_OK" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MO.result={\"merged\":false,\"reason\":\"head moved\",\"refused\":false,\"evidence\":\"-\"}" --answer "$M.merge_after=false"
 
