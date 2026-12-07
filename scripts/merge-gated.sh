@@ -169,10 +169,13 @@ msg="$(mktemp)"
 trap 'rm -f "$body" "$msg"' EXIT
 if [[ "$method" == --squash ]]; then
   # The squash message is built here, without a Claude Haiku co-author trailer.
-  # The merger identity trailers end it, after a blank line.
+  # The merger identity trailers end it. They join a trailer block directly; after
+  # a plain body they need a blank line, or git would not parse them as trailers.
   "$dir/squash-message.sh" "$url" >"$msg"
   subject="$(head -n 1 "$msg")"
-  { tail -n +2 "$msg"; echo; "$dir/merger-identity.sh"; } >"$body"
+  tail -n +2 "$msg" >"$body"
+  tail -n 1 "$body" | grep -qE '^[A-Za-z][A-Za-z-]*: ' || echo >>"$body"
+  "$dir/merger-identity.sh" >>"$body"
   merge_pr "$url" --squash --subject "$subject" --body-file "$body" \
     --match-head-commit "$sha"
 elif [[ "$method" == --merge ]]; then

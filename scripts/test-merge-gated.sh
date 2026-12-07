@@ -182,17 +182,18 @@ else
 fi
 { cat "$tmp/subject"; echo; cat "$tmp/body"; } >"$tmp/message"
 git interpret-trailers --parse "$tmp/message" >"$tmp/trailers"
-if [ "$(cut -d: -f1 "$tmp/trailers" | tr '\n' ' ')" = "Merged-By-Agent Merged-By-Model Merged-By-Session Merged-By-OS Merged-By-Host " ] &&
+if [ "$(grep '^Merged-By-' "$tmp/trailers" | cut -d: -f1 | tr '\n' ' ')" = "Merged-By-Agent Merged-By-Model Merged-By-Session Merged-By-OS Merged-By-Host " ] &&
   grep -qx 'Merged-By-Agent: pi-1' "$tmp/trailers" &&
   grep -qx 'Merged-By-Session: sess-9' "$tmp/trailers"; then
-  echo "ok   the squash trailers parse with git interpret-trailers, in order"
+  echo "ok   the five Merged-By keys parse with git interpret-trailers, in order"
 else
   echo "FAIL the squash trailers: $(cat "$tmp/trailers")"; fail=1
 fi
-if grep -qx 'Co-Authored-By: Ann <ann@example.com>' "$tmp/body"; then
-  echo "ok   the squash body keeps its Co-Authored-By line"
+if grep -qx 'Co-Authored-By: Ann <ann@example.com>' "$tmp/body" &&
+  grep -qx 'Co-Authored-By: Ann <ann@example.com>' "$tmp/trailers"; then
+  echo "ok   the squash body keeps its Co-Authored-By line, as a trailer"
 else
-  echo "FAIL the squash body lost its Co-Authored-By line"; fail=1
+  echo "FAIL the squash Co-Authored-By line is lost or not a trailer: $(cat "$tmp/trailers")"; fail=1
 fi
 # Merge commit: the subject is the title and number, the body the identity only.
 method=--merge
