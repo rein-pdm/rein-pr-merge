@@ -98,6 +98,10 @@ if [ "$1" = check ]; then
   echo "check $*" >>"$LOG"
   bad=$FAKE_CHECK
   [ -n "$XDG_CONFIG_HOME" ] && bad=$FAKE_CANDIDATE_CHECK
+  # FAKE_PEER=manifest: a caller's peer import resolves only with the programs manifest.
+  [ -n "$XDG_CONFIG_HOME" ] && [ "$FAKE_PEER" = manifest ] &&
+    [ ! -f "$XDG_CONFIG_HOME/rein/programs/npm/package.json" ] &&
+    { echo "error: unknown program \`q\`"; exit 1; }
   [ "$bad" = error ] && { echo "error: missing argument \`owner_decision\` in call to \`@p\`"; exit 1; }
   exit 0
 fi
@@ -741,6 +745,19 @@ check "a failed candidate clone blocks the tag" 'failed: clone o/r for the candi
   "$PR" FAKE_CLONE=fail
 no_write "a failed candidate clone makes no tag and no install"
 check "a rein release with no installed callers is released" 'released: v0.15.0' 0 "$PR"
+
+# A caller that imports a peer program resolves it only through the programs manifest.
+mkdir -p "$tmp/peer/node_modules/caller" "$tmp/peer/node_modules/q"
+printf '%s\n' '{"dependencies":{"p":"x","q":"x"}}' >"$tmp/peer/package.json"
+printf 'lockfileVersion: 9\n' >"$tmp/peer/pnpm-lock.yaml"
+printf '%s\n' '{"name":"caller","repository":"github:o/caller"}' >"$tmp/peer/node_modules/caller/package.json"
+printf 'use run from "p"\nuse x from "q"\n' >"$tmp/peer/node_modules/caller/main.rein"
+printf '%s\n' '{"name":"q","repository":"github:o/q"}' >"$tmp/peer/node_modules/q/package.json"
+programs="$tmp/peer/node_modules" check "a caller that resolves a peer program is released" \
+  'released: v0.15.0' 0 "$PR" FAKE_PEER=manifest
+lacks "a caller that resolves a peer program prints no broken line" 'caller broken'
+logged "a caller that resolves a peer program gets its tag" "-f ref=refs/tags/v0.15.0 -f sha=$SHA"
+programs=
 
 # A missing or failing check-callers.sh fails the release: no released line.
 for variant in missing failing; do
