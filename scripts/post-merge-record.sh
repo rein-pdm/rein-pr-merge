@@ -3,6 +3,8 @@
 # the PR for a record by its marker. A post that stored the comment but returned
 # an error is then never posted again. Prints one JSON line {"state", "error"}:
 # posted (this run posted it), recorded (the PR has the record), or failed.
+# A body that is not this PR's merge record (first line 🤖 Merge record and a
+# line "- PR: <pr-url>") is never posted: it fails with no post.
 # Usage: post-merge-record.sh <pr-url | owner/repo#N> <body-file>
 set -uo pipefail
 
@@ -20,6 +22,10 @@ done_with() {
   jq -cn --arg s "$1" --arg e "$2" '{state: $s, error: $e}'
   exit $([[ "$1" == failed ]] && echo 1 || echo 0)
 }
+
+if [[ "$(head -n 1 "$body")" != "🤖 Merge record" ]] || ! grep -qxF -- "- PR: $pr" "$body"; then
+  done_with failed "body is not the merge record of $pr"
+fi
 
 for _ in 1 2 3 4; do
   check="$(bash "$here/has-merge-record.sh" "$pr")"
