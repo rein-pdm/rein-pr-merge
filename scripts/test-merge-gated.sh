@@ -10,7 +10,8 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/scripts"
 cp scripts/merge-gated.sh scripts/pr-url.sh scripts/merger-identity.sh "$tmp/scripts/"
 printf '#!/bin/sh\necho "${HAS_CI:-false}"\n' >"$tmp/scripts/has-ci.sh"
-printf '#!/bin/sh\nprintf "feat: x (#7)\\n\\nbody\\n\\nCo-Authored-By: Ann <ann@example.com>\\n"\n' >"$tmp/scripts/squash-message.sh"
+printf 'feat: x (#7)\n\nbody\n\nCo-Authored-By: Ann <ann@example.com>\n' >"$tmp/squash"
+printf '#!/bin/sh\ncat "$FAKE_DIR/squash"\n' >"$tmp/scripts/squash-message.sh"
 chmod +x "$tmp/scripts"/*.sh
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
@@ -24,7 +25,9 @@ case "$*" in
   "pr view "*"mergeStateStatus"*) echo "${MERGE_STATE:-BEHIND}" ;;
   "pr view "*"headRefOid"*)
     if [ -e "$FAKE_DIR/synced" ]; then echo "$NEW"; else echo "$SHA"; fi ;;
-  "pr view "*"--json title"*) echo "${TITLE:-feat: x}" ;;
+  "pr view "*"--json title"*)
+    [ -z "$TITLE_FAIL" ] || { echo "HTTP 500" >&2; exit 1; }
+    echo "${TITLE:-feat: x}" ;;
   "pr view "*) echo "$SHA" ;;
   "repo view "*) echo "${DEFAULT:-main}" ;;
   "pr checks "*) echo "${CHECKS_JSON:-[]}"; exit "${CHECKS_RC:-0}" ;;
@@ -207,6 +210,10 @@ if [ "$(cat "$tmp/subject")" = "feat: y (#7)" ] && [ "$(wc -l <"$tmp/body")" = 5
 else
   echo "FAIL --merge subject or body: $(cat "$tmp/subject") / $(cat "$tmp/body")"; fail=1
 fi
+method=--merge
+run none TITLE_FAIL=1
+method=
+check "a --merge whose title cannot be read is unknown, not refused" "unknown: cannot read the PR title" 0
 # Rebase keeps the commits: the call is as it was, with no subject or body.
 method=--rebase
 run none
@@ -221,4 +228,18 @@ else
 fi
 run refused
 no_temp "a refused merge leaves no temp file"
+method=--merge
+run refused
+method=
+no_temp "a refused --merge leaves no temp file"
+# A body whose last line is prose "Key: value": the identity still parses as trailers.
+printf 'feat: x (#7)\n\nWe fixed it here.\nWhy: a reason\n' >"$tmp/squash"
+run none $ID
+check "a squash merge after a prose last line merges" merged 1
+{ cat "$tmp/subject"; echo; cat "$tmp/body"; } >"$tmp/message"
+if [ "$(git interpret-trailers --parse "$tmp/message" | grep -c '^Merged-By-')" = 5 ]; then
+  echo "ok   the identity after a prose last line parses as five trailers"
+else
+  echo "FAIL the identity joins the prose paragraph: $(cat "$tmp/body")"; fail=1
+fi
 exit $fail

@@ -174,13 +174,19 @@ if [[ "$method" == --squash ]]; then
   "$dir/squash-message.sh" "$url" >"$msg"
   subject="$(head -n 1 "$msg")"
   tail -n +2 "$msg" >"$body"
-  tail -n 1 "$body" | grep -qE '^[A-Za-z][A-Za-z-]*: ' || echo >>"$body"
-  "$dir/merger-identity.sh" >>"$body"
+  ident="$("$dir/merger-identity.sh")"
+  # git parses only a last paragraph that is all trailers, so test the parse.
+  parsed="$({ cat "$body"; echo "$ident"; } | git interpret-trailers --parse)"
+  grep -q '^Merged-By-Host: ' <<<"$parsed" || echo >>"$body"
+  echo "$ident" >>"$body"
   merge_pr "$url" --squash --subject "$subject" --body-file "$body" \
     --match-head-commit "$sha"
 elif [[ "$method" == --merge ]]; then
   # A merge commit has no squash message: its body holds the identity only.
-  title="$(gh pr view "$url" --json title --jq .title)"
+  title="$(gh pr view "$url" --json title --jq .title)" || {
+    echo "unknown: cannot read the PR title"
+    exit 1
+  }
   "$dir/merger-identity.sh" >"$body"
   merge_pr "$url" --merge --subject "$title (#$number)" --body-file "$body" \
     --match-head-commit "$sha"
