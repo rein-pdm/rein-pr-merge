@@ -130,8 +130,9 @@ ver=${3##*#}
 if [ "$FAKE_INSTALL" = settle ]; then echo "${ver#v}" >"$LOG.pending"; rm -f "$LOG.reads"; fi
 [ "$FAKE_INSTALL" = settle ] || echo "${ver#v}" >"$LOG.rein"
 # The install writes the manifest pin of the program, unless FAKE_PIN=stale leaves it.
+# The spec is name@github:..., and the pin keeps only the github: part, as pnpm does.
 pname=$(printf '%s' "$FAKE_PKG" | sed 's/.*"name":"\([^"]*\)".*/\1/')
-[ "$FAKE_PIN" = stale ] || printf '{"dependencies":{"%s":"%s"}}\n' "$pname" "$3" >"$REIN_PROGRAMS_DIR/../package.json"
+[ "$FAKE_PIN" = stale ] || printf '{"dependencies":{"%s":"%s"}}\n' "$pname" "github:${3#*github:}" >"$REIN_PROGRAMS_DIR/../package.json"
 echo "installed"
 STUB
 # The stub cargo lists its last install as "<crate> <tag>:", as cargo does.
@@ -406,8 +407,9 @@ no_write "a failed tag read in a tag-only rerun makes no tag and no install"
 check "a released program is tagged then installed" 'released: v0.15.0' 0 "$PR"
 logged "the tag is made on the merge commit" \
   "-f ref=refs/tags/v0.15.0 -f sha=$SHA"
-logged "the release installs by its git tag" \
-  'rein install -g github:o/r#v0.15.0'
+logged "the release installs by its git tag under the package name" \
+  'rein install -g p@github:o/r#v0.15.0'
+not_logged "the release does not install under the repo name" "rein install -g github:o/r"
 check "a failed tag create fails and installs nothing" 'failed: create tag v0.15.0' 1 \
   "$PR" FAKE_CREATE=fail
 if grep -q '^rein ' "$tmp/log"; then
@@ -416,11 +418,11 @@ else
   echo "ok   a failed tag create makes no install"
 fi
 check "a failed install fails and names the tag for a hand install" \
-  'install it by hand: rein install -g github:o/r#v0.15.0' 1 "$PR" FAKE_INSTALL=fail
+  'install it by hand: rein install -g p@github:o/r#v0.15.0' 1 "$PR" FAKE_INSTALL=fail
 check "an install that exits 0 and prints error-ex is released" \
   'released: v0.15.0' 0 "$PR" FAKE_INSTALL=warn
 check "an install that leaves the old version fails and names it" \
-  'failed: tag v0.15.0 created; installed 0.7.0 not 0.15.0; install it by hand: rein install -g github:o/r#v0.15.0' \
+  'failed: tag v0.15.0 created; installed 0.7.0 not 0.15.0; install it by hand: rein install -g p@github:o/r#v0.15.0' \
   1 "$PR" FAKE_INSTALL=stale FAKE_INSTALLED=0.7.0
 installs "a stale install is retried once, then fails" 2
 check "a failed version check prints the captured install output" \
