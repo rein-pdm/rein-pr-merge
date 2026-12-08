@@ -68,14 +68,14 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 - A pull request that was merged outside this program (by hand, or by another merge) gets the same after-merge steps, and never a merge:
   - `main` reads the state with `scripts/pr-state.sh`: `merged` goes to the after-merge path, `closed` is skipped, and `unreadable` merges nothing and says why.
   - `finish_merged.rein` passes the release outcome and its last line on: `released` makes a new release, and `failed` is named in the result line.
-  - `after_merge.rein` posts the merge record, moves the ticket, removes the merged branch's worktree, updates the local copies, starts the update of the pull requests on the same base, then releases the claim.
+  - `after_merge.rein` posts the merge record, moves the ticket, removes the merged branch's worktree, updates the local copies, starts the update of the pull requests on the same base, then releases the claim (or refreshes the docs after a release), and last starts the promotion.
   - After a `released` merge, `merge_commit/merge/after_merge/refresh_docs.rein` checks with `scripts/is-language-repo.sh` whether the repo is `rein-lang/rein`. It releases the claim in every case. Only for `rein-lang/rein`, and only after the claim is released, does it hand off `post-release` as its last step, so the docs and examples follow the release. A claim that is not released stops the hand-off. Every other merge ends as before.
   - Each comment is read first, and posted once. The merge record is checked by `scripts/has-merge-record.sh`. The release comment is checked by `scripts/release-note.sh`. It counts only comments of this account, and posts only for a claim of this account that is still active. Its line `- After-merge: <pr>` marks it, so an older skip note never counts. The Jira comments are read through the Atlassian tools.
   - Any read that fails posts nothing and says why, so a rerun checks again.
 
 ## Promotion
 
-After a merge into `develop`, a FidesLayer deployable service goes on to production. pr-merge starts the `production-promotion` program for the merge commit, with the service repo, the commit and the `<owner>/infrastructure` repo. It does this only when the repo's develop digests file pins the service. Any other merge, such as one into another branch or of a repo with no deployed image, says no promotion and stops there. The merge stands whatever the promotion answers. A blocked promotion is reported, never undone. The check is `scripts/promotion-target.sh`, and a gh error there means no promotion, never a failed merge.
+After a merge into `develop`, a FidesLayer deployable service goes on to production. pr-merge starts the `production-promotion` program for the merge commit, with the service repo, the commit and the `<owner>/infrastructure` repo. It does this only when the repo's develop digests file pins the service. Any other merge, such as one into another branch or of a repo with no deployed image, says no promotion and stops there. It runs last, after the claim release and the docs refresh, so a long promotion never delays them. The merge stands whatever the promotion answers. A blocked promotion is reported, never undone. The check is `scripts/promotion-target.sh`, and a gh error there means no promotion, never a failed merge.
 
 ## Results
 

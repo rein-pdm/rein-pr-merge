@@ -1,7 +1,6 @@
 import { postMergeRecord } from "./after_merge/post_merge_record";
 import { updateTicket } from "./after_merge/update_ticket";
-import { releaseClaim } from "./after_merge/release_claim";
-import { refreshDocs } from "./after_merge/refresh_docs";
+import { releaseBranch } from "./after_merge/release_branch";
 import { updateCopies } from "./after_merge/update_copies";
 import { removeWorktree } from "./after_merge/remove_worktree";
 import { updateBaseChildren } from "./after_merge/update_base_children";
@@ -51,12 +50,19 @@ interface Copies {
   done: boolean;
 }
 
+interface Released {
+  /** Is the release branch done: the claim released, and the docs refreshed
+   * when a program was released? */
+  released: boolean;
+}
+
 /**
  * Post the merge record comment, then move the Jira ticket of the merged
  * pull request, then bring every local copy up to date after a merge, then
  * start the detached update of the open pull requests on the same base, then
- * release the claim. A merge record that fails to post never undoes the
- * merge.
+ * release the claim or refresh the docs, and only then start the production
+ * promotion, so no promotion delays the release. A merge record that fails
+ * to post never undoes the merge.
  */
 export default async function afterMerge({ pr, release, line }: Input) {
   /** Did the merge record comment get posted on the merged pull request? */
@@ -75,13 +81,15 @@ export default async function afterMerge({ pr, release, line }: Input) {
   /** Did the detached update of the open pull requests on the base start? */
   const children: Started = await updateBaseChildren(pr=pr);
 
-  /** Was production-promotion started for a deployed service? A failure here
-   * never undoes the merge. */
+  /** Is the claim released, and the docs refreshed after a release? */
+  const released: Released = await releaseBranch(pr=pr, status=ticket.status,
+    release=release);
+
+  /** Was production-promotion started for a deployed service? Last, so a
+   * long promotion never delays the release. A failure here never undoes
+   * the merge. */
   const promoted: Promoted = await promoteService(pr=pr);
 
-  if (release === "released") {
-    return refreshDocs(pr=pr, status=ticket.status);
-  }
-
-  return releaseClaim(pr=pr, status=ticket.status, release=release);
+  return `merged PR ${pr}. The release step and the production promotion
+    step are done. Say so in your result.`;
 }

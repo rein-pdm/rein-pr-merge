@@ -153,7 +153,7 @@ KIDS="--answer $A.children>$A/update_base_children.run={\"started\":true} --answ
 # service here, so no promotion is due.
 PROMO_NONE="--answer $A.promoted>$A/promote_service.target={\"promote\":false,\"service\":\"-\",\"commit\":\"-\",\"infra_repo\":\"-\",\"reason\":\"none\"} --answer $A.promoted={\"handled\":true}"
 KIDS="$KIDS $PROMO_NONE"
-RELN="$A/release_claim.note={\"state\":\"missing\",\"error\":\"-\"}"
+RELN="$A.released>$A/release_claim.note={\"state\":\"missing\",\"error\":\"-\"}"
 # The ticket step answers first: no Jira key, so the ticket does not move.
 TK="$A.ticket={\"moved\":false,\"status\":\"-\"}"
 # The worktree step answers next: it removed only the merged worktree.
@@ -217,13 +217,24 @@ expect "a develop merge of a deployed service starts production-promotion" \
   'rein step --flow production-promotion --json' --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$CPS_S" --answer "$A.children>$A/update_base_children.run={\"started\":true}" \
-  --answer "$A.children={\"started\":true}" $PROMO_YES
+  --answer "$A.children={\"started\":true}" $PROMO_YES --answer "$A.released={\"released\":true}"
+# The release branch answers before the promotion: its question comes first.
+RN_EARLY="$A.released>$A/release_claim.note={\"state\":\"recorded\",\"error\":\"-\"}"
+expect "the release question comes before the promotion question" \
+  "\"key\":\"$A.released\"" --entry "$A" --input line=- \
+  --answer "$A.release=skipped" --answer "$RECK" \
+  --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS --answer "$RN_EARLY"
+never "the promotion is not asked before the release answers" \
+  "\"key\":\"$A.promoted" "\"key\":\"$A.released\"" --entry "$A" --input line=- \
+  --answer "$A.release=skipped" --answer "$RECK" \
+  --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS --answer "$RN_EARLY"
 expect "any other merge says no production promotion" \
   'no production promotion for' --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$CPS_S" --answer "$A.children>$A/update_base_children.run={\"started\":true}" \
   --answer "$A.children={\"started\":true}" \
-  --answer "$A.promoted>$A/promote_service.target={\"promote\":false,\"service\":\"registry\",\"commit\":\"-\",\"infra_repo\":\"o/infrastructure\",\"reason\":\"not merged\"}"
+  --answer "$A.promoted>$A/promote_service.target={\"promote\":false,\"service\":\"registry\",\"commit\":\"-\",\"infra_repo\":\"o/infrastructure\",\"reason\":\"not merged\"}" \
+  --answer "$A.released>$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}" --answer "$A.released={\"released\":true}"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
 # open sibling PR does not move; no fitting transition comments and stops.
 U=merge_commit/merge/after_merge/update_ticket
@@ -1166,10 +1177,10 @@ never "an unreadable state never reaches the author gate or a merge" \
   --answer 'main.pr_state={"state":"unreadable","error":"gh: HTTP 502"}'
 
 # The release comment is posted once, after the last claim.
-RN_REC="$A/release_claim.note={\"state\":\"recorded\",\"error\":\"-\"}"
-RN_UNREAD="$A/release_claim.note={\"state\":\"unreadable\",\"error\":\"gh: HTTP 500\"}"
+RN_REC="$A.released>$A/release_claim.note={\"state\":\"recorded\",\"error\":\"-\"}"
+RN_UNREAD="$A.released>$A/release_claim.note={\"state\":\"unreadable\",\"error\":\"gh: HTTP 500\"}"
 expect "a release comment is checked before it is posted" \
-  "\"key\":\"$A/release_claim.note\"" --entry "$A" --input line=- \
+  "\"key\":\"$A.released>$A/release_claim.note\"" --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK" \
   --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CPS_S" $KIDS
 expect "a release comment already on the PR is not posted again" \
@@ -1224,7 +1235,7 @@ never "an unreadable not-moved read never posts the note" \
 
 # A release comment is posted only for a claim of this account that is still
 # active. An unclaimed PR posts nothing, and a failed release is named.
-RN_UNCL="$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}"
+RN_UNCL="$A.released>$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}"
 expect "a PR with no active claim of this account posts no release comment" \
   'No claim of this' --entry "$A" --input line=- --answer "$A.release=skipped" \
   --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
