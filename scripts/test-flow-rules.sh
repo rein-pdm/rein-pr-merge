@@ -217,7 +217,7 @@ expect "a develop merge of a deployed service starts production-promotion" \
   'rein step --flow production-promotion --json' --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$CPS_S" --answer "$A.children>$A/update_base_children.run={\"started\":true}" \
-  --answer "$A.children={\"started\":true}" $PROMO_YES --answer "$A.released={\"released\":true}"
+  --answer "$A.children={\"started\":true}" $PROMO_YES --answer "$A.released={\"released\":true,\"summary\":\"s\"}"
 # The release branch answers before the promotion: its question comes first.
 RN_EARLY="$A.released>$A/release_claim.note={\"state\":\"recorded\",\"error\":\"-\"}"
 expect "the release question comes before the promotion question" \
@@ -234,7 +234,14 @@ expect "any other merge says no production promotion" \
   --answer "$CPS_S" --answer "$A.children>$A/update_base_children.run={\"started\":true}" \
   --answer "$A.children={\"started\":true}" \
   --answer "$A.promoted>$A/promote_service.target={\"promote\":false,\"service\":\"registry\",\"commit\":\"-\",\"infra_repo\":\"o/infrastructure\",\"reason\":\"not merged\"}" \
-  --answer "$A.released>$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}" --answer "$A.released={\"released\":true}"
+  --answer "$A.released>$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}" --answer "$A.released={\"released\":true,\"summary\":\"s\"}"
+expect "a failed release is named in the final result" \
+  'Release step answered failed' --entry "$A" --input line=- \
+  --answer "$A.release=failed" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
+  --answer "$CPS_S" --answer "$A.children>$A/update_base_children.run={\"started\":true}" \
+  --answer "$A.children={\"started\":true}" \
+  --answer "$A.promoted>$A/promote_service.target={\"promote\":false,\"service\":\"registry\",\"commit\":\"-\",\"infra_repo\":\"o/infrastructure\",\"reason\":\"not merged\"}" \
+  --answer "$A.released>$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}" --answer "$A.released={\"released\":false,\"summary\":\"s\"}" --answer "$A.promoted={\"handled\":true}"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
 # open sibling PR does not move; no fitting transition comments and stops.
 U=merge_commit/merge/after_merge/update_ticket
