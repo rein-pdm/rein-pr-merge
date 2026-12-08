@@ -152,7 +152,7 @@ CPS_S="$A.copies={\"done\":true}"
 KIDS="--answer $A.children>$A/update_base_children.run={\"started\":true} --answer $A.children={\"started\":true}"
 # The promotion step answers after the update: no develop merge of a deployed
 # service here, so no promotion is due.
-PROMO_NONE="--answer $A.promoted>$A/promote_service.target={\"promote\":false,\"service\":\"-\",\"commit\":\"-\",\"infra_repo\":\"-\",\"reason\":\"none\"} --answer $A.promoted={\"handled\":true}"
+PROMO_NONE="--answer $A.promoted>$A/promote_service.target={\"promote\":false,\"service\":\"-\",\"commit\":\"-\",\"infra_repo\":\"-\",\"reason\":\"none\"} --answer $A.promoted={\"handled\":true,\"promoted\":false,\"result\":\"-\"}"
 KIDS="$KIDS $PROMO_NONE"
 RELN="$A.released>$A/release_claim.note={\"state\":\"missing\",\"error\":\"-\"}"
 # The ticket step answers first: no Jira key, so the ticket does not move.
@@ -214,8 +214,8 @@ expect "a failed start of the update never stops the merge result" 'say so' \
 # merge of a deployed service starts production-promotion; any other merge
 # says no promotion and the merge stands.
 PROMO_YES="--answer $A.promoted>$A/promote_service.target={\"promote\":true,\"service\":\"registry\",\"commit\":\"$SHA\",\"infra_repo\":\"o/infrastructure\",\"reason\":\"deployed\"}"
-expect "a develop merge of a deployed service starts production-promotion" \
-  'rein step --flow production-promotion --json' --entry "$A" --input line=- \
+expect "a develop merge of a deployed service hands off to production-promotion" \
+  "\"key\":\"$A.promoted>@production-promotion/main.dev\"" --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$CPS_S" --answer "$A.children>$A/update_base_children.run={\"started\":true}" \
   --answer "$A.children={\"started\":true}" $PROMO_YES --answer "$A.released={\"released\":true,\"summary\":\"s\"}"
@@ -242,7 +242,14 @@ expect "a failed release is named in the final result" \
   --answer "$CPS_S" --answer "$A.children>$A/update_base_children.run={\"started\":true}" \
   --answer "$A.children={\"started\":true}" \
   --answer "$A.promoted>$A/promote_service.target={\"promote\":false,\"service\":\"registry\",\"commit\":\"-\",\"infra_repo\":\"o/infrastructure\",\"reason\":\"not merged\"}" \
-  --answer "$A.released>$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}" --answer "$A.released={\"released\":false,\"summary\":\"s\"}" --answer "$A.promoted={\"handled\":true}"
+  --answer "$A.released>$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}" --answer "$A.released={\"released\":false,\"summary\":\"s\"}" --answer "$A.promoted={\"handled\":true,\"promoted\":false,\"result\":\"-\"}"
+# A blocked promotion is reported in the final result; the merge stands.
+expect "a blocked promotion is reported and the merge stands" \
+  'result: Return: blocked: develop of registry' --entry "$A" --input line=- \
+  --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
+  --answer "$CPS_S" --answer "$A.children>$A/update_base_children.run={\"started\":true}" \
+  --answer "$A.children={\"started\":true}" --answer "$A.released={\"released\":true,\"summary\":\"s\"}" \
+  --answer "$A.promoted={\"handled\":true,\"promoted\":false,\"result\":\"Return: blocked: develop of registry does not hold $SHA.\"}"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
 # open sibling PR does not move; no fitting transition comments and stops.
 U=merge_commit/merge/after_merge/update_ticket
@@ -993,6 +1000,12 @@ if grep -q '"code-freeze": "\*"' package.json; then
   echo "ok   code-freeze is a peer dependency at any version"
 else
   echo "FAIL code-freeze is a peer dependency at any version"; fail=1
+fi
+# The production-promotion hand-off needs its peer declared at any version.
+if grep -q '"production-promotion": "\*"' package.json; then
+  echo "ok   production-promotion is a peer dependency at any version"
+else
+  echo "FAIL production-promotion is a peer dependency at any version"; fail=1
 fi
 # A refused merge is never retried: the claim is released, then the owner is
 # asked one question with the merge order. A GitHub refusal from the merge
