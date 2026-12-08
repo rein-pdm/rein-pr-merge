@@ -75,7 +75,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 
 ## Promotion
 
-After a merge into `develop`, a FidesLayer deployable service goes on to production. pr-merge starts the `production-promotion` program for the merge commit, with the service repo, the commit and the `<owner>/infrastructure` repo. It does this only when the repo's develop digests file pins the service. Any other merge, such as one into another branch or of a repo with no deployed image, says no promotion and stops there. It runs last, after the claim release and the docs refresh, so a long promotion never delays them. The merge stands whatever the promotion answers. A blocked promotion is reported, never undone. The check is `scripts/promotion-target.sh`, and a gh error there means no promotion, never a failed merge.
+After a merge into `develop`, a FidesLayer deployable service goes on to production, and the merge itself starts that promotion. pr-merge hands the merge commit to the `production-promotion` program, with the service repo, the commit and the `<owner>/infrastructure` repo, and waits for its return. No second request is needed. It does this only when the repo's develop digests file pins the service. Any other merge, such as one into another branch or of a repo with no deployed image, says no promotion and stops there. The promotion runs last, after the claim release and the docs refresh, so it never delays them. The merge stands whatever the promotion answers. A blocked promotion is reported in the merge result, with its return text, and is never undone. The check is `scripts/promotion-target.sh`, and a gh error there means no promotion, never a failed merge.
 
 ## Results
 
