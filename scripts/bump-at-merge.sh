@@ -56,8 +56,10 @@ if ! pr="$(gh pr view "$url" --json baseRefName,headRefName,headRefOid,isCrossRe
 fi
 base_ref="$(jq -r .baseRefName <<<"$pr")"
 head_ref="$(jq -r .headRefName <<<"$pr")"
-if [[ "$(jq -r .isCrossRepository <<<"$pr")" == true ]]; then
-  say blocked "a fork PR cannot take the bump commit"
+# Only the default branch takes a merge (merge-gated.sh): another base is left to it.
+default_ref="$(gh repo view "$owner/$repo" --json defaultBranchRef --jq .defaultBranchRef.name 2>"$tmp/err")" || fail "cannot read the default branch"
+if [[ "$base_ref" != "$default_ref" ]]; then
+  say none "-"
   exit 0
 fi
 if [[ "$(jq -r .headRefOid <<<"$pr")" != "$sha" ]]; then
@@ -104,9 +106,15 @@ if [[ "$(jq -r .version "$tmp/head.json")" != "$new_ver" ]]; then
   exit 0
 fi
 
-checks="$(gh pr checks "$url" --json name 2>/dev/null)" || checks="[]"
-if [[ "$(jq 'length' <<<"${checks:-[]}" 2>/dev/null || echo 0)" != 0 ]]; then
-  say blocked "a repo with checks keeps the bump of the code step: the bump commit would wait for them"
+# A repo with CI keeps its merge as before: a bump commit would wait for its checks.
+ci="$(bash "$(dirname "$0")/has-ci.sh" "$url" 2>"$tmp/err")"
+case "$ci" in
+  true) say none "-"; exit 0 ;;
+  false) ;;
+  *) fail "cannot tell whether the repo has CI" ;;
+esac
+if [[ "$(jq -r .isCrossRepository <<<"$pr")" == true ]]; then
+  say blocked "a fork PR cannot take the bump commit"
   exit 0
 fi
 
