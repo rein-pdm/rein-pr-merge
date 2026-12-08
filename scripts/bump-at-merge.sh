@@ -89,7 +89,8 @@ jq -r .content <<<"$head_json" | base64 -d >"$tmp/head.json" 2>"$tmp/err" || fai
 base_ver="$(jq -r .version "$tmp/base.json" 2>"$tmp/err")" || fail "base package.json is not JSON"
 head_ver="$(jq -r .version "$tmp/head.json" 2>"$tmp/err")" || fail "head package.json is not JSON"
 
-decision="$(rule "$head_ver" "$base_ver")" || { say blocked "a version is not plain X.Y.Z"; exit 0; }
+# A version that is not plain X.Y.Z is left alone: the merge goes as before.
+decision="$(rule "$head_ver" "$base_ver")" || { say none "-"; exit 0; }
 if [[ "$decision" == none ]]; then
   say none "-"
   exit 0
@@ -100,7 +101,8 @@ new_ver="${decision#bump }"
 # JSON now reads the new version; the sed keeps every other byte.
 ln="$(grep -n -m1 -E '^[[:space:]]*"version"[[:space:]]*:' "$tmp/head.json" | cut -d: -f1)"
 [[ -n "$ln" ]] || { say blocked "the head package.json has no version line"; exit 0; }
-sed -i "${ln}s/\"version\"\([[:space:]]*:[[:space:]]*\)\"${head_ver}\"/\"version\"\1\"${new_ver}\"/" "$tmp/head.json"
+old_re="${head_ver//./\\.}"
+sed -i "${ln}s/\"version\"\([[:space:]]*:[[:space:]]*\)\"${old_re}\"/\"version\"\1\"${new_ver}\"/" "$tmp/head.json"
 if [[ "$(jq -r .version "$tmp/head.json")" != "$new_ver" ]]; then
   say blocked "the version line did not change"
   exit 0
