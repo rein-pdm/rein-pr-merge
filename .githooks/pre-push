@@ -24,6 +24,7 @@ scripts/retry-transient.sh scripts/sabotage-squash-haiku.sh || exit 1
 scripts/retry-transient.sh scripts/test-check-callers.sh || exit 1
 scripts/retry-transient.sh scripts/test-release-rein-program.sh || exit 1
 scripts/retry-transient.sh scripts/test-pin-readme.sh || exit 1
+scripts/retry-transient.sh scripts/test-readme-pin-version.sh || exit 1
 scripts/retry-transient.sh scripts/test-merge-text.sh || exit 1
 scripts/retry-transient.sh scripts/test-package-ships.sh || exit 1
 scripts/retry-transient.sh scripts/test-retry-transient.sh || exit 1

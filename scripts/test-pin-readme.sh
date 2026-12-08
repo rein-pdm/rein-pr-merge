@@ -82,6 +82,8 @@ printf '# r\n\nChanged after the first read.\n\nInstall: `rein install -g github
 sed 's/#v0.1.0/#v0.2.0/' "$tmp/changed.md" >"$tmp/changed-expected.md"
 printf '# r\n\nInstall: rein install -g github:O/R#v0.1.0\n' >"$tmp/upper.md"
 printf '# r\n\nInstall: `rein install -g github:o/r#v0.3.0`\n' >"$tmp/newer.md"
+# The install line of issue 548: the quoted name and the git+https URL.
+printf '# r\n\nInstall: rein install -g "pr-handling@git+https://github.com/O/R.git#v0.1.0"\n' >"$tmp/gitform.md"
 
 URL=https://github.com/o/r/pull/7
 
@@ -358,6 +360,13 @@ if grep -q -F 'github:O/R#v0.2.0' "$tmp/log.readme"; then
   echo "ok   the repo part matches in any case"
 else
   echo "FAIL the repo part matches in any case"; fail=1
+fi
+check "a git+https pin is moved" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_README_FILE="$tmp/gitform.md"
+if grep -q -F 'pr-handling@git+https://github.com/O/R.git#v0.2.0"' "$tmp/log.readme"; then
+  echo "ok   the git+https pin names the new tag"
+else
+  echo "FAIL the git+https pin names the new tag"; fail=1
 fi
 check "a pin is opened as a PR" 'opened https://github.com/o/r/pull/91' 0 "$URL" \
   v0.2.0

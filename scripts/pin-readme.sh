@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Open a PR that moves the README install pin of a Rein program to the tag its
-# release made. The pin is the line `rein install -g github:<owner>/<repo>#v...`
-# in README.md of the default branch. A repo with no rein.json (not a Rein
+# release made. The pin is the install line of README.md on the default branch,
+# in either form: `rein install -g github:<owner>/<repo>#v...`, or
+# `rein install -g "<name>@git+https://github.com/<owner>/<repo>(.git)#v..."`. A repo with no rein.json (not a Rein
 # program) has only its `cargo install --git https://github.com/<owner>/<repo>
 # ... --tag v...` line moved. Only that tag changes; package.json does not.
 # An open pin PR (head branch docs/pin-*) is updated instead of opening another,
@@ -76,8 +77,9 @@ readme_sha="$(sed -n 2p <<<"$info")"
 
 # Prints the tag of the first pin of README file $1 that differs from $tag, else
 # the tag of the first pin, else nothing. When a pin names another tag, writes
-# file $2 with the pins of that repo moved to $tag: the install line (pins all),
-# and the cargo install line with --git and --tag in either order.
+# file $2 with the pins of that repo moved to $tag: the install line in the
+# github: form and in the quoted git+https form (pins all), and the cargo install
+# line with --git and --tag in either order.
 # The repo part matches in any case; the tag is [0-9A-Za-z.+-] and never ends
 # with a dot.
 # shortcut: a cargo install line is matched per line, so a multi-line cargo command
@@ -95,6 +97,8 @@ rewrite_pin() {
     if (mode === "all") {
       const pat = new RegExp(esc("rein install -g github:") + word(repo) + "#(" + ver + ")", "g");
       body = body.replace(pat, (s, t) => { found.push(t); return s.slice(0, s.length - t.length) + tag; });
+      const gitPat = new RegExp(esc("rein install -g \"") + "[^\"@\\s]+@git\\+https://github\\.com/" + word(repo) + "(?:\\.git)?#(" + ver + ")(?=[\"\\s]|$)", "g");
+      body = body.replace(gitPat, (s, t) => { found.push(t); return s.slice(0, s.length - t.length) + tag; });
     }
     const git = new RegExp("--git\\s+https://github\\.com/" + word(repo) + "(?:\\.git)?(?![\\w.-])");
     const cargoTag = new RegExp("(--tag[ =])(" + ver + ")");
