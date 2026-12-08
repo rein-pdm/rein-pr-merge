@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Bump the patch version of a PR at merge when the PR does not raise it, so each
-# merge to the default branch carries a new version.
+# merge to the default branch carries a new version. The bump commit also moves
+# the README install pin of the repo to the new version (readme-pin-version.sh),
+# so the pin names the tag that the merge makes.
 # Usage: bump-at-merge.sh --rule <head-version> <base-version>
 #        bump-at-merge.sh <pr-url | owner/repo#N> <checked-sha>
 # Rule mode prints one line: none when the head is greater than the base, else
@@ -120,15 +122,39 @@ if [[ "$(jq -r .isCrossRepository <<<"$pr")" == true ]]; then
   exit 0
 fi
 
-blob_sha="$(jq -r .sha <<<"$head_json")"
-content="$(base64 -w0 "$tmp/head.json")"
-if ! commit="$(gh api -X PUT "repos/$owner/$repo/contents/package.json" \
-  -f message="chore: bump version at merge ($new_ver)" \
-  -f content="$content" \
-  -f branch="$head_ref" \
-  -f sha="$blob_sha" \
-  --jq .commit.sha 2>"$tmp/err")" || [[ -z "$commit" ]]; then
+# The README install pin of this repo moves to the new version in the same commit.
+# A README with no pin of the repo, or no README, leaves the pin alone.
+pin=none
+if readme_json="$(gh api "repos/$owner/$repo/readme?ref=$sha" 2>"$tmp/err")"; then
+  rpath="$(jq -r .path <<<"$readme_json")"
+  jq -r .content <<<"$readme_json" | base64 -d >"$tmp/readme.md" 2>"$tmp/err" ||
+    fail "cannot decode the README"
+  pin="$(bash "$(dirname "$0")/readme-pin-version.sh" "$owner/$repo" "$new_ver" "$tmp/readme.md")" ||
+    fail "cannot rewrite the README pin"
+elif ! grep -q 'HTTP 404' "$tmp/err"; then
+  fail "cannot read the README at the head"
+fi
+# One commit on top of the checked head holds both files; the branch moves
+# forward only (a PATCH without force), so a branch that moved is refused.
+base_tree="$(gh api "repos/$owner/$repo/git/commits/$sha" --jq .tree.sha 2>"$tmp/err")" ||
+  fail "cannot read the head tree"
+if [[ "$pin" == changed ]]; then
+  tree_json="$(jq -n --arg base "$base_tree" --arg rp "$rpath" --rawfile pkg "$tmp/head.json" --rawfile rd "$tmp/readme.md" \
+    '{base_tree: $base, tree: [{path: "package.json", mode: "100644", type: "blob", content: $pkg}, {path: $rp, mode: "100644", type: "blob", content: $rd}]}')"
+else
+  tree_json="$(jq -n --arg base "$base_tree" --rawfile pkg "$tmp/head.json" \
+    '{base_tree: $base, tree: [{path: "package.json", mode: "100644", type: "blob", content: $pkg}]}')"
+fi
+if ! tree="$(gh api -X POST "repos/$owner/$repo/git/trees" --input - <<<"$tree_json" --jq .sha 2>"$tmp/err")" || [[ -z "$tree" ]]; then
+  fail "the bump tree failed"
+fi
+commit_json="$(jq -n --arg m "chore: bump version at merge ($new_ver)" --arg t "$tree" --arg p "$sha" \
+  '{message: $m, tree: $t, parents: [$p]}')"
+if ! commit="$(gh api -X POST "repos/$owner/$repo/git/commits" --input - <<<"$commit_json" --jq .sha 2>"$tmp/err")" || [[ -z "$commit" ]]; then
   fail "the bump commit failed"
+fi
+if ! gh api -X PATCH "repos/$owner/$repo/git/refs/heads/$head_ref" -f sha="$commit" -F force=false >/dev/null 2>"$tmp/err"; then
+  fail "the branch did not take the bump commit"
 fi
 parent="$(gh api "repos/$owner/$repo/commits/$commit" --jq '.parents[0].sha' 2>/dev/null)"
 if [[ "$parent" != "$sha" ]]; then
