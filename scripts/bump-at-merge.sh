@@ -51,11 +51,15 @@ trap 'rm -rf "$tmp"' EXIT
 # Print a blocked answer, with the first line of the error, and stop.
 fail() { say blocked "$1: $(head -n1 "$tmp/err" 2>/dev/null)"; exit 0; }
 
-if ! pr="$(gh pr view "$url" --json baseRefName,headRefName,headRefOid 2>"$tmp/err")"; then
+if ! pr="$(gh pr view "$url" --json baseRefName,headRefName,headRefOid,isCrossRepository 2>"$tmp/err")"; then
   fail "gh pr view failed"
 fi
 base_ref="$(jq -r .baseRefName <<<"$pr")"
 head_ref="$(jq -r .headRefName <<<"$pr")"
+if [[ "$(jq -r .isCrossRepository <<<"$pr")" == true ]]; then
+  say blocked "a fork PR cannot take the bump commit"
+  exit 0
+fi
 if [[ "$(jq -r .headRefOid <<<"$pr")" != "$sha" ]]; then
   say blocked "head moved"
   exit 0
@@ -70,7 +74,13 @@ if ! head_json="$(read_file "$sha")"; then
   fi
   fail "cannot read package.json at the head"
 fi
-base_json="$(read_file "$base_ref")" || fail "cannot read package.json at the base"
+if ! base_json="$(read_file "$base_ref")"; then
+  if grep -q 'HTTP 404' "$tmp/err"; then
+    say none "-"
+    exit 0
+  fi
+  fail "cannot read package.json at the base"
+fi
 
 jq -r .content <<<"$base_json" | base64 -d >"$tmp/base.json" 2>"$tmp/err" || fail "cannot decode the base package.json"
 jq -r .content <<<"$head_json" | base64 -d >"$tmp/head.json" 2>"$tmp/err" || fail "cannot decode the head package.json"
@@ -94,6 +104,12 @@ if [[ "$(jq -r .version "$tmp/head.json")" != "$new_ver" ]]; then
   exit 0
 fi
 
+checks="$(gh pr checks "$url" --json name 2>/dev/null)" || checks="[]"
+if [[ "$(jq 'length' <<<"${checks:-[]}" 2>/dev/null || echo 0)" != 0 ]]; then
+  say blocked "a repo with checks keeps the bump of the code step: the bump commit would wait for them"
+  exit 0
+fi
+
 blob_sha="$(jq -r .sha <<<"$head_json")"
 content="$(base64 -w0 "$tmp/head.json")"
 if ! commit="$(gh api -X PUT "repos/$owner/$repo/contents/package.json" \
@@ -103,5 +119,10 @@ if ! commit="$(gh api -X PUT "repos/$owner/$repo/contents/package.json" \
   -f sha="$blob_sha" \
   --jq .commit.sha 2>"$tmp/err")" || [[ -z "$commit" ]]; then
   fail "the bump commit failed"
+fi
+parent="$(gh api "repos/$owner/$repo/commits/$commit" --jq '.parents[0].sha' 2>/dev/null)"
+if [[ "$parent" != "$sha" ]]; then
+  say blocked "the bump commit $commit is not on the checked head $sha"
+  exit 0
 fi
 jq -cn --arg s "$commit" '{result: "bumped", sha: $s, reason: "-"}'
