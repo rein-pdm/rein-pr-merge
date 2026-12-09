@@ -22,7 +22,9 @@ if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
   exit 2
 fi
 skip="${2:-}"
-if [[ -n "$skip" && ! "$skip" =~ ^[0-9]+([ ,]+[0-9]+)*$ ]]; then
+# Up to 9 digits per number: a longer one would overflow the arithmetic below.
+skip_re='^[ ,]*[0-9]{1,9}([ ,]+[0-9]{1,9})*[ ,]*$'
+if [[ -n "$skip" && ! "$skip" =~ $skip_re ]]; then
   echo "usage: update-base-children.sh <pr-url | owner/repo#N> [skip numbers]" >&2
   exit 2
 fi

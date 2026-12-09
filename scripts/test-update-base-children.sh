@@ -121,6 +121,11 @@ SKIP=05 run "$PR"
 has "a leading zero in the list matches the PR" 'skipped: #5 listed'
 no_call "a leading-zero entry gets no update call" 'pulls/5/update-branch'
 no_call "a leading-zero entry is never read" 'pulls/5 --jq .mergeable'
+SKIP="5," run "$PR"
+has "a trailing separator in the list still skips 5" 'skipped: #5 listed'
+SKIP=12345678901 run "$PR"
+if [ "$code" = 2 ]; then echo "ok   a number over 9 digits exits 2"
+else echo "FAIL long number: exit $code"; fail=1; fi
 SKIP=abc run "$PR"
 if [ "$code" = 2 ] && [ "${out#*usage: update-base-children.sh}" != "$out" ]; then
   echo "ok   a bad skip entry exits 2 with usage"
