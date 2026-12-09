@@ -304,10 +304,13 @@ if [ -n "$m" ] && [ -n "$p" ] && [ "$m" -lt "$p" ]; then
 else
   echo "FAIL the merge comes before the pin commit"; fail=1
 fi
-check "a reused pin branch that conflicts with the default branch fails" \
-  'failed: pin branch conflicts with main' 0 "$URL" v0.2.0 FAKE_BRANCH=exists \
+# A stale reused pin branch (no PR) that conflicts with the default branch is reset.
+check "a stale reused pin branch that conflicts with the default branch is reset" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_BRANCH=exists \
   FAKE_MERGE=conflict
-no_put "a conflicting pin branch gets no pin commit"
+logged "the stale pin branch is deleted" '-X DELETE repos/o/r/git/refs/heads/docs/pin-v0.2.0'
+logged "the reset pin branch is made from the default branch" '-X POST repos/o/r/git/refs'
+logged "the pin is committed on the reset branch" '-X PUT repos/o/r/contents/README.md'
 check "a failed merge into a reused pin branch fails" \
   'failed: merge main into docs/pin-v0.2.0' 0 "$URL" v0.2.0 FAKE_BRANCH=exists \
   FAKE_MERGE=error
