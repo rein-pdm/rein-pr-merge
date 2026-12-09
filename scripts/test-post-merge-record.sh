@@ -58,6 +58,8 @@ run() {
     echo "FAIL $name: state $got_state (want $want_state), posts $got_posts (want $want_posts), records $got_records (want $want_records)"
     fail=1
   fi
+  # bash 3.2 (macOS) keeps a VAR=x set before a function call: clear them.
+  unset SEED REF
 }
 
 run "a clean post is posted once" posted 1 1 FAKE_POST=ok

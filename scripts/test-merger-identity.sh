@@ -63,7 +63,7 @@ for pair in "PR_MERGE_AGENT Agent" "PR_MERGE_MODEL Model" "PR_MERGE_SESSION Sess
     echo "ok   a newline in $var prints no injected line"
   fi
   has "a newline in $var prints unverified" "Merged-By-$key: unverified"
-  [ "$(printf '%s\n' "$out" | wc -l)" = 5 ] || { echo "FAIL a newline in $var: not five lines"; fail=1; }
+  [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 5 ] || { echo "FAIL a newline in $var: not five lines"; fail=1; }
 done
 
 out=$(ident PR_MERGE_MODEL='a: b')
