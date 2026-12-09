@@ -62,4 +62,5 @@ if grep -q '"path": "README.md"' "$tmp/log.tree"; then echo "FAIL a README with 
 printf '{"name": "r", "version": "0.70.53"}\n' >"$tmp/oneline.json"
 out=$(FAKE_CI=true run "$tmp/nopin.md" "$tmp/oneline.json")
 case "$out" in *'"result":"none"'*) echo "ok   a repo with CI answers none before the edit";; *) echo "FAIL a repo with CI answers none: $out"; fail=1;; esac
+if grep -qE 'git/(trees|commits|refs)' "$tmp/log"; then echo "FAIL a repo with CI makes a write call"; fail=1; else echo "ok   a repo with CI makes no write call"; fi
 exit $fail
