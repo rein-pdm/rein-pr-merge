@@ -6,7 +6,9 @@
 # program) has only its `cargo install --git https://github.com/<owner>/<repo>
 # ... --tag v...` line moved. Only that tag changes; package.json does not.
 # An open pin PR (head branch docs/pin-*) is updated instead of opening another,
-# only to a newer tag; its title and body then name the new tag.
+# only to a newer tag; its title and body then name the new tag. A reused pin
+# branch with no PR is stale: when it conflicts with the default branch it is
+# reset from the default branch, then pinned.
 # Usage: pin-readme.sh <pr-url | owner/repo#N> <tag>
 # Prints one result line and exits 0. Its first word is opened, updated, skipped
 # or failed:
@@ -15,6 +17,7 @@
 #   skipped: pin PR open <url> | skipped: pin PR closed <url> |
 #     skipped: pin PR merged <url>
 #   failed: pin branch conflicts with <default> | failed: <reason>
+# (The conflict failure is for a pin branch that has an open PR.)
 # A usage error prints usage and exits 2. A failed README commit deletes the
 # branch this run made. A failed PR open leaves its branch: the next run commits
 # the pin to that branch when its README lacks the tag, then opens the PR. A
@@ -39,6 +42,7 @@ repo="${url#https://github.com/}"
 repo="${repo%/pull/*}"
 tag="$2"
 branch="docs/pin-$tag"
+reuse=no
 
 if ! default="$(gh api "repos/$repo" --jq .default_branch 2>"$errs")"; then
   echo "failed: read repo: $(tr '\n' ' ' <"$errs")"
@@ -157,10 +161,28 @@ put_readme() {
   put_readme_once "$tmp/retry-new.md" "$retry_sha"
 }
 
-# Merges the default branch into $branch. Exits 0 after a failed line.
+# Resets the stale pin branch $branch to the default branch head. Only called
+# for a branch with no PR, so no PR loses its commits. Exits 0 after a failed line.
+reset_branch() {
+  gh api -X DELETE "repos/$repo/git/refs/heads/$branch" >/dev/null 2>"$errs" ||
+    { echo "failed: reset $branch: $(tr '\n' ' ' <"$errs")"; exit 0; }
+  local head
+  head="$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha 2>"$errs")" ||
+    { echo "failed: read $default: $(tr '\n' ' ' <"$errs")"; exit 0; }
+  gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" -f "sha=$head" \
+    >/dev/null 2>"$errs" ||
+    { echo "failed: create $branch: $(tr '\n' ' ' <"$errs")"; exit 0; }
+}
+
+# Merges the default branch into $branch. A 409 on a stale reused branch resets
+# it instead. Exits 0 after a failed line.
 merge_default() {
   if ! gh api -X POST "repos/$repo/merges" -f "base=$branch" -f "head=$default" \
     >/dev/null 2>"$errs"; then
+    if grep -q 'HTTP 409' "$errs" && [[ "$reuse" == yes ]]; then
+      reset_branch
+      return 0
+    fi
     if grep -q 'HTTP 409' "$errs"; then
       echo "failed: pin branch conflicts with $default"
     else
@@ -252,6 +274,7 @@ if [[ "$existing" == yes ]]; then
     exit 0
   fi
   # No PR from the branch: the default branch comes in first, then the pin.
+  reuse=yes
   merge_default
   # The pin must be on the branch before its PR opens.
   read_branch_pin
