@@ -36,8 +36,13 @@ interface Started {
 }
 
 interface Promoted {
-  /** Was the production promotion started, or none was due? */
+  /** Was the production promotion run, or none was due? */
   handled: boolean;
+  /** Did the promotion end without a block? True unless its return starts
+   * with "Return: blocked". False when none was due. */
+  promoted: boolean;
+  /** The return text of the promotion, copied verbatim, or -. */
+  result: string;
 }
 
 interface Worktree {
@@ -94,6 +99,7 @@ export default async function afterMerge({ pr, release, line }: Input) {
   const promoted: Promoted = await promoteService(pr=pr);
 
   return `Return: merged ${pr}. Release step answered ${release}. Ticket
-    status: ${ticket.status}. ${released.summary} The production promotion
-    step is done. Say so in your result.`;
+    status: ${ticket.status}. ${released.summary} Production promotion
+    result: ${promoted.result}. A blocked promotion is reported, never undone.
+    Say so in your result.`;
 }
