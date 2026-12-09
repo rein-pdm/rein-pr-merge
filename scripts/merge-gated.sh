@@ -122,6 +122,8 @@ fi
 # here: scripts/retarget-pr.sh points it at the default branch first. The one
 # exception is a production promotion: a release/promote-* branch of this repo
 # (not a fork) into main or master.
+# Lower case without ${x,,}: macOS ships bash 3.2, which lacks it.
+lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
 repo="$(sed -E 's#^https://github\.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")"
 base="$(gh pr view "$url" --json baseRefName --jq .baseRefName)"
 default="$(gh repo view "$repo" --json defaultBranchRef --jq .defaultBranchRef.name)"
@@ -130,7 +132,7 @@ if [[ "$base" != "$default" ]]; then
     --json headRefName,headRepository,headRepositoryOwner \
     --jq '[.headRefName, (.headRepositoryOwner.login // ""), (.headRepository.name // "")] | join(" ")')"
   if [[ "$head_ref" =~ ^release/promote- && ("$base" == main || "$base" == master) ]] &&
-    [[ "${head_owner,,}/${head_name,,}" == "${repo,,}" ]]; then
+    [[ "$(lower "$head_owner")/$(lower "$head_name")" == "$(lower "$repo")" ]]; then
     echo "promotion: merging $head_ref into $base" >&2
   else
     echo "refused: base $base is not the default branch $default; retarget the PR to $default first (scripts/retarget-pr.sh)"

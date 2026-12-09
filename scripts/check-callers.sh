@@ -53,7 +53,8 @@ for top in "$dir"/*/; do
   fi
 done
 
-for caller in "${callers[@]}"; do
+# ${a[@]+...}: bash 3.2 (macOS) calls an empty array unbound under set -u.
+for caller in ${callers[@]+"${callers[@]}"}; do
   # The name is "name", or "@scope/name" for a scoped caller.
   rel="${caller#"$dir"/}"
   name="${rel%/}"

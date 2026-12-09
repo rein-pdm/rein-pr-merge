@@ -10,7 +10,7 @@ if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
   exit 2
 fi
 
-pr_handling="$(readlink -f "${REIN_PR_HANDLING_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-handling}")"
+pr_handling="$(readlink -f "${REIN_PR_HANDLING_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-handling}" 2>/dev/null || printf %s "${REIN_PR_HANDLING_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-handling}")"
 if [[ ! -f "$pr_handling/scripts/has-ci.sh" ]]; then
   echo "has-ci.sh: pr-handling is not installed at $pr_handling" >&2
   exit 1
