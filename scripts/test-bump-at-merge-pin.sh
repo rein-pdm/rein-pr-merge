@@ -27,15 +27,23 @@ case "$*" in
 esac
 STUB
 cat >"$tmp/pr/scripts/has-ci.sh" <<'STUB'
-echo false
+echo "${FAKE_CI:-false}"
 STUB
-chmod +x "$tmp/bin/gh"
+# A sed that refuses -i, as BSD sed on macOS fails the GNU form: the edit must
+# not need it, so this check fails on Linux too when sed -i comes back.
+real_sed=$(command -v sed)
+cat >"$tmp/bin/sed" <<STUB
+#!/bin/sh
+case "\$1" in -i*) echo "sed -i is not portable" >&2; exit 1 ;; esac
+exec "$real_sed" "\$@"
+STUB
+chmod +x "$tmp/bin/gh" "$tmp/bin/sed"
 printf '{\n  "version": "0.70.53"\n}\n' >"$tmp/pkg.json"
 printf '# r\n\nInstall: rein install -g "pr-handling@git+https://github.com/o/r.git#v0.70.53"\n' >"$tmp/pin.md"
 printf '# r\n\nNo install line here.\n' >"$tmp/nopin.md"
-run() { # <readme file> ; prints the bump answer, the log is in $tmp/log
+run() { # <readme file> [head package.json] ; prints the bump answer, the log is in $tmp/log
   : >"$tmp/log"; rm -f "$tmp/log.tree" "$tmp/log.commit"
-  env PATH="$tmp/bin:$PATH" LOG="$tmp/log" SHA="$SHA" FAKE_HEAD_PKG="$tmp/pkg.json" FAKE_README="$1" \
+  env PATH="$tmp/bin:$PATH" LOG="$tmp/log" SHA="$SHA" FAKE_HEAD_PKG="${2:-$tmp/pkg.json}" FAKE_README="$1" \
     REIN_PR_HANDLING_DIR="$tmp/pr" sh -c 'bash scripts/bump-at-merge.sh https://github.com/o/r/pull/7 "$SHA"' 2>/dev/null
 }
 out=$(run "$tmp/pin.md")
@@ -49,4 +57,9 @@ if grep -q 'git/refs/heads/feat' "$tmp/log" && grep -q 'force=false' "$tmp/log";
 out=$(run "$tmp/nopin.md")
 case "$out" in *'"result":"bumped"'*) ;; *) echo "FAIL a README with no pin still bumps: $out"; fail=1 ;; esac
 if grep -q '"path": "README.md"' "$tmp/log.tree"; then echo "FAIL a README with no pin is not in the tree"; fail=1; else echo "ok   a README with no pin is left out of the tree"; fi
+# A repo with CI answers none before the edit, even when the version is not on
+# a line of its own, so the edit cannot block its merge.
+printf '{"name": "r", "version": "0.70.53"}\n' >"$tmp/oneline.json"
+out=$(FAKE_CI=true run "$tmp/nopin.md" "$tmp/oneline.json")
+case "$out" in *'"result":"none"'*) echo "ok   a repo with CI answers none before the edit";; *) echo "FAIL a repo with CI answers none: $out"; fail=1;; esac
 exit $fail
