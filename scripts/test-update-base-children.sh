@@ -63,7 +63,7 @@ run() {
     FAKE_ROWS="$ROWS" FAKE_LIST_FAIL=false UPDATE_BASE_CHILDREN_WORKER=1 \
     UPDATE_BASE_CHILDREN_WAIT=0 FIX="$tmp" REIN_SESSION_ID= \
     CLAUDE_SESSION_ID= CLAUDE_CODE_SESSION_ID= "$@" \
-    bash scripts/update-base-children.sh "$url" 2>&1)
+    bash scripts/update-base-children.sh "$url" "${SKIP-}" 2>&1)
   code=$?
 }
 # has <name> <text>: the last output holds the text.
@@ -87,7 +87,7 @@ has "a PR that is not merged is skipped" 'skipped: not merged'
 no_call "a PR that is not merged updates no branch" update-branch
 run "$PR"
 has "a clean child is updated" 'updated: #5'
-has "a child with conflicts is skipped" 'skipped: #6 conflicts'
+has "a child with conflicts is reported as a conflict" 'conflict: #6'
 has "a child whose mergeable stays null is skipped" 'skipped: #8 unknown mergeable'
 has "a child of another author is skipped" 'skipped: #9 other author'
 has "a refused update is logged and the run goes on" 'failed: #10'
@@ -105,6 +105,32 @@ if [ "$code" = 0 ]; then echo "ok   a failed child never fails the run"
 else echo "FAIL exit $code"; fail=1; fi
 run "$PR" FAKE_LIST_FAIL=true
 has "a failed list call is named in the log" 'failed: error at line'
+
+
+# The skip list: each listed PR is skipped with no read and no update.
+SKIP=5 run "$PR"
+has "a listed child is skipped" 'skipped: #5 listed'
+no_call "a listed child gets no update call" 'pulls/5/update-branch'
+no_call "a listed child is never read" 'pulls/5 --jq .mergeable'
+has "a listed run still logs a refused child" 'failed: #10'
+SKIP="6, 9" run "$PR"
+has "a comma and space list skips 6" 'skipped: #6 listed'
+has "a comma and space list skips 9" 'skipped: #9 listed'
+has "the list keeps the other children" 'updated: #5'
+SKIP=05 run "$PR"
+has "a leading zero in the list matches the PR" 'skipped: #5 listed'
+no_call "a leading-zero entry gets no update call" 'pulls/5/update-branch'
+no_call "a leading-zero entry is never read" 'pulls/5 --jq .mergeable'
+SKIP="5," run "$PR"
+has "a trailing separator in the list still skips 5" 'skipped: #5 listed'
+SKIP=12345678901 run "$PR"
+if [ "$code" = 2 ]; then echo "ok   a number over 9 digits exits 2"
+else echo "FAIL long number: exit $code"; fail=1; fi
+SKIP=abc run "$PR"
+if [ "$code" = 2 ] && [ "${out#*usage: update-base-children.sh}" != "$out" ]; then
+  echo "ok   a bad skip entry exits 2 with usage"
+else echo "FAIL bad skip entry: exit $code, got: $out"; fail=1; fi
+unset SKIP
 
 # claims <child> <json array of comment bodies>: the comments of a child.
 claims() { printf '%s' "$2" >"$tmp/comments-$1"; }

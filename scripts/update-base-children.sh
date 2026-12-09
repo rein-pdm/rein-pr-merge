@@ -2,10 +2,12 @@
 # Fire and forget: after a merge, update every open PR whose base is the
 # branch the merged PR went into, when that PR has no conflicts and its author
 # is the gh account or a trusted author (own-pr.sh, trusted-author.sh).
-# Usage: update-base-children.sh <pr-url | owner/repo#N>
+# Usage: update-base-children.sh <pr-url | owner/repo#N> [skip numbers]
+# The optional skip list holds PR numbers, separated by commas or spaces. Each
+# listed PR is skipped without a read or an update.
 # Prints one line, "started: log <path>", and returns at once. The work runs
 # detached and writes one line per PR to the log:
-#   updated: #N | skipped: #N conflicts | skipped: #N unknown mergeable
+#   updated: #N | conflict: #N | skipped: #N listed | skipped: #N unknown mergeable
 #   skipped: #N other author | skipped: #N claimed (another session holds it)
 #   skipped: #N claim unreadable | skipped: #N fork head
 #   skipped: #N default branch unreadable
@@ -16,8 +18,21 @@ set -euo pipefail
 
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
-  echo "usage: update-base-children.sh <pr-url | owner/repo#N>" >&2
+  echo "usage: update-base-children.sh <pr-url | owner/repo#N> [skip numbers]" >&2
   exit 2
+fi
+skip="${2:-}"
+# Up to 9 digits per number: a longer one would overflow the arithmetic below.
+skip_re='^[ ,]*[0-9]{1,9}([ ,]+[0-9]{1,9})*[ ,]*$'
+if [[ -n "$skip" && ! "$skip" =~ $skip_re ]]; then
+  echo "usage: update-base-children.sh <pr-url | owner/repo#N> [skip numbers]" >&2
+  exit 2
+fi
+if [[ -n "$skip" ]]; then
+  read -ra skip_nums <<<"${skip//,/ }"
+  # Strip leading zeros so an entry such as "05" matches PR 5.
+  for i in "${!skip_nums[@]}"; do skip_nums[$i]=$((10#${skip_nums[$i]})); done
+  skip="${skip_nums[*]:-}"
 fi
 
 if [[ "${UPDATE_BASE_CHILDREN_WORKER:-}" != 1 ]]; then
@@ -25,7 +40,7 @@ if [[ "${UPDATE_BASE_CHILDREN_WORKER:-}" != 1 ]]; then
   find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'update-base-children.*' -mtime +7 \
     -delete 2>/dev/null || true
   log="$(mktemp "${TMPDIR:-/tmp}/update-base-children.XXXXXX")"
-  UPDATE_BASE_CHILDREN_WORKER=1 nohup setsid bash "$0" "$url" \
+  UPDATE_BASE_CHILDREN_WORKER=1 nohup setsid bash "$0" "$url" "$skip" \
     >"$log" 2>&1 </dev/null &
   echo "started: log $log"
   exit 0
@@ -72,6 +87,10 @@ default="$(gh api "repos/$repo" --jq .default_branch 2>/dev/null || true)"
 while IFS=$'\t' read -r child child_base child_head child_head_repo; do
   [[ -n "$child" && "$child_base" == "$base" ]] || continue
   child_url="https://github.com/$repo/pull/$child"
+  if [[ " $skip " == *" $child "* ]]; then
+    echo "skipped: #$child listed"
+    continue
+  fi
   # Never push to another account's branch, unless its author is trusted.
   if [[ "$("$dir/own-pr.sh" "$child_url")" != true &&
     "$("$dir/trusted-author.sh" "$child_url" || true)" != true ]]; then
@@ -111,7 +130,7 @@ while IFS=$'\t' read -r child child_base child_head child_head_repo; do
     continue
   fi
   if [[ "$mergeable" == false ]]; then
-    echo "skipped: #$child conflicts"
+    echo "conflict: #$child"
     continue
   fi
   # Another session's active claim means it is reviewing this PR now. It is
