@@ -4,8 +4,8 @@
 # belong to a live session.
 # Usage: remove-merged-worktree.sh <pr-url | owner/repo#N> [clone-path]
 # The clones searched: the clone-path or $CODE_ROOT/<owner>/<repo> (CODE_ROOT=~/dev/git/github),
-# then every other clone that a worktree under $WORKTREE_ROOT (default ~/dev/git/worktrees)
-# links to, when its origin is this repo. A worktree of any of them can be removed.
+# trusted as given, then every other clone that a worktree under $WORKTREE_ROOT (default
+# ~/dev/git/worktrees) links to, only when its origin is this repo. Any of them can lose the worktree.
 # Prints one line: removed <path> | dirty <path> | kept <path>: <files or submodule> |
 # in use <path> | none | no clone <path>. A worktree that a running process has
 # as its working directory is in use (a live session), and stays.
@@ -39,8 +39,8 @@ while IFS= read -r f; do
   other="$(cd "$(dirname "$f")" && cd "$common" && pwd -P)" || continue
   [[ "$(basename "$other")" == .git ]] || continue
   other="$(dirname "$other")"
-  url="$(git -C "$other" remote get-url origin 2>/dev/null)" || continue
-  case "$url" in
+  origin_url="$(git -C "$other" remote get-url origin 2>/dev/null)" || continue
+  case "$origin_url" in
     "git@github.com:$repo" | "git@github.com:$repo.git" | \
     "https://github.com/$repo" | "https://github.com/$repo.git" | \
     "ssh://git@github.com/$repo" | "ssh://git@github.com/$repo.git")

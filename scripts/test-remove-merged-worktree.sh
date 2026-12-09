@@ -10,7 +10,11 @@ mkdir "$tmp/bin"
 export WORKTREE_ROOT="$tmp/wts"
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
-echo "$FAKE_PR"
+# Only the PR URL of the test is answered: any other PR argument is an error.
+case "$3" in
+  https://github.com/o/r/pull/7) echo "$FAKE_PR" ;;
+  *) echo "gh: not a PR of o/r: $3" >&2; exit 1 ;;
+esac
 STUB
 chmod +x "$tmp/bin/gh"
 c="$tmp/clone"
