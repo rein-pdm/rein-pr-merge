@@ -43,7 +43,7 @@ printf '# r\n\nInstall: rein install -g "pr-handling@git+https://github.com/o/r.
 printf '# r\n\nNo install line here.\n' >"$tmp/nopin.md"
 run() { # <readme file> [head package.json] ; prints the bump answer, the log is in $tmp/log
   : >"$tmp/log"; rm -f "$tmp/log.tree" "$tmp/log.commit"
-  env PATH="$tmp/bin:$PATH" LOG="$tmp/log" SHA="$SHA" FAKE_HEAD_PKG="${2:-$tmp/pkg.json}" FAKE_README="$1" \
+  env PATH="$tmp/bin:$PATH" LOG="$tmp/log" SHA="$SHA" FAKE_HEAD_PKG="${2:-$tmp/pkg.json}" FAKE_README="$1" FAKE_CI="${FAKE_CI:-false}" \
     REIN_PR_HANDLING_DIR="$tmp/pr" sh -c 'bash scripts/bump-at-merge.sh https://github.com/o/r/pull/7 "$SHA"' 2>/dev/null
 }
 out=$(run "$tmp/pin.md")
@@ -63,4 +63,12 @@ printf '{"name": "r", "version": "0.70.53"}\n' >"$tmp/oneline.json"
 out=$(FAKE_CI=true run "$tmp/nopin.md" "$tmp/oneline.json")
 case "$out" in *'"result":"none"'*) echo "ok   a repo with CI answers none before the edit";; *) echo "FAIL a repo with CI answers none: $out"; fail=1;; esac
 if grep -qE 'git/(trees|commits|refs)' "$tmp/log"; then echo "FAIL a repo with CI makes a write call"; fail=1; else echo "ok   a repo with CI makes no write call"; fi
+# Without CI, a version not on a line of its own stays blocked (Jev, #200).
+out=$(run "$tmp/nopin.md" "$tmp/oneline.json")
+case "$out" in *'"result":"blocked"'*'no version line'*) echo "ok   no CI and no version line stays blocked";; *) echo "FAIL no CI and no version line: $out"; fail=1;; esac
+# A head with no version key at all answers none and writes nothing.
+printf '{\n  "name": "r"\n}\n' >"$tmp/nokey.json"
+out=$(run "$tmp/nopin.md" "$tmp/nokey.json")
+case "$out" in *'"result":"none"'*) echo "ok   a head with no version key answers none";; *) echo "FAIL a head with no version key: $out"; fail=1;; esac
+if grep -qE 'git/(trees|commits|refs)' "$tmp/log"; then echo "FAIL a head with no version key makes a write call"; fail=1; fi
 exit $fail
