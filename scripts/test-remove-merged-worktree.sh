@@ -3,7 +3,8 @@
 # worktrees and a stub gh. Only the merged branch's worktree goes.
 cd "$(dirname "$0")/.." || exit 1
 fail=0
-tmp=$(mktemp -d) || exit 1
+# pwd -P: on macOS the temp dir is a /var link to /private/var, and git names the real path.
+tmp=$(cd "$(mktemp -d)" && pwd -P) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
 cat >"$tmp/bin/gh" <<'STUB'

@@ -79,13 +79,20 @@ if git -C "$path" ls-files -s | awk '$1 == 160000 { found = 1 } END { exit !foun
   echo "kept $path: submodule"
   exit 0
 fi
-# shortcut: reads /proc, so only Linux sees a live session; add lsof for macOS.
-for cwd in /proc/[0-9]*/cwd; do
-  t="$(readlink "$cwd" 2>/dev/null)" || continue
+# The working directory of each process: /proc on Linux, lsof on macOS (no /proc).
+cwds() {
+  if [[ -d /proc/self ]]; then
+    local cwd
+    for cwd in /proc/[0-9]*/cwd; do readlink "$cwd" 2>/dev/null; done
+  else
+    lsof -w -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'
+  fi
+}
+while IFS= read -r t; do
   if [[ "$t" == "$path" || "$t" == "$path"/* ]]; then
     echo "in use $path"
     exit 0
   fi
-done
+done < <(cwds)
 git -C "$clone" worktree remove "$path" || exit 1
 echo "removed $path"
