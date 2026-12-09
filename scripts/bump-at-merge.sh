@@ -99,17 +99,6 @@ if [[ "$decision" == none ]]; then
 fi
 new_ver="${decision#bump }"
 
-# Change only the first version line of the head text, then check that the
-# JSON now reads the new version; the sed keeps every other byte.
-ln="$(grep -n -m1 -E '^[[:space:]]*"version"[[:space:]]*:' "$tmp/head.json" | cut -d: -f1)"
-[[ -n "$ln" ]] || { say blocked "the head package.json has no version line"; exit 0; }
-old_re="${head_ver//./\\.}"
-sed -i "${ln}s/\"version\"\([[:space:]]*:[[:space:]]*\)\"${old_re}\"/\"version\"\1\"${new_ver}\"/" "$tmp/head.json"
-if [[ "$(jq -r .version "$tmp/head.json")" != "$new_ver" ]]; then
-  say blocked "the version line did not change"
-  exit 0
-fi
-
 # A repo with CI keeps its merge as before: a bump commit would wait for its checks.
 ci="$(bash "$(dirname "$0")/has-ci.sh" "$url" 2>"$tmp/err")"
 case "$ci" in
@@ -117,6 +106,21 @@ case "$ci" in
   false) ;;
   *) fail "cannot tell whether the repo has CI" ;;
 esac
+
+# Change only the first version line of the head text, then check that the
+# JSON now reads the new version; the sed keeps every other byte.
+ln="$(grep -n -m1 -E '^[[:space:]]*"version"[[:space:]]*:' "$tmp/head.json" | cut -d: -f1)"
+[[ -n "$ln" ]] || { say blocked "the head package.json has no version line"; exit 0; }
+old_re="${head_ver//./\\.}"
+# Write to a new file and move it: BSD sed (macOS) takes the word after -i
+# as a backup suffix, so the GNU form never edits the file there.
+sed "${ln}s/\"version\"\([[:space:]]*:[[:space:]]*\)\"${old_re}\"/\"version\"\1\"${new_ver}\"/" "$tmp/head.json" >"$tmp/head.new" &&
+  mv "$tmp/head.new" "$tmp/head.json"
+if [[ "$(jq -r .version "$tmp/head.json")" != "$new_ver" ]]; then
+  say blocked "the version line did not change"
+  exit 0
+fi
+
 if [[ "$(jq -r .isCrossRepository <<<"$pr")" == true ]]; then
   say blocked "a fork PR cannot take the bump commit"
   exit 0
