@@ -16,10 +16,10 @@ deadline=$((SECONDS + ${VERIFY_TIMEOUT:-300}))
 
 gaps() {
   local body c
-  body=$(gh release view "$tag" -R "$repo" --json body --jq .body 2>/dev/null)
+  body=$(timeout 30 gh release view "$tag" -R "$repo" --json body --jq .body 2>/dev/null)
   [ -n "${body//[[:space:]]/}" ] || printf '%s; ' "no GitHub release body for $tag"
   for c in "$@"; do
-    curl -fsSL -A "verify-release" "https://crates.io/api/v1/crates/$c/$ver/readme" 2>/dev/null |
+    curl -fsSL --max-time 30 -A "verify-release" "https://crates.io/api/v1/crates/$c/$ver/readme" 2>/dev/null |
       grep -q '[^[:space:]]' || printf '%s; ' "no crates.io readme for $c $ver"
   done
 }

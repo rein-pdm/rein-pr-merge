@@ -24,8 +24,9 @@ export default async function verifyRelease({ pr, line }: Input) {
     Do not take it from memory. Do nothing and answer line "-" when the PR
     repo has no Cargo.toml. Otherwise <crate...> are the package names in the
     Cargo.toml of the merge commit that publish to crates.io (not
-    publish = false). Run these three lines with a command timeout of at
-    least 6 minutes (360000 ms in a Bash tool), and nothing else:
+    publish = false). Answer line "-" when none publishes. Run these two
+    lines with a command timeout of at least 6 minutes (360000 ms in a
+    Bash tool), and nothing else:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
       bash "$P/scripts/verify-release.sh" <owner/repo> <tag> <crate...>
     Answer line with the last line the script prints, as it is. If the
@@ -33,8 +34,9 @@ export default async function verifyRelease({ pr, line }: Input) {
     any other command, and do not retry.`);
 
   return `Return: the release of ${pr} is released, its pin is recorded, and
-    its check says ${check.line}. A line that starts with gap: is a warning:
-    name it in your result. The merge stands. Name each caller
+    its check says ${check.line}. Answer outcome and line with the values you
+    set for done, not with the check line. A line that starts with gap: is a
+    warning: name it in your result. The merge stands. Name each caller
     broken: and caller check failed: line the release script printed in your
     result.`;
 }
