@@ -18,8 +18,9 @@ interface Started {
 export default async function updateBaseChildren({ pr }: Input) {
   /** Did the update script start? */
   const run: Started = await request(`Start the bundled script that updates
-    the open pull requests based on the branch ${pr} merged into. It skips
-    each one with conflicts, with an unknown mergeable state, of an
+    the open pull requests based on the branch ${pr} merged into. It reports
+    each one with conflicts as a conflict, and skips each one with an unknown
+    mergeable state, of an
     untrusted author, or claimed by another session. It also skips each one
     from a fork, and each one whose head is the default branch, a protected
     branch, a usual long-lived name such as staging, or the base of another
