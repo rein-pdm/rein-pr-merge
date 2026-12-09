@@ -40,10 +40,13 @@ while IFS= read -r f; do
   [[ "$(basename "$other")" == .git ]] || continue
   other="$(dirname "$other")"
   origin_url="$(git -C "$other" remote get-url origin 2>/dev/null)" || continue
+  # GitHub names are case-insensitive.
+  origin_url="$(printf %s "$origin_url" | tr '[:upper:]' '[:lower:]')"
+  lower_repo="$(printf %s "$repo" | tr '[:upper:]' '[:lower:]')"
   case "$origin_url" in
-    "git@github.com:$repo" | "git@github.com:$repo.git" | \
-    "https://github.com/$repo" | "https://github.com/$repo.git" | \
-    "ssh://git@github.com/$repo" | "ssh://git@github.com/$repo.git")
+    "git@github.com:$lower_repo" | "git@github.com:$lower_repo.git" | \
+    "https://github.com/$lower_repo" | "https://github.com/$lower_repo.git" | \
+    "ssh://git@github.com/$lower_repo" | "ssh://git@github.com/$lower_repo.git")
       clones+=("$other") ;;
   esac
 done < <(find "$wt_root" -mindepth 2 -maxdepth 3 -name .git -type f 2>/dev/null)
@@ -62,7 +65,7 @@ if [[ "$state" != MERGED || "$fork" != false || -z "$head" ]]; then
   exit 0
 fi
 path=""
-owner=""
+owning_clone=""
 for clone in "${clones[@]}"; do
   main="$(git -C "$clone" worktree list --porcelain | sed -n '1s/^worktree //p')" || exit 1
   list="$(git -C "$clone" worktree list --porcelain)" || exit 1
@@ -77,7 +80,7 @@ for clone in "${clones[@]}"; do
   # The main checkout is never removed, even on the merged branch.
   if [[ -n "$found" && "$found" != "$main" ]]; then
     path="$found"
-    owner="$clone"
+    owning_clone="$clone"
     break
   fi
 done
@@ -98,8 +101,9 @@ kept=""
 while IFS= read -r line; do
   entry="${line#'!! '}"
   entry="${entry%/}"
+  # Only a top-level entry counts: config/build or build/x/.env is not build output.
   case " target node_modules dist build .next .turbo __pycache__ coverage " in
-    *" ${entry##*/} "*) ;;
+    *" $entry "*) ;;
     *) kept="${kept:+$kept, }$entry" ;;
   esac
 done < <(grep '^!! ' <<<"$status")
@@ -128,5 +132,5 @@ while IFS= read -r t; do
     exit 0
   fi
 done < <(cwds)
-git -C "$owner" worktree remove "$path" || exit 1
+git -C "$owning_clone" worktree remove "$path" || exit 1
 echo "removed $path"
