@@ -3,11 +3,12 @@
 # else false. The owner and repo are compared without case, as GitHub does.
 # Exits 2 when the link is not a GitHub pull request link.
 # Usage: is-language-repo.sh <pr-url>
-url_re='^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$'
-if [[ ! "${1:-}" =~ $url_re ]]; then
-  echo "usage: is-language-repo.sh <pr-url>" >&2
+dir="$(cd "$(dirname "$0")" && pwd)"
+if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
+  echo "usage: is-language-repo.sh <pr-url | owner/repo#N>" >&2
   exit 2
 fi
+[[ "$ref" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
 repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 if [[ "${repo,,}" == "rein-lang/rein" ]]; then
   echo true

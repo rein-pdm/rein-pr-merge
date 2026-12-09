@@ -22,7 +22,7 @@ export default async function listPoints({ pr, lines }: Input) {
 
   if (!listed) {
     return `Release your claim on ${pr}: post a comment, 🤖 Released by <your
-    session id or name>. Return: skipped ${pr}: its open review points
+    session id or name>. skipped ${pr}: its open review points
     could not be listed.`;
   }
 
@@ -32,10 +32,10 @@ export default async function listPoints({ pr, lines }: Input) {
     Answer yes if you posted it.`);
 
   if (!released) {
-    return `Return: skipped ${pr}: its claim could not be released.`;
+    return `skipped ${pr}: its claim could not be released.`;
   }
 
-  return `Return: skipped ${pr}: it has open review points, and its
+  return `skipped ${pr}: it has open review points, and its
   repository has no GitHub issues to track them in. They are listed on the
   pull request.`;
 }

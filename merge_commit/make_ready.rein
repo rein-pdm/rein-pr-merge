@@ -15,7 +15,7 @@ export default async function makeReady({ pr }: Input) {
 
   if (!readied) {
     return `Release your claim on ${pr}: post a comment, 🤖 Released by
-    <your session id or name>. Return: skipped ${pr}: it could not be marked
+    <your session id or name>. skipped ${pr}: it could not be marked
     ready for review.`;
   }
 
@@ -32,15 +32,15 @@ export default async function makeReady({ pr }: Input) {
     post a comment, 🤖 Released by <your session id or name>.`);
 
   if (!released) {
-    return `Return: readied ${pr}: marked ready for review, but its claim
+    return `readied ${pr}: marked ready for review, but its claim
     could not be released.`;
   }
 
   if (!noted) {
-    return `Return: readied ${pr}: marked ready for review. Its reviewers or
+    return `readied ${pr}: marked ready for review. Its reviewers or
     ready note were not posted: name that in your result.`;
   }
 
-  return `Return: readied ${pr}: marked ready for review. The next run of
+  return `readied ${pr}: marked ready for review. The next run of
   this program merges it.`;
 }

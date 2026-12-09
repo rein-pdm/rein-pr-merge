@@ -1,0 +1,52 @@
+#!/bin/sh
+# Offline checks of the bump commit in scripts/bump-at-merge.sh: the README pin
+# moves in the same commit, on the checked head, and a README without a pin
+# leaves the commit to package.json alone. A stub gh answers from FAKE_* variables
+# and logs its calls; the bump tree and commit bodies are kept for the checks.
+cd "$(dirname "$0")/.." || exit 1
+fail=0
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+SHA=1111111111111111111111111111111111111111
+mkdir -p "$tmp/bin" "$tmp/pr/scripts"
+cat >"$tmp/bin/gh" <<'STUB'
+#!/bin/sh
+echo "$*" >>"$LOG"
+case "$*" in
+  "pr view "*) printf '{"baseRefName":"main","headRefName":"feat","headRefOid":"%s","isCrossRepository":false}\n' "$SHA" ;;
+  "repo view "*) echo main ;;
+  "api repos/o/r/contents/package.json?ref=$SHA") printf '{"sha":"blob1","content":"%s"}\n' "$(base64 <"$FAKE_HEAD_PKG" | tr -d '\n')" ;;
+  "api repos/o/r/contents/package.json?ref=main") printf '{"sha":"blob0","content":"%s"}\n' "$(printf '{"version": "0.70.53"}\n' | base64 | tr -d '\n')" ;;
+  "api repos/o/r/readme?ref=$SHA") printf '{"path":"README.md","sha":"r1","content":"%s"}\n' "$(base64 <"$FAKE_README" | tr -d '\n')" ;;
+  "api repos/o/r/git/commits/$SHA --jq .tree.sha") echo tree0 ;;
+  "api -X POST repos/o/r/git/trees --input - --jq .sha") cat >"$LOG.tree"; echo tree1 ;;
+  "api -X POST repos/o/r/git/commits --input - --jq .sha") cat >"$LOG.commit"; echo commit1 ;;
+  "api -X PATCH repos/o/r/git/refs/heads/feat "*) echo '{}' ;;
+  "api repos/o/r/commits/commit1 --jq .parents[0].sha") echo "$SHA" ;;
+  *) echo "unexpected call: $*" >&2; exit 1 ;;
+esac
+STUB
+cat >"$tmp/pr/scripts/has-ci.sh" <<'STUB'
+echo false
+STUB
+chmod +x "$tmp/bin/gh"
+printf '{\n  "version": "0.70.53"\n}\n' >"$tmp/pkg.json"
+printf '# r\n\nInstall: rein install -g "pr-handling@git+https://github.com/o/r.git#v0.70.53"\n' >"$tmp/pin.md"
+printf '# r\n\nNo install line here.\n' >"$tmp/nopin.md"
+run() { # <readme file> ; prints the bump answer, the log is in $tmp/log
+  : >"$tmp/log"; rm -f "$tmp/log.tree" "$tmp/log.commit"
+  env PATH="$tmp/bin:$PATH" LOG="$tmp/log" SHA="$SHA" FAKE_HEAD_PKG="$tmp/pkg.json" FAKE_README="$1" \
+    REIN_PR_HANDLING_DIR="$tmp/pr" sh -c 'bash scripts/bump-at-merge.sh https://github.com/o/r/pull/7 "$SHA"' 2>/dev/null
+}
+out=$(run "$tmp/pin.md")
+case "$out" in *'"result":"bumped"'*'"sha":"commit1"'*) echo "ok   the bump commit is made on the head";; *) echo "FAIL the bump commit: $out"; fail=1;; esac
+if grep -q '"path": "README.md"' "$tmp/log.tree" && grep -q 'v0.70.54' "$tmp/log.tree" && grep -q '"path": "package.json"' "$tmp/log.tree"; then
+  echo "ok   the README pin moves in the same tree as package.json"
+else
+  echo "FAIL the README pin moves in the same tree: $(cat "$tmp/log.tree" 2>/dev/null | head -c 300)"; fail=1
+fi
+if grep -q 'git/refs/heads/feat' "$tmp/log" && grep -q 'force=false' "$tmp/log"; then echo "ok   the branch moves forward without force"; else echo "FAIL the branch moves forward without force"; fail=1; fi
+out=$(run "$tmp/nopin.md")
+case "$out" in *'"result":"bumped"'*) ;; *) echo "FAIL a README with no pin still bumps: $out"; fail=1 ;; esac
+if grep -q '"path": "README.md"' "$tmp/log.tree"; then echo "FAIL a README with no pin is not in the tree"; fail=1; else echo "ok   a README with no pin is left out of the tree"; fi
+exit $fail

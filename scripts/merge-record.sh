@@ -5,10 +5,12 @@
 # Usage: merge-record.sh <pr-url> <agent> <model> <trigger> <why-file>
 set -uo pipefail
 
-if [[ $# -ne 5 ]] || [[ ! "$1" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$ ]]; then
-  echo "usage: merge-record.sh <pr-url> <agent> <model> <trigger> <why-file>" >&2
+dir="$(cd "$(dirname "$0")" && pwd)"
+if [[ $# -ne 5 ]] || ! ref="$("$dir/pr-url.sh" "$1")"; then
+  echo "usage: merge-record.sh <pr-url | owner/repo#N> <agent> <model> <trigger> <why-file>" >&2
   exit 2
 fi
+[[ "$ref" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
 repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 number="${BASH_REMATCH[3]}"
 pr="https://github.com/$repo/pull/$number"
@@ -18,7 +20,7 @@ agent=$2 model=$3 trigger=$4 why_file=$5
 [[ -z "${PR_MERGE_MODEL:-}" ]] || model=$PR_MERGE_MODEL
 here="$(cd "$(dirname "$0")" && pwd)"
 
-pv="$(gh pr view "$pr" --json state,mergedAt,mergedBy,mergeCommit,headRefOid,baseRefName,reviewDecision,latestReviews,labels)" || {
+pv="$(gh pr view "$pr" --json state,mergedAt,mergedBy,mergeCommit,headRefOid,baseRefName,reviewDecision,labels)" || {
   echo "merge-record.sh: cannot read $pr" >&2
   exit 1
 }
@@ -55,14 +57,29 @@ checks="$({
 })"
 [[ -n "$checks" ]] || checks="no CI; local gate"
 
-reviews="$(j '.latestReviews[]? | "- \(.author.login): \(.state)"')"
-[[ -n "$reviews" ]] || reviews="- none"
-
-# The counted agent review: the same rules as rein-pr-handling scripts/pr-state.sh.
-# A COMMENTED review by the authenticated login, at the head, with a verdict.
+# The counted agent review: the verdict rules of rein-pr-handling scripts/pr-state.sh.
+# A COMMENTED review by the authenticated login with a verdict: the one at the
+# head first, else the latest at an earlier commit, marked as such.
 # A failed read is "unknown", never "none counted": the record still prints.
 me="$(gh api user --jq .login 2>/dev/null | tr '[:upper:]' '[:lower:]')" || me=""
 all_reviews="$(gh api --paginate "repos/$repo/pulls/$number/reviews" 2>/dev/null | jq -s 'add // []')" || all_reviews=""
+# The latest review per login, from the REST list. latestReviews leaves out
+# COMMENTED reviews on an own PR, so it is not read. Like latestReviews, a
+# later COMMENTED or DISMISSED review never hides an approval or a change
+# request, and a PENDING review never prints. GitHub sets a dismissed review's
+# own state to DISMISSED, so the approval before it shows again.
+if [[ -z "$all_reviews" ]]; then
+  reviews="- unknown (could not read reviews)"
+else
+  reviews="$(jq -r 'map(select(.state != "PENDING"))
+    | group_by(.user.login // "" | ascii_downcase)
+    | map((map(select(.state == "APPROVED" or .state == "CHANGES_REQUESTED"))
+        | max_by(.submitted_at)) // max_by(.submitted_at))
+    | sort_by(.submitted_at)
+    | .[] | "- \(.user.login // ""): \(.state) at \((.commit_id // "unknown")[0:7])"' <<<"$all_reviews")" ||
+    reviews="- unknown (could not read reviews)"
+  [[ -n "$reviews" ]] || reviews="- none"
+fi
 agent_rules='
 def body_lines: [(.body // "") | split("\n")[] | sub("^\\s+"; "")];
 def body_has($re): body_lines | any(test($re; "i"));
@@ -75,10 +92,15 @@ def crit:
 def clean:
   exact_line("^Verdict: no critical problems\\s*$")
   and (is_self | not);
-[.[] | select(.commit_id == $head and .state == "COMMENTED"
-  and ((.user.login // "") | ascii_downcase) == $me and (crit or clean))]
-| max_by(.submitted_at) // empty
-| "\(if crit then "critical problems" else "no critical problems" end) by \(.user.login) at \(.submitted_at) (\(.html_url))"
+def verdict:
+  "\(if crit then "critical problems" else "no critical problems" end) by \(.user.login) at \(.submitted_at) (\(.html_url))";
+[.[] | select(.state == "COMMENTED"
+  and ((.user.login // "") | ascii_downcase) == $me and (crit or clean))] as $counted
+| ([$counted[] | select(.commit_id == $head)] | max_by(.submitted_at)) as $at_head
+| if $at_head then $at_head | verdict
+  elif ($counted | length) > 0 then
+    ($counted | max_by(.submitted_at)) | "\(verdict) (at \((.commit_id // "unknown")[0:7]), not the merged head; later commits are not covered)"
+  else empty end
 '
 agent_review="unknown (could not read reviews)"
 if [[ -n "$me" && -n "$all_reviews" ]]; then
@@ -89,18 +111,18 @@ fi
 labels="$(j '[.labels[].name] | join(", ")')"
 version="$(jq -r .version "$here/../package.json" 2>/dev/null || echo unknown)"
 
+# The merger identity lines of scripts/merger-identity.sh, as "- " items.
+identity="$(PR_MERGE_AGENT="$agent" PR_MERGE_MODEL="$model" "$here/merger-identity.sh" | sed 's/^/- /')"
 who="- Merged by: $(j '.mergedBy.login // "unknown"')
-- Agent: $agent
-- Model: $model
-- Host: $(hostname)"
+$identity"
 if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
   who="$who
 - Workflow: ${GITHUB_WORKFLOW:-unknown}
 - Runner: ${RUNNER_NAME:-unknown}
 - Run: ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-$repo}/actions/runs/${GITHUB_RUN_ID:-unknown}"
 fi
-[[ -z "${CLAUDE_SESSION_ID:-}" ]] || who="$who
-- Claude session: $CLAUDE_SESSION_ID"
+[[ "$method" != "rebase (inferred)" ]] || who="$who
+- Commit identity: none (rebase keeps commits)"
 
 if [[ -r "$why_file" && -s "$why_file" ]]; then
   why="$(cat "$why_file")"

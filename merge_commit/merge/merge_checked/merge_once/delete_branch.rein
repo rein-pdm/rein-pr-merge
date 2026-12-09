@@ -3,30 +3,27 @@ interface Input {
   pr: string;
 }
 
-interface Done {
-  /** The first word the delete script printed: deleted, skipped or failed. */
-  outcome: "deleted" | "skipped" | "failed";
-}
-
 /**
- * Delete the head branch of a merged pull request with its bundled script.
- * The answer is recorded only: a failed or refused delete never stops or
- * undoes the merge path.
+ * The text that deletes the head branch of a merged pull request with its
+ * bundled script. The caller asks it once and reads the answer. A failed or
+ * refused delete never stops or undoes the merge path.
  */
-export default async function deleteBranch({ pr }: Input) {
-  /** What did the delete script print first? */
-  const done: Done = await request(`Run the bundled script that deletes the
-    merged branch of ${pr}. It points each open pull request based on that
-    branch at the default branch, so the delete does not close it, then
-    deletes the branch. It skips a pull request that is not merged, a fork
-    branch, and the default branch. Run these two lines, and nothing else:
+export default function deleteBranch({ pr }: Input) {
+  return `Run the bundled script that deletes the merged branch of ${pr}. It
+    points each open pull request based on that branch at the base branch that
+    the merged pull request merged into, so the delete does not close it. A
+    stacked child moves to its parent, not the default branch. Then it deletes
+    the branch. It skips a pull request that is not merged, a fork branch, and
+    the default branch. Run
+    these two lines, and nothing else:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
       bash "$P/scripts/delete-merged-branch.sh" "${pr}"
-    Answer outcome with the first word of the last line
-    the script prints: deleted, skipped or failed. If the permission
-    layer refuses the script, answer failed.
-    Do not run any other command to delete the branch, and do not retry.`);
-
-  return `Return: the branch of ${pr} is ${done.outcome}. Answer outcome with
-    the value you set in the step before. The merge stands.`;
+    Answer outcome with the first word of the last line the script prints:
+    deleted, skipped or failed. A branch that is already gone prints
+    deleted: already gone. Answer deleted for it, and do not run it again.
+    Answer key \`merge_commit/merge/merge_checked/merge_once.branch\`, one JSON
+    object {"outcome": "deleted" or "skipped" or "failed"}.
+    If the permission layer refuses the script, answer failed.
+    Do not run any other command to delete the branch, and do not retry.
+    The merge stands.`;
 }

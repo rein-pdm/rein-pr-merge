@@ -7,8 +7,11 @@
 # listed PR is skipped without a read or an update.
 # Prints one line, "started: log <path>", and returns at once. The work runs
 # detached and writes one line per PR to the log:
-#   updated: #N | conflict: #N | skipped: #N listed
-#   skipped: #N unknown mergeable | skipped: #N other author | failed: #N <reason>
+#   updated: #N | conflict: #N | skipped: #N listed | skipped: #N unknown mergeable
+#   skipped: #N other author | skipped: #N claimed (another session holds it)
+#   skipped: #N claim unreadable | skipped: #N fork head
+#   skipped: #N default branch unreadable
+#   skipped: #N long-lived head <branch> | failed: #N <reason>
 # then "done: base <branch>", or "failed: error at line N" on an API error.
 # A failed update never fails the caller: GitHub refuses a PR with conflicts.
 set -euo pipefail
@@ -43,6 +46,25 @@ fi
 
 trap 'echo "failed: error at line $LINENO"; exit 1' ERR
 wait_s="${UPDATE_BASE_CHILDREN_WAIT:-3}"
+me="${REIN_SESSION_ID:-${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}}"
+# No session id: no claim can be this run's, not even one with an unreadable
+# session field, so every active claim counts as another session's.
+[[ -n "$me" ]] || me="-no-session-"
+# The claim status rules of rein-pr-handling's scripts/claim.sh read_status,
+# where a claim whose code session is this run's also counts as mine.
+claim_status='
+  [.[] | select(startswith("🤖 Claimed by") or startswith("🤖 Released by"))]
+  | last as $l
+  | if $l == null or ($l | startswith("🤖 Released by")) then "none"
+    else ($l | capture("session (?<s>[^,)]+)").s // "") as $s0
+      | ($l | capture("code session (?<c>[^,)]+)").c // "") as $c
+      | (if $c == $me then $c else $s0 end) as $s
+      | (($l | capture("until (?<u>[0-9T:-]+Z)").u // "")
+         | try (sub("(?<a>T[0-9]{2}:[0-9]{2})Z$"; "\(.a):00Z") | fromdateiso8601) catch null) as $u
+      | if $u == null then (if $s == $me then "mine" else "other-active" end)
+        elif $u <= now then (if $s == $me then "none" else "other-expired" end)
+        elif $s == $me then "mine" else "other-active" end
+    end'
 
 [[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
 repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
@@ -54,10 +76,13 @@ if [[ "$(gh api "repos/$repo/pulls/$number" --jq .merged)" != true ]]; then
 fi
 base="$(gh api "repos/$repo/pulls/$number" --jq .base.ref)"
 
-# Rows are number and base branch, tab-separated; the base is matched here.
+# Rows are number, base, head branch and head repo, tab-separated.
 rows="$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" \
-  --jq '.[] | [.number, .base.ref] | @tsv')"
-while IFS=$'\t' read -r child child_base; do
+  --jq '.[] | [.number, .base.ref, .head.ref, (.head.repo.full_name // "")] | @tsv')"
+bases="$(cut -f2 <<<"$rows")"
+# An unknown default branch skips every child: no head can be judged.
+default="$(gh api "repos/$repo" --jq .default_branch 2>/dev/null || true)"
+while IFS=$'\t' read -r child child_base child_head child_head_repo; do
   [[ -n "$child" && "$child_base" == "$base" ]] || continue
   child_url="https://github.com/$repo/pull/$child"
   if [[ " $skip " == *" $child "* ]]; then
@@ -68,6 +93,27 @@ while IFS=$'\t' read -r child child_base; do
   if [[ "$("$dir/own-pr.sh" "$child_url")" != true &&
     "$("$dir/trusted-author.sh" "$child_url" || true)" != true ]]; then
     echo "skipped: #$child other author"
+    continue
+  fi
+  if [[ "${child_head_repo,,}" != "${repo,,}" ]]; then
+    echo "skipped: #$child fork head"
+    continue
+  fi
+  if [[ -z "$default" ]]; then
+    echo "skipped: #$child default branch unreadable"
+    continue
+  fi
+  # A long-lived head: the default branch, a protected branch, a usual
+  # long-lived name, or the base of another open PR. The last one also holds a
+  # stacked parent back: a base merge must never move a long-lived branch, and
+  # a promotion head looks the same as a stack parent from here.
+  # shortcut: the name list is a guess; read a repo setting if one appears.
+  protected_path="repos/$repo/branches/$(jq -rn --arg b "$child_head" '$b | @uri')"
+  protected="$(gh api "$protected_path" --jq .protected 2>/dev/null || echo true)"
+  if [[ "$child_head" == "$default" || "$protected" != false ||
+    "${child_head,,}" =~ ^(main|master|develop|development|dev|staging|stage|production|prod|release|releases?/.*)$ ]] ||
+    grep -qxF -- "$child_head" <<<"$bases"; then
+    echo "skipped: #$child long-lived head $child_head"
     continue
   fi
   # GitHub computes mergeable after a merge; null means not known yet.
@@ -83,6 +129,20 @@ while IFS=$'\t' read -r child child_base; do
   fi
   if [[ "$mergeable" == false ]]; then
     echo "conflict: #$child"
+    continue
+  fi
+  # Another session's active claim means it is reviewing this PR now. It is
+  # read last, after the mergeable wait, so a claim made meanwhile counts.
+  if ! bodies="$(gh api --paginate "repos/$repo/issues/$child/comments" --jq '[.[].body]')"; then
+    echo "skipped: #$child claim unreadable"
+    continue
+  fi
+  if ! claim="$(jq -rs --arg me "$me" 'add // [] | '"$claim_status" <<<"$bodies")"; then
+    echo "skipped: #$child claim unreadable"
+    continue
+  fi
+  if [[ "$claim" == other-active ]]; then
+    echo "skipped: #$child claimed"
     continue
   fi
   if err="$(gh api -X PUT "repos/$repo/pulls/$child/update-branch" 2>&1 >/dev/null)"; then

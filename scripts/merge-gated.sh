@@ -7,10 +7,17 @@
 # have all its checks passing (gh pr checks). The branch is kept: after the
 # merge, scripts/delete-merged-branch.sh points child PRs at the default branch
 # and deletes it.
-# A squash merge takes its subject and body from scripts/squash-message.sh.
+# A squash merge takes its subject and body from scripts/squash-message.sh. A
+# squash or --merge commit ends with the merger identity (scripts/merger-identity.sh).
 # Prints merged on success. Any refusal or error prints refused and exits 1.
 # A merge whose outcome cannot be read prints unknown and exits 1.
 # A usage error prints nothing on stdout and exits 2.
+# A PR merges only into the default branch: a base that is not the default
+# branch is refused, and scripts/retarget-pr.sh moves the PR first. The one
+# exception is a promotion: a release/promote-* head of this repo into main or
+# master. A merge
+# refused as not mergeable syncs the branch with its base; the head moved, so
+# the refusal says the checks run again on the new head.
 set -euo pipefail
 
 trap 'echo "refused: error at line $LINENO"; exit 1' ERR
@@ -21,6 +28,9 @@ if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "$usage" >&2
   exit 2
 fi
+[[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
+repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+number="${BASH_REMATCH[3]}"
 if [[ ! "${2:-}" =~ ^[0-9a-f]{40}$ ]]; then
   echo "$usage" >&2
   exit 2
@@ -40,10 +50,34 @@ esac
 # Returns 2 when the PR cannot be read: the merge may have landed.
 merged_at_pin() {
   local view state head
-  view="$(gh pr view "$url" --json state,mergeCommit,headRefOid \
+  view="$(gh pr view "$number" --repo "$repo" --json state,mergeCommit,headRefOid \
     --jq '.state + " " + .headRefOid')" || return 2
   read -r state head <<<"$view"
   [[ "$state" == MERGED && "$head" == "$sha" ]]
+}
+
+# A merge refused as not mergeable: sync the branch with its base, then read
+# the head again. A sync moves the head, so the checks must run on the new one.
+sync_after_refusal() {
+  local now number state
+  state="$(gh pr view "$url" --json mergeStateStatus --jq .mergeStateStatus)"
+  if [[ "$state" != BEHIND ]]; then
+    echo "refused: not mergeable ($state), not behind its base: nothing synced"
+    exit 1
+  fi
+  number="${url##*/}"
+  if ! gh api -X PUT "repos/$repo/pulls/$number/update-branch" \
+    -f expected_head_sha="$sha" >/dev/null 2>&1; then
+    echo "refused: not mergeable, and the sync with the base failed"
+    exit 1
+  fi
+  now="$(gh pr view "$url" --json headRefOid --jq .headRefOid)"
+  if [[ "$now" == "$sha" ]]; then
+    echo "refused: not mergeable at $sha, and the sync left the head as it was"
+    exit 1
+  fi
+  echo "refused: synced with the base; the head is now $now, $sha was checked: run the checks on $now"
+  exit 1
 }
 
 # One merge call. A transient 401 or 5xx gets one more try after 2 seconds.
@@ -72,33 +106,92 @@ merge_pr() {
     fi
   fi
   echo "$out" >&2
+  if grep -q 'not mergeable' <<<"$out"; then
+    sync_after_refusal
+  fi
   return 1
 }
 
-head="$(gh pr view "$url" --json headRefOid --jq .headRefOid)"
+head="$(gh pr view "$number" --repo "$repo" --json headRefOid --jq .headRefOid)"
 if [[ "$head" != "$sha" ]]; then
   echo "refused: the head moved to $head; $sha was checked"
   exit 1
 fi
 
-# A has-ci failure stops here (ERR trap), so it never skips the CI checks.
-has="$("$dir/has-ci.sh" "$url")"
-if [[ "$has" == true ]]; then
-  gh pr checks "$url" >/dev/null
+# Only the default branch takes a merge. A stacked part on another base stops
+# here: scripts/retarget-pr.sh points it at the default branch first. The one
+# exception is a production promotion: a release/promote-* branch of this repo
+# (not a fork) into main or master.
+repo="$(sed -E 's#^https://github\.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")"
+base="$(gh pr view "$url" --json baseRefName --jq .baseRefName)"
+default="$(gh repo view "$repo" --json defaultBranchRef --jq .defaultBranchRef.name)"
+if [[ "$base" != "$default" ]]; then
+  read -r head_ref head_owner head_name <<<"$(gh pr view "$url" \
+    --json headRefName,headRepository,headRepositoryOwner \
+    --jq '[.headRefName, (.headRepositoryOwner.login // ""), (.headRepository.name // "")] | join(" ")')"
+  if [[ "$head_ref" =~ ^release/promote- && ("$base" == main || "$base" == master) ]] &&
+    [[ "${head_owner,,}/${head_name,,}" == "${repo,,}" ]]; then
+    echo "promotion: merging $head_ref into $base" >&2
+  else
+    echo "refused: base $base is not the default branch $default; retarget the PR to $default first (scripts/retarget-pr.sh)"
+    exit 1
+  fi
 fi
 
+# validation_marked: the only red check is FidesLayer validation, and the owner-rule
+# marker that pr-handling's validation-only-red.sh posts is newer than the head commit.
+# pr-merge honours that decision; it does not judge the review again.
+validation_marked() {
+  local checks red me head_at marker number="${url##*/}"
+  checks="$(gh pr checks "$url" --json name,bucket 2>/dev/null || true)"
+  red="$(jq -r '[.[] | select(.bucket == "fail" or .bucket == "pending" or .bucket == "cancel")
+    | .name] | join(" ")' <<<"${checks:-[]}")" || return 1
+  [[ "$red" == validation ]] || return 1
+  me="$(gh api user --jq .login)" || return 1
+  head_at="$(gh api "repos/$repo/commits/$sha" --jq .commit.committer.date)" || return 1
+  marker="$(gh api --paginate "repos/$repo/issues/$number/comments" --jq ".[]
+    | select(.user.login == \"$me\" and (.body | startswith(\"🤖 FidesLayer validation red; owner rule\")))
+    | .created_at" | sort | tail -n 1)" || return 1
+  [[ -n "$marker" && "$marker" > "$head_at" ]]
+}
+
+# A has-ci failure stops here (ERR trap), so it never skips the CI checks.
+has="$("$dir/has-ci.sh" "$url")"
+if [[ "$has" == true ]] && ! gh pr checks "$url" >/dev/null 2>&1; then
+  if ! validation_marked; then
+    echo "refused: a check on $sha is red or pending, and it is not the FidesLayer validation check under the owner rule"
+    exit 1
+  fi
+fi
+
+body="$(mktemp)"
+msg="$(mktemp)"
+trap 'rm -f "$body" "$msg"' EXIT
 if [[ "$method" == --squash ]]; then
   # The squash message is built here, without a Claude Haiku co-author trailer.
-  # --merge and --rebase keep the commits, so they cannot clean trailers.
-  body="$(mktemp)"
-  trap 'rm -f "$body" "${msg:-}"' EXIT
-  msg="$(mktemp)"
+  # The merger identity trailers end it. They join a trailer block directly; after
+  # a plain body they need a blank line, or git would not parse them as trailers.
   "$dir/squash-message.sh" "$url" >"$msg"
   subject="$(head -n 1 "$msg")"
   tail -n +2 "$msg" >"$body"
+  ident="$("$dir/merger-identity.sh")"
+  # git parses only a last paragraph that is all trailers, so test the parse.
+  parsed="$({ cat "$body"; echo "$ident"; } | git interpret-trailers --parse)"
+  grep -q '^Merged-By-Host: ' <<<"$parsed" || echo >>"$body"
+  echo "$ident" >>"$body"
   merge_pr "$url" --squash --subject "$subject" --body-file "$body" \
     --match-head-commit "$sha"
+elif [[ "$method" == --merge ]]; then
+  # A merge commit has no squash message: its body holds the identity only.
+  title="$(gh pr view "$url" --json title --jq .title)" || {
+    echo "unknown: cannot read the PR title"
+    exit 1
+  }
+  "$dir/merger-identity.sh" >"$body"
+  merge_pr "$url" --merge --subject "$title (#$number)" --body-file "$body" \
+    --match-head-commit "$sha"
 else
+  # A rebase keeps the commits, so it cannot carry an identity.
   merge_pr "$url" "$method" --match-head-commit "$sha"
 fi
 echo merged

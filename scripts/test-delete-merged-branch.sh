@@ -16,6 +16,7 @@ case "$*" in
     [ "$FAKE_MERGED" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "$FAKE_MERGED" ;;
   *" --jq .head.ref") echo "$FAKE_REF" ;;
+  *" --jq .base.ref") echo "$FAKE_BASE" ;;
   *" --jq .default_branch") echo "$FAKE_DEFAULT" ;;
   *"git/ref/heads/"*)
     case "$FAKE_REF_STATE" in
@@ -43,7 +44,8 @@ check() {
   shift 4
   : >"$tmp/log"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
-    FAKE_HEAD_REPO=o/r FAKE_REF=feat/x FAKE_DEFAULT=main FAKE_OPEN="$NO_CHILD" \
+    FAKE_HEAD_REPO=o/r FAKE_REF=feat/x FAKE_BASE=main FAKE_DEFAULT=main \
+    FAKE_OPEN="$NO_CHILD" \
     FAKE_REF_STATE=present FAKE_PATCH_FAIL=false FAKE_DELETE_FAIL=false \
     "$@" bash scripts/delete-merged-branch.sh "$url" 2>&1)
   code=$?
@@ -102,6 +104,27 @@ if grep -q -- '-X PATCH repos/o/r/pulls/5 -f base=main' "$tmp/log" &&
 else
   echo "FAIL retarget or delete calls differ from the expected ones"; fail=1
 fi
+
+# A stacked child: the merged PR was based on feat/parent, not on main.
+check "a stacked child is retargeted to the merged PR's base" \
+  'retargeted: #5 to feat/parent' 0 "$PR" FAKE_OPEN="$ONE_CHILD" \
+  FAKE_BASE=feat/parent
+if grep -q -- '-X PATCH repos/o/r/pulls/5 -f base=feat/parent' "$tmp/log" &&
+  ! grep -q -- 'base=main' "$tmp/log" && ! grep -q -- 'pulls/6' "$tmp/log"; then
+  echo "ok   the stacked child is pointed at feat/parent, not main"
+else
+  echo "FAIL the stacked child was not retargeted to feat/parent alone"; fail=1
+fi
+check "a stacked branch is deleted after its retarget" 'deleted: feat/x' 0 "$PR" \
+  FAKE_OPEN="$ONE_CHILD" FAKE_BASE=feat/parent
+patch_line=$(grep -n -- '-X PATCH' "$tmp/log" | cut -d: -f1)
+del_line=$(grep -n -- '-X DELETE' "$tmp/log" | cut -d: -f1)
+if [ -n "$patch_line" ] && [ -n "$del_line" ] && [ "$patch_line" -lt "$del_line" ]; then
+  echo "ok   the stacked retarget comes before the delete"
+else
+  echo "FAIL the stacked branch was not deleted after its retarget"; fail=1
+fi
+
 check "no open child: the branch is deleted alone" 'deleted: feat/x' 0 "$PR"
 
 check "a failed retarget fails and does not delete" 'failed: retarget #5' 1 "$PR" \

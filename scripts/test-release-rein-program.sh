@@ -11,6 +11,9 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$LOG"
 case "$*" in
+  "repo clone "*)
+    [ "$FAKE_CLONE" = fail ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    mkdir -p "$4"; exit 0 ;;
   *" --jq .merged")
     [ "$FAKE_MERGED" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "$FAKE_MERGED" ;;
@@ -18,6 +21,7 @@ case "$*" in
   *" --jq .base.ref") echo "$FAKE_BASE" ;;
   *" --jq .default_branch") echo "$FAKE_DEFAULT" ;;
   *"/commits/v"*" --jq .sha")
+    [ "$FAKE_TAG" = here ] && { echo "$FAKE_SHA"; exit 0; }
     [ "$FAKE_TAG" = exists ] && { echo 1c83bed0000000000000000000000000000000a; exit 0; }
     [ "$FAKE_TAG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: No commit found for SHA: v (HTTP 422)" >&2; exit 1 ;;
@@ -61,6 +65,7 @@ case "$*" in
     printf '%s\n' "$FAKE_WORKFLOWS" ;;
   *"/git/ref/tags/"*)
     [ "$FAKE_TAG" = exists ] && { echo '{}'; exit 0; }
+    [ "$FAKE_TAG" = here ] && { echo '{}'; exit 0; }
     [ "$FAKE_TAG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   *"/git/refs "*)
@@ -76,6 +81,8 @@ case "$*" in
     for d in "$FAKE_MEMBER_DIR/$p"/*/; do
       if [ -d "$d" ]; then echo "$p/$(basename "$d")"; fi
     done ;;
+  *"issue list "*) echo '[]' ;;
+  *"issue create "*) echo https://github.com/o/caller/issues/3 ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -84,12 +91,35 @@ STUB
 # stale_once does so on the first install only.
 cat >"$tmp/bin/rein" <<'STUB'
 #!/bin/sh
+# FAKE_CHECK=error makes rein check fail, as a broken caller does. The release
+# script sets XDG_CONFIG_HOME for its candidate check only; FAKE_CANDIDATE_CHECK=error
+# fails that one. A check is logged as "check", so no_write sees no install.
+if [ "$1" = check ]; then
+  echo "check $*" >>"$LOG"
+  bad=$FAKE_CHECK
+  [ -n "$XDG_CONFIG_HOME" ] && bad=$FAKE_CANDIDATE_CHECK
+  # FAKE_PEER=manifest: a caller's peer import resolves only with the programs manifest.
+  [ -n "$XDG_CONFIG_HOME" ] && [ "$FAKE_PEER" = manifest ] &&
+    [ ! -f "$XDG_CONFIG_HOME/rein/programs/npm/package.json" ] &&
+    { echo "error: unknown program \`q\`"; exit 1; }
+  [ "$bad" = error ] && { echo "error: missing argument \`owner_decision\` in call to \`@p\`"; exit 1; }
+  exit 0
+fi
 echo "rein $*" >>"$LOG"
+# FAKE_INSTALL=settle: the new copy shows on the second read after install, as a
+# store swapped in after the install returns does.
 if [ "$1" = list ]; then
+  if [ -f "$LOG.pending" ]; then
+    n=$(( $(cat "$LOG.reads" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" >"$LOG.reads"
+    [ "$n" -ge 2 ] && mv "$LOG.pending" "$LOG.rein"
+  fi
   v=$(cat "$LOG.rein" 2>/dev/null || echo "$FAKE_INSTALLED")
   [ -n "$v" ] && echo "user  $v  ${FAKE_LIST_NAME:-p}  /fake/path"
   exit 0
 fi
+# FAKE_SWAP=<dir>: an install removes that dir, as an install swaps the program out.
+[ "$1" = install ] && [ -n "$FAKE_SWAP" ] && rm -rf "$FAKE_SWAP"
 tries=$(( $(cat "$LOG.tries" 2>/dev/null || echo 0) + 1 ))
 echo "$tries" >"$LOG.tries"
 [ "$FAKE_INSTALL" = fail ] && { echo "rein: install failed" >&2; exit 1; }
@@ -97,11 +127,20 @@ echo "$tries" >"$LOG.tries"
 [ "$FAKE_INSTALL" = stale_once ] && [ "$tries" = 1 ] && { echo "nothing changed"; exit 0; }
 [ "$FAKE_INSTALL" = warn ] && echo "error-ex: harmless, exit 0"
 ver=${3##*#}
-echo "${ver#v}" >"$LOG.rein"
+if [ "$FAKE_INSTALL" = settle ]; then echo "${ver#v}" >"$LOG.pending"; rm -f "$LOG.reads"; fi
+[ "$FAKE_INSTALL" = settle ] || echo "${ver#v}" >"$LOG.rein"
+# The install writes the manifest pin of the program, unless FAKE_PIN=stale leaves it.
+# The spec is name@github:..., and the pin keeps only the github: part, as pnpm does.
+pname=$(printf '%s' "$FAKE_PKG" | sed 's/.*"name":"\([^"]*\)".*/\1/')
+[ "$FAKE_PIN" = stale ] || printf '{"dependencies":{"%s":"%s"}}\n' "$pname" "github:${3#*github:}" >"$REIN_PROGRAMS_DIR/../package.json"
 echo "installed"
 STUB
 # The stub cargo lists its last install as "<crate> <tag>:", as cargo does.
 # FAKE_CARGO_INSTALL=stale and stale_once work as for rein.
+cat >"$tmp/bin/git" <<'STUB'
+#!/bin/sh
+echo "git $*" >>"$LOG"
+STUB
 cat >"$tmp/bin/cargo" <<'STUB'
 #!/bin/sh
 echo "cargo $*" >>"$LOG"
@@ -122,7 +161,7 @@ done
 echo "$crate $tag:" >"$LOG.cargo"
 echo "installed"
 STUB
-chmod +x "$tmp/bin/gh" "$tmp/bin/rein" "$tmp/bin/cargo"
+chmod +x "$tmp/bin/gh" "$tmp/bin/rein" "$tmp/bin/git" "$tmp/bin/cargo"
 
 PR=https://github.com/o/r/pull/7
 SHA=0123456789abcdef0123456789abcdef01234567
@@ -190,12 +229,17 @@ printf '%s\n' "$MEMBER_CORE" >"$tmp/poly-differ/core/Cargo.toml"
 printf '%s\n' "$MEMBER_SDK_NEW" >"$tmp/poly-differ/packages/sdk-rust/Cargo.toml"
 
 # check <name> <text the output must hold> <exit code> <url> [VAR=value ...]
+# The programs dir is $programs, else an empty dir, so no caller is checked.
+# The script is $rel, else the repo's; the pr-merge dir is the repo's unless set.
 check() {
   name=$1 want=$2 want_code=$3 url=$4
   shift 4
   : >"$tmp/log"
+  mkdir -p "$tmp/empty"
   rm -f "$tmp/log.rein" "$tmp/log.tries" "$tmp/log.cargo" "$tmp/log.ctries"
-  out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
+  rm -f "$tmp/log.pending" "$tmp/log.reads"
+  out=$(env -u XDG_CONFIG_HOME PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
+    RELEASE_REREAD_SECONDS=0 \
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
     FAKE_BASE=main FAKE_DEFAULT=main \
     FAKE_CARGO=missing FAKE_BASE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
@@ -203,7 +247,9 @@ check() {
     FAKE_BASE_SHA=1111111111111111111111111111111111111111 \
     FAKE_LOGIN=o FAKE_ROLE=missing \
     FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
-    FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" "$@" bash scripts/release-rein-program.sh "$url" 2>&1)
+    FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" \
+    REIN_PROGRAMS_DIR="${programs:-$tmp/empty}" REIN_PR_MERGE_DIR="$PWD" "$@" \
+    bash "${rel:-scripts/release-rein-program.sh}" "$url" 2>&1)
   code=$?
   out_last=$(printf '%s\n' "$out" | tail -n 1)
   case $out in
@@ -252,6 +298,15 @@ logged() {
   fi
 }
 
+# not_logged <name> <fixed text>: the last run made no call with that text.
+not_logged() {
+  if grep -q -F -- "$2" "$tmp/log"; then
+    echo "FAIL $1: a call with '$2'"; fail=1
+  else
+    echo "ok   $1"
+  fi
+}
+
 # no_install <name>: the last run made no rein or cargo call at all.
 no_install() {
   if grep -q -e '^rein ' -e '^cargo ' "$tmp/log"; then
@@ -275,6 +330,8 @@ installs() {
 check "no URL prints usage and exits 2" 'usage: release-rein-program.sh' 2 ""
 check "a non-PR URL prints usage and exits 2" 'usage: release-rein-program.sh' 2 \
   "https://example.com/x"
+check "an owner/repo#N ref reads like the URL" 'skipped: not merged' 0 o/r#7 \
+  FAKE_MERGED=false
 check "a PR that is not merged is skipped" 'skipped: not merged' 0 "$PR" \
   FAKE_MERGED=false
 check "a stacked PR merged into its parent is skipped" \
@@ -308,11 +365,51 @@ no_write "a failed base read makes no tag write and no install"
 check "an API error on the tag read fails" 'failed: read tag v0.15.0' 1 "$PR" \
   FAKE_TAG=error
 no_write "a failed tag read makes no tag write and no install"
+# A tag already at this merge commit is this release: installed when missing.
+check "an earlier tag at this merge commit is released" \
+  'released: v0.15.0 (tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here
+last_is "the earlier tag release line is the last line" \
+  'released: v0.15.0 (tagged earlier at this merge commit)'
+installs "an earlier tag is installed once" 1
+not_logged "an earlier tag is not made again" "-f ref=refs/tags/v0.15.0"
+lacks "an earlier tag prints no new tag line" 'tagged: v0.15.0'
+check "an earlier tag with its version installed runs no install" \
+  'released: v0.15.0 (tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
+  FAKE_INSTALLED=0.15.0
+installs "an installed earlier tag makes no install call" 0
+check "an earlier tag with a newer version installed is not downgraded" \
+  'released: v0.15.0 (tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
+  FAKE_INSTALLED=0.16.0
+installs "a newer installed version gets no install call" 0
+check "an earlier tag whose install leaves the old version fails" \
+  'installed 0.7.0 not 0.15.0' 1 "$PR" FAKE_TAG=here FAKE_INSTALL=stale \
+  FAKE_INSTALLED=0.7.0
+check "an earlier tag with a stale first install is retried and released" \
+  'released: v0.15.0 (tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
+  FAKE_INSTALL=stale_once FAKE_INSTALLED=0.7.0
+check "a rust tag at this merge commit is released" \
+  'released: v0.1.6 (tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_WF"
+logged "the rust earlier tag installs by its tag" \
+  'cargo install --git https://github.com/o/r --tag v0.1.6 --locked r'
+check "a tag-only release at this merge commit is released" \
+  'released: v0.2.0 (tag only, release.yml publishes; tagged earlier at this merge commit)' 0 "$PR" FAKE_TAG=here \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
+  FAKE_LOG="$LOG_NEW" FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF \
+  FAKE_TAG_NAMES="v0.2.0 v0.1.6" FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a tag-only rerun at this merge commit makes no tag and no install"
+check "a tag read error in a tag-only rerun fails" 'failed: read tag v0.2.0' 1 "$PR" \
+  FAKE_TAG=error FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
+  FAKE_LOG="$LOG_NEW" FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF \
+  FAKE_TAG_NAMES="v0.2.0 v0.1.6" FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a failed tag read in a tag-only rerun makes no tag and no install"
 check "a released program is tagged then installed" 'released: v0.15.0' 0 "$PR"
 logged "the tag is made on the merge commit" \
   "-f ref=refs/tags/v0.15.0 -f sha=$SHA"
-logged "the release installs by its git tag" \
-  'rein install -g github:o/r#v0.15.0'
+logged "the release installs by its git tag under the package name" \
+  'rein install -g p@github:o/r#v0.15.0'
+not_logged "the release does not install under the repo name" "rein install -g github:o/r"
 check "a failed tag create fails and installs nothing" 'failed: create tag v0.15.0' 1 \
   "$PR" FAKE_CREATE=fail
 if grep -q '^rein ' "$tmp/log"; then
@@ -321,11 +418,11 @@ else
   echo "ok   a failed tag create makes no install"
 fi
 check "a failed install fails and names the tag for a hand install" \
-  'install it by hand: rein install -g github:o/r#v0.15.0' 1 "$PR" FAKE_INSTALL=fail
+  'install it by hand: rein install -g p@github:o/r#v0.15.0' 1 "$PR" FAKE_INSTALL=fail
 check "an install that exits 0 and prints error-ex is released" \
   'released: v0.15.0' 0 "$PR" FAKE_INSTALL=warn
 check "an install that leaves the old version fails and names it" \
-  'failed: tag v0.15.0 created; installed 0.7.0 not 0.15.0; install it by hand: rein install -g github:o/r#v0.15.0' \
+  'failed: tag v0.15.0 created; installed 0.7.0 not 0.15.0; install it by hand: rein install -g p@github:o/r#v0.15.0' \
   1 "$PR" FAKE_INSTALL=stale FAKE_INSTALLED=0.7.0
 installs "a stale install is retried once, then fails" 2
 check "a failed version check prints the captured install output" \
@@ -333,8 +430,22 @@ check "a failed version check prints the captured install output" \
 check "a stale first install is retried and released" 'released: v0.15.0' 0 "$PR" \
   FAKE_INSTALL=stale_once FAKE_INSTALLED=0.7.0
 installs "a retried install runs twice" 2
+# A copy that shows only after a re-read is released on the first install.
+check "an install whose copy shows after one re-read is released without a retry" \
+  'released: v0.15.0' 0 "$PR" FAKE_INSTALL=settle FAKE_INSTALLED=0.7.0
+installs "a settling install runs once" 1
 check "an install with no installed copy reports none" \
   'installed none not 0.15.0' 1 "$PR" FAKE_INSTALL=stale
+# The install runs but the manifest pin stays at the old tag: the release fails.
+rm -rf "$tmp/pin"
+mkdir -p "$tmp/pin/node_modules"
+printf '%s\n' '{"dependencies":{"p":"github:o/r#v0.14.0"}}' >"$tmp/pin/package.json"
+programs="$tmp/pin/node_modules" check "an install that leaves the manifest pin at an old tag fails" \
+  'failed: tag v0.15.0 created; manifest pin for p is v0.14.0, not v0.15.0' 1 "$PR" \
+  FAKE_PIN=stale
+lacks "a stale manifest pin prints no installed line" 'installed: '
+lacks "a stale manifest pin prints no released line" 'released: '
+installs "a stale manifest pin runs the install once" 1
 
 check "a regex-style list tag pattern is released" 'released: v0.1.6' 0 "$PR" \
   FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
@@ -609,6 +720,98 @@ check "a virtual workspace with no member versions fails" \
   FAKE_CARGO="$VIRTUAL_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF" \
   FAKE_MEMBER_DIR="$tmp/poly-none"
 no_write "a virtual workspace with no member versions makes no tag and no install"
+
+# A rein release with a broken caller prints its caller line before released:.
+mkdir -p "$tmp/callers/caller"
+printf '%s\n' '{"name":"caller","repository":"github:o/caller"}' >"$tmp/callers/caller/package.json"
+printf 'use run from "p"\n' >"$tmp/callers/caller/main.rein"
+programs="$tmp/callers" check "a rein release prints the broken caller line" \
+  'caller broken: caller https://github.com/o/caller/issues/3' 0 "$PR" FAKE_CHECK=error
+programs=
+last_is "the released line stays last after the caller lines" "released: v0.15.0"
+
+# The installed callers are checked on the new version before the tag is made.
+programs="$tmp/callers" check "a caller that fails the candidate check blocks the tag" \
+  'caller broken: caller error: missing argument' 1 "$PR" FAKE_CANDIDATE_CHECK=error
+programs="$tmp/callers" check "a blocked tag says the tag is not made" \
+  'the tag is not made' 1 "$PR" FAKE_CANDIDATE_CHECK=error
+last_is "the blocked line stays the last line" \
+  'failed: tag blocked: p 0.15.0 breaks 1 caller(s); the tag is not made'
+no_write "a caller that fails the candidate check makes no tag and no install"
+programs="$tmp/callers" check "a caller that passes the candidate check lets the release proceed" \
+  'released: v0.15.0' 0 "$PR"
+logged "a caller that passes the candidate check gets its tag" \
+  "-f ref=refs/tags/v0.15.0 -f sha=$SHA"
+programs=
+check "a failed candidate clone blocks the tag" 'failed: clone o/r for the candidate' 1 \
+  "$PR" FAKE_CLONE=fail
+no_write "a failed candidate clone makes no tag and no install"
+check "a rein release with no installed callers is released" 'released: v0.15.0' 0 "$PR"
+
+# A caller that imports a peer program resolves it only through the programs manifest.
+mkdir -p "$tmp/peer/node_modules/caller" "$tmp/peer/node_modules/q"
+printf '%s\n' '{"dependencies":{"p":"x","q":"x"}}' >"$tmp/peer/package.json"
+printf 'lockfileVersion: 9\n' >"$tmp/peer/pnpm-lock.yaml"
+printf '%s\n' '{"name":"caller","repository":"github:o/caller"}' >"$tmp/peer/node_modules/caller/package.json"
+printf 'use run from "p"\nuse x from "q"\n' >"$tmp/peer/node_modules/caller/main.rein"
+printf '%s\n' '{"name":"q","repository":"github:o/q"}' >"$tmp/peer/node_modules/q/package.json"
+programs="$tmp/peer/node_modules" check "a caller that resolves a peer program is released" \
+  'released: v0.15.0' 0 "$PR" FAKE_PEER=manifest
+lacks "a caller that resolves a peer program prints no broken line" 'caller broken'
+logged "a caller that resolves a peer program gets its tag" "-f ref=refs/tags/v0.15.0 -f sha=$SHA"
+programs=
+
+# A missing or failing check-callers.sh fails the release: no released line.
+for variant in missing failing; do
+  mkdir -p "$tmp/empty"
+  rm -rf "$tmp/$variant"
+  mkdir -p "$tmp/$variant"
+  cp -r scripts "$tmp/$variant/scripts"
+  if [ "$variant" = missing ]; then
+    rm -f "$tmp/$variant/scripts/check-callers.sh"
+  else
+    printf '#!/bin/sh\nexit 1\n' >"$tmp/$variant/scripts/check-callers.sh"
+  fi
+  : >"$tmp/log"
+  out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
+    FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
+    FAKE_BASE=main FAKE_DEFAULT=main \
+    FAKE_CARGO=missing FAKE_BASE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
+    FAKE_LOG=missing FAKE_BASE_LOG=missing FAKE_TAG_NAMES= FAKE_CI_BODY= \
+    FAKE_BASE_SHA=1111111111111111111111111111111111111111 \
+    FAKE_LOGIN=o FAKE_ROLE=missing FAKE_CARGO_INSTALL=ok FAKE_INSTALLED= \
+    FAKE_INSTALL=ok FAKE_MEMBER_DIR="$tmp/none" \
+    REIN_PROGRAMS_DIR="$tmp/empty" REIN_PR_MERGE_DIR="$tmp/$variant" \
+    bash "$tmp/$variant/scripts/release-rein-program.sh" "$PR" 2>&1) &&
+    code=0 || code=$?
+  case $out in
+    *"failed: check-callers.sh"*) ;;
+    *) echo "FAIL $variant check-callers: no failed line: $out"; fail=1 ;;
+  esac
+  case $out in
+    *"released: "*) echo "FAIL $variant check-callers: a released line was printed"; fail=1 ;;
+  esac
+  [ "$code" = 1 ] || { echo "FAIL $variant check-callers: want exit 1, got $code"; fail=1; }
+done
+
+# The install swaps the program dir: the dir the script ran from is removed, and
+# the installed dir holds a check-callers.sh that passes.
+rm -rf "$tmp/swap"
+mkdir -p "$tmp/swap/from" "$tmp/swap/pm/scripts"
+cp -r scripts "$tmp/swap/from/scripts"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/swap/pm/scripts/check-callers.sh"
+chmod +x "$tmp/swap/pm/scripts/check-callers.sh"
+rel="$tmp/swap/from/scripts/release-rein-program.sh" check \
+  "a swapped program dir is released from the installed check-callers.sh" \
+  'released: v0.15.0' 0 "$PR" FAKE_SWAP="$tmp/swap/from" REIN_PR_MERGE_DIR="$tmp/swap/pm"
+rel=
+lacks "a swapped program dir prints no missing line" 'check-callers.sh is missing'
+
+# The installed dir has no check-callers.sh: the release fails, no released line.
+mkdir -p "$tmp/nocall/pm/scripts"
+check "an installed dir with no check-callers.sh fails as missing" \
+  'failed: check-callers.sh is missing at' 1 "$PR" REIN_PR_MERGE_DIR="$tmp/nocall/pm"
+lacks "a missing installed check-callers.sh prints no released line" 'released: '
 
 if [ "$fail" = 0 ]; then
   echo "all release checks passed"

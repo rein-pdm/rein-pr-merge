@@ -19,6 +19,9 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/bin/gh"
+printf '#!/bin/sh\necho TestOS 9\n' >"$tmp/bin/uname"
+printf '#!/bin/sh\necho test-host\n' >"$tmp/bin/hostname"
+chmod +x "$tmp/bin/uname" "$tmp/bin/hostname"
 
 HEAD=1111111111111111111111111111111111111111
 MERGE=2222222222222222222222222222222222222222
@@ -28,14 +31,14 @@ echo '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commi
 
 # no_ci_no_reviews: a merged PR with no checks, no statuses, no reviews.
 no_ci_no_reviews() {
-  echo "{$BASE,\"reviewDecision\":\"\",\"latestReviews\":[],\"labels\":[]}" >"$tmp/pr.json"
+  echo "{$BASE,\"reviewDecision\":\"\",\"labels\":[]}" >"$tmp/pr.json"
   echo '{"check_runs":[]}' >"$tmp/runs.json"
   echo '{"statuses":[]}' >"$tmp/status.json"
   echo '[]' >"$tmp/reviews.json"
 }
 # with_ci_and_reviews: one check run, one status, one review, one label.
 with_ci_and_reviews() {
-  echo "{$BASE,\"reviewDecision\":\"APPROVED\",\"latestReviews\":[{\"author\":{\"login\":\"alice\"},\"state\":\"APPROVED\"}],\"labels\":[{\"name\":\"ready\"}]}" >"$tmp/pr.json"
+  echo "{$BASE,\"reviewDecision\":\"APPROVED\",\"labels\":[{\"name\":\"ready\"}]}" >"$tmp/pr.json"
   echo '{"check_runs":[{"name":"build","conclusion":"success","status":"completed"}]}' >"$tmp/runs.json"
   echo '{"statuses":[{"context":"ci/x","state":"failure"}]}' >"$tmp/status.json"
   # Agent review by me at the head (counted), a later one by alice (not counted).
@@ -46,7 +49,7 @@ JSON
 }
 # record [VAR=value ...]: run the script with the stub gh and a clean env.
 record() {
-  env -u GITHUB_ACTIONS -u CLAUDE_SESSION_ID PATH="$tmp/bin:$PATH" \
+  env -u GITHUB_ACTIONS -u CLAUDE_SESSION_ID -u PR_MERGE_SESSION PATH="$tmp/bin:$PATH" \
     FAKE_DIR="$tmp" "$@" bash scripts/merge-record.sh "$PR" agent-1 model-x \
     pr-handling "$tmp/why.txt" 2>&1
 }
@@ -75,20 +78,22 @@ has "no agent review says none counted" 'Agent review: none counted'
 has "no why file still prints" '(the agent gave no reasons)'
 has "merged at is the GitHub time" '2026-11-25T10:00:00Z (UTC)'
 has "merged by is the GitHub login" 'Merged by: bob'
-has "agent and model print" 'Model: model-x'
+has "agent and model print" 'Merged-By-Agent: agent-1'
+has "the model prints" 'Merged-By-Model: model-x'
+has "the identity lines are list items" '- Merged-By-Model: model-x'
 has "trigger prints" 'Trigger: pr-handling'
 has "the version comes from package.json" 'pr-merge 0.'
 has "both SHAs print" "Head merged: \`$HEAD\`"
 has "the merge SHA prints with its method" "\`$MERGE\` (squash (inferred))"
 lacks "no Actions env prints no workflow" 'Workflow:'
-lacks "no session env prints no session" 'Claude session:'
+has "no session env prints an unverified session" 'Merged-By-Session: unverified'
 
 with_ci_and_reviews
 printf '%s\n' '- version-only rule: passed' '- review verdict: https://x/1' >"$tmp/why.txt"
 out=$(record)
 has "a check run prints with its conclusion" '- build: success'
 has "a status prints with its state" '- ci/x: failure'
-has "a review prints author and state" 'alice: APPROVED'
+has "a review prints author and state" '- alice: COMMENTED at 1111111'
 has "the review decision prints" 'Review decision: APPROVED'
 has "labels print" 'Labels: ready'
 has "the why file text prints" '- version-only rule: passed'
@@ -103,16 +108,35 @@ out=$(record GITHUB_ACTIONS=true GITHUB_WORKFLOW=merge RUNNER_NAME=pi-1 \
 has "Actions env prints the workflow" 'Workflow: merge'
 has "Actions env prints the runner" 'Runner: pi-1'
 has "Actions env prints the run URL" 'https://github.com/o/r/actions/runs/99'
-has "a session id prints" 'Claude session: sess-42'
+has "a session id prints" 'Merged-By-Session: sess-42'
 [ -n "$SAMPLE_OUT" ] && printf '%s\n' "$out" >"$SAMPLE_OUT"
 
 out=$(record PR_MERGE_MODEL=qwen-env PR_MERGE_AGENT=pi-env)
-has "env model wins over the argument" 'Model: qwen-env'
-lacks "env model replaces the argument" 'Model: model-x'
-has "env agent wins over the argument" 'Agent: pi-env'
+has "env model wins over the argument" 'Merged-By-Model: qwen-env'
+lacks "env model replaces the argument" 'Merged-By-Model: model-x'
+has "env agent wins over the argument" 'Merged-By-Agent: pi-env'
 out=$(record PR_MERGE_MODEL= PR_MERGE_AGENT=)
-has "empty env model falls back to the argument" 'Model: model-x'
-has "empty env agent falls back to the argument" 'Agent: agent-1'
+has "empty env model falls back to the argument" 'Merged-By-Model: model-x'
+has "empty env agent falls back to the argument" 'Merged-By-Agent: agent-1'
+out=$(record PR_MERGE_SESSION=pi-5 CLAUDE_SESSION_ID=sess-42)
+has "PR_MERGE_SESSION names the session before the Claude id" 'Merged-By-Session: pi-5'
+out=$(record)
+has "the OS line comes from the identity source" 'Merged-By-OS: TestOS 9'
+has "the host line comes from the identity source" 'Merged-By-Host: test-host'
+ids=$(printf '%s\n' "$out" | grep -o 'Merged-By-[A-Za-z]*' | tr '\n' ' ')
+if [ "$ids" = "Merged-By-Agent Merged-By-Model Merged-By-Session Merged-By-OS Merged-By-Host " ]; then
+  echo "ok   the five identity lines print in order"
+else
+  echo "FAIL the identity lines: $ids"; fail=1
+fi
+# A rebase keeps the commits: the record says so, and names no commit identity.
+echo '{"parents":[{}],"commit":{"message":"feat: x"}}' >"$tmp/commit.json"
+out=$(record)
+has "a rebase prints the commit identity line" '- Commit identity: none (rebase keeps commits)'
+has "a rebase still records the merger identity" '- Merged-By-Model: model-x'
+echo '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commit.json"
+out=$(record)
+lacks "a squash prints no commit identity line" 'Commit identity'
 
 # one_review BODY: one COMMENTED review by me at the head, text BODY.
 one_review() {
@@ -129,6 +153,44 @@ has "a bare No critical problems. does not count" 'Agent review: none counted'
 one_review "verdict: no critical problems"
 out=$(record)
 has "a lowercase clean verdict does not count" 'Agent review: none counted'
+one_review "Looks good, no verdict."
+out=$(record)
+has "a COMMENTED-only review by me prints in the latest reviews" '- me: COMMENTED at 1111111'
+has "no verdict at all says none counted" 'Agent review: none counted'
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"Alice"},"commit_id":"$HEAD","state":"APPROVED","submitted_at":"2026-11-25T08:00:00Z","html_url":"https://x/a1","body":""},
+ {"user":{"login":"Alice"},"commit_id":"$HEAD","state":"COMMENTED","submitted_at":"2026-11-25T08:30:00Z","html_url":"https://x/a2","body":"nit"},
+ {"user":{"login":"bob"},"commit_id":"$HEAD","state":"PENDING","html_url":"https://x/b1","body":""}]
+JSON
+out=$(record)
+has "a later comment does not hide an approval, and the login keeps its case" '- Alice: APPROVED at 1111111'
+lacks "a pending review does not print" 'bob: PENDING'
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"carol"},"commit_id":"$HEAD","state":"APPROVED","submitted_at":"2026-11-25T08:00:00Z","html_url":"https://x/c1","body":""},
+ {"user":{"login":"carol"},"commit_id":"$HEAD","state":"DISMISSED","submitted_at":"2026-11-25T08:30:00Z","html_url":"https://x/c2","body":"a change request that was dismissed: GitHub sets its own state to DISMISSED"},
+ {"user":{"login":"dave"},"commit_id":null,"state":"COMMENTED","submitted_at":"2026-11-25T08:40:00Z","html_url":"https://x/d1","body":""}]
+JSON
+out=$(record)
+has "a dismissed change request leaves the earlier approval, as on GitHub" '- carol: APPROVED at 1111111'
+has "a null commit id prints unknown" '- dave: COMMENTED at unknown'
+lacks "a null commit id never prints null" 'at null'
+echo '[{"user":{"login":"bob"},"commit_id":"'$HEAD'","state":"PENDING","html_url":"https://x/b1","body":""}]' >"$tmp/reviews.json"
+out=$(record)
+has "a pending-only list says none" "- Latest reviews:
+  - none"
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"$HEAD","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/h1","body":"Verdict: critical problems"},
+ {"user":{"login":"me"},"commit_id":"3333333333333333333333333333333333333333","state":"COMMENTED","submitted_at":"2026-11-25T10:00:00Z","html_url":"https://x/e1","body":"Verdict: no critical problems"}]
+JSON
+out=$(record)
+has "the verdict at the head wins over a newer earlier-commit verdict" 'Agent review: critical problems by me at 2026-11-25T09:00:00Z'
+lacks "the head verdict has no other-commit note" 'before the merged head'
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"3333333333333333333333333333333333333333","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/r3","body":"Verdict: no critical problems"}]
+JSON
+out=$(record)
+has "a clean verdict at an earlier commit counts" 'Agent review: no critical problems by me'
+has "an earlier-commit verdict prints the note" '(at 3333333, not the merged head; later commits are not covered)'
 
 out=$(record FAIL_USER=1); code=$?
 [ "$code" = 0 ] || { echo "FAIL a failed login read exits $code, want 0"; fail=1; }
@@ -140,6 +202,8 @@ out=$(record FAIL_REVIEWS=1); code=$?
 has "a failed reviews read still prints the record" '🤖 Merge record'
 has "a failed reviews read says the agent review is unknown" \
   'Agent review: unknown (could not read reviews)'
+has "a failed reviews read says the latest reviews are unknown" \
+  '- unknown (could not read reviews)'
 lacks "a failed reviews read does not say none counted" 'none counted'
 
 out=$(bash scripts/merge-record.sh 2>&1); code=$?

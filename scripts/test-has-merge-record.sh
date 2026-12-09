@@ -25,7 +25,7 @@ PR=https://github.com/owner/repo/pull/1
 check() {
   name=$1 want=$2 comments=$3
   out=$(PATH="$tmp/bin:$PATH" FAKE_GH_COMMENTS="$comments" \
-    FAKE_GH_FAIL="${4:-}" bash scripts/has-merge-record.sh "$PR" 2>/dev/null)
+    FAKE_GH_FAIL="${4:-}" bash scripts/has-merge-record.sh "${REF:-$PR}" 2>/dev/null)
   if [ "$out" = "$want" ]; then
     echo "ok   $name"
   else
@@ -39,6 +39,7 @@ printf '%s\n' \
   >"$record"
 check "a merge record of the PR by this account is recorded" \
   '{"state":"recorded","error":"-"}' "$record"
+REF=owner/repo#1 check "a short ref reads like the URL" '{"state":"recorded","error":"-"}' "$record"
 
 other=$tmp/other.jsonl
 printf '%s\n' \
