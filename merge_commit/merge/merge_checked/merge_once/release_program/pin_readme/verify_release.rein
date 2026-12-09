@@ -1,0 +1,43 @@
+interface Input {
+  /** The link of the merged pull request whose release is checked. */
+  pr: string;
+  /** The last line the release script printed: released: <tag>, verbatim. */
+  line: string;
+}
+
+interface Check {
+  /** The line the verify script printed: verified or gap: <what is missing>,
+   * or "-" when it printed none. */
+  line: string;
+}
+
+/**
+ * Check a Rust release with its bundled script: a GitHub release with a body
+ * for the tag, and a crates.io readme for each crate. A gap is named in the
+ * result and never stops or undoes the release or the merge.
+ */
+export default async function verifyRelease({ pr, line }: Input) {
+  /** What did the verify script print? */
+  const check: Check = await request(`Run the bundled script that checks the
+    release of ${pr}. The release script printed this line: ${line}
+    Take the tag from that line: the word after released:, such as v0.1.33.
+    Do not take it from memory. Answer line "-" when that line has no tag.
+    Read the Cargo.toml files of the merge commit with gh api, and run no
+    other command before the script. Answer line "-" when the PR repo has no
+    Cargo.toml. Otherwise <crate...> are the package names there that publish
+    to crates.io (not publish = false). Answer line "-" when none publishes.
+    Then run these two lines with a command timeout of at least 6 minutes
+    (360000 ms in a Bash tool):
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/verify-release.sh" <owner/repo> <tag> <crate...>
+    Answer line with the last line the script prints, as it is. If the
+    permission layer refuses the script, answer line with "-". Do not run
+    any other command after them, and do not retry.`);
+
+  return `Return: the release of ${pr} is released, its pin is recorded, and
+    its check says ${check.line}. Answer outcome and line with the values you
+    set for done, not with the check line. A line that starts with gap: is a
+    warning: name it in your result. The merge stands. Name each caller
+    broken: and caller check failed: line the release script printed in your
+    result.`;
+}

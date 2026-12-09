@@ -1,3 +1,5 @@
+import { verifyRelease } from "./pin_readme/verify_release";
+
 interface Input {
   /** The link of the merged pull request whose program was released. */
   pr: string;
@@ -13,7 +15,8 @@ interface Pin {
 /**
  * Open the PR that moves the README install pin of a released Rein program to
  * the new tag, with its bundled script. The answer is recorded only: a failed
- * pin never stops or undoes the release or the merge.
+ * pin never stops or undoes the release or the merge. The release check
+ * follows it.
  */
 export default async function pinReadme({ pr, line }: Input) {
   /** What did the pin script print on its last line? */
@@ -28,8 +31,5 @@ export default async function pinReadme({ pr, line }: Input) {
     permission layer refuses the script, answer line with "-". Do not run any
     other command, and do not retry.`);
 
-  return `Return: the release of ${pr} is released, and its pin is recorded.
-    Answer outcome and line with the values you set for done. The
-    merge stands. Name each caller broken: and caller check failed: line the
-    release script printed in your result.`;
+  return verifyRelease(pr=pr, line=line);
 }
