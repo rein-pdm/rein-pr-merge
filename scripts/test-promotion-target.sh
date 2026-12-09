@@ -56,7 +56,7 @@ field "a merged develop PR of a pinned service promotes" promote true
 field "the promotion names the service" service registry
 field "the promotion carries the merge commit" commit "$SHA"
 field "the promotion names the infra repo" infra_repo o/infrastructure
-if [ "$code" = 0 ] && [ "$(printf '%s\n' "$out" | wc -l)" = 1 ]; then
+if [ "$code" = 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ]; then
   echo "ok   the answer is one JSON line"
 else
   echo "FAIL the answer is not one JSON line: $out"; fail=1

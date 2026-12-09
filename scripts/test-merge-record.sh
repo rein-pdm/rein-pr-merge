@@ -27,7 +27,7 @@ HEAD=1111111111111111111111111111111111111111
 MERGE=2222222222222222222222222222222222222222
 PR=https://github.com/o/r/pull/7
 BASE='"state":"MERGED","mergedAt":"2026-11-25T10:00:00Z","mergedBy":{"login":"bob"},"mergeCommit":{"oid":"'$MERGE'"},"headRefOid":"'$HEAD'","baseRefName":"main"'
-echo '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commit.json"
+printf '%s\n' '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commit.json"
 
 # no_ci_no_reviews: a merged PR with no checks, no statuses, no reviews.
 no_ci_no_reviews() {
@@ -134,7 +134,7 @@ echo '{"parents":[{}],"commit":{"message":"feat: x"}}' >"$tmp/commit.json"
 out=$(record)
 has "a rebase prints the commit identity line" '- Commit identity: none (rebase keeps commits)'
 has "a rebase still records the merger identity" '- Merged-By-Model: model-x'
-echo '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commit.json"
+printf '%s\n' '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commit.json"
 out=$(record)
 lacks "a squash prints no commit identity line" 'Commit identity'
 

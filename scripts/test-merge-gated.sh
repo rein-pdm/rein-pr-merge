@@ -204,7 +204,7 @@ run none $ID TITLE='feat: y'
 method=
 check "a --merge merge merges" merged 1
 no_temp "a --merge merge leaves no temp file"
-if [ "$(cat "$tmp/subject")" = "feat: y (#7)" ] && [ "$(wc -l <"$tmp/body")" = 5 ] &&
+if [ "$(cat "$tmp/subject")" = "feat: y (#7)" ] && [ "$(wc -l <"$tmp/body" | tr -d ' ')" = 5 ] &&
   [ "$(grep -c '^Merged-By-' "$tmp/body")" = 5 ]; then
   echo "ok   --merge uses the title as subject and the five identity lines as body"
 else
