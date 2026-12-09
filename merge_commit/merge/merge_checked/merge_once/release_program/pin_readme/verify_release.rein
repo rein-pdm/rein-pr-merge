@@ -1,3 +1,5 @@
+import { checkCrates } from "./verify_release/check_crates";
+
 interface Input {
   /** The link of the merged pull request whose release is checked. */
   pr: string;
@@ -5,52 +7,41 @@ interface Input {
   line: string;
 }
 
-interface Check {
-  /** The line the verify script printed: verified or gap: <what is missing>,
-   * or "-" when it printed none. */
-  line: string;
+interface Cargo {
+  /** yes or no for the Cargo.toml of the merge commit; error when it could
+   * not be read. */
+  has: "yes" | "no" | "error";
 }
 
 /**
- * Check a Rust release with its bundled script: a GitHub release with a body
- * for the tag, and a crates.io readme for each crate. A gap is named in the
- * result and never stops or undoes the release or the merge.
+ * Check a Rust release with its bundled script. A repo with no Cargo.toml
+ * has no crate to check, so the check is skipped for it, and a Cargo.toml
+ * that cannot be read is named as a gap. The merge stands either way.
  */
 export default async function verifyRelease({ pr, line }: Input) {
   /** Does the merge commit have a Cargo.toml? Read only. */
-  const rust: boolean = await request(`Run these two lines, and nothing
+  const cargo: Cargo = await request(`Run these two lines, and nothing
     else, from the folder where pr-merge is installed:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
       bash "$P/scripts/has-cargo.sh" "${pr}"
-    It prints one line: true or false. Answer yes only for true, else no.
-    Change nothing.`);
+    It prints one line: true or false. Answer has yes for true, no for
+    false. Answer has error when it exits nonzero, prints anything else, or
+    the permission layer refuses it. Change nothing.`);
 
-  if (!rust) {
+  if (cargo.has === "no") {
     return `Return: the release of ${pr} has no Cargo.toml, so no crate was
-    checked. Its check line is -. The merge stands.`;
+    checked. Answer outcome and line with the values you set for done, not
+    with the check line. The merge stands. Name each caller broken: and
+    caller check failed: line the release script printed in your result.`;
   }
 
-  /** What did the verify script print? */
-  const check: Check = await request(`Run the bundled script that checks the
-    release of ${pr}. The release script printed this line: ${line}
-    Take the tag from that line: the word after released:, such as v0.1.33.
-    Do not take it from memory. Answer line "-" when that line has no tag.
-    Read the Cargo.toml files of the merge commit with gh api, and run no
-    other command before the script. Answer line "-" when the PR repo has no
-    Cargo.toml. Otherwise <crate...> are the package names there that publish
-    to crates.io (not publish = false). Answer line "-" when none publishes.
-    Then run these two lines with a command timeout of at least 6 minutes
-    (360000 ms in a Bash tool):
-      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
-      bash "$P/scripts/verify-release.sh" <owner/repo> <tag> <crate...>
-    Answer line with the last line the script prints, as it is. If the
-    permission layer refuses the script, answer line with "-". Do not run
-    any other command after them, and do not retry.`);
+  if (cargo.has === "error") {
+    return `Return: the Cargo.toml of ${pr} could not be read, so no crate
+    was checked. Name that as a gap in your result. Answer outcome and line
+    with the values you set for done, not with the check line. The merge
+    stands. Name each caller broken: and caller check failed: line the
+    release script printed in your result.`;
+  }
 
-  return `Return: the release of ${pr} is released, its pin is recorded, and
-    its check says ${check.line}. Answer outcome and line with the values you
-    set for done, not with the check line. A line that starts with gap: is a
-    warning: name it in your result. The merge stands. Name each caller
-    broken: and caller check failed: line the release script printed in your
-    result.`;
+  return checkCrates(pr=pr, line=line);
 }
