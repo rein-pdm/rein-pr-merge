@@ -135,4 +135,15 @@ out=$(run_default "MERGED false feat/other")
 is "a clone of another repo is not searched" "$out" "none"
 if [ -d "$tmp/wts/p__q/wt-other" ]; then echo "ok   the other repo's worktree stays"
 else echo "FAIL the other repo's worktree was removed"; fail=1; fi
+# A clone whose origin is another host with the same path is not searched.
+mirror="$tmp/mirror"
+git init -q -b main "$mirror"
+git -C "$mirror" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git -C "$mirror" remote add origin https://example.org/mirror/o/r.git
+mkdir -p "$tmp/wts/o__r"
+git -C "$mirror" worktree add -q -b feat/mirror "$tmp/wts/o__r/wt-mirror"
+out=$(run_default "MERGED false feat/mirror")
+is "a clone on another host with the same path is not searched" "$out" "none"
+if [ -d "$tmp/wts/o__r/wt-mirror" ]; then echo "ok   the mirror's worktree stays"
+else echo "FAIL the mirror's worktree was removed"; fail=1; fi
 exit $fail

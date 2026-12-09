@@ -35,10 +35,16 @@ fi
 # A worktree links to the clone that owns it: add that clone when its origin is this repo.
 while IFS= read -r f; do
   common="$(cd "$(dirname "$f")" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null)" || continue
-  other="$(cd "$(dirname "$f")" && cd "$common" && cd .. && pwd -P)" || continue
+  # A bare mirror has no .git directory: its common dir is not a clone's .git, so it is skipped.
+  other="$(cd "$(dirname "$f")" && cd "$common" && pwd -P)" || continue
+  [[ "$(basename "$other")" == .git ]] || continue
+  other="$(dirname "$other")"
   url="$(git -C "$other" remote get-url origin 2>/dev/null)" || continue
   case "$url" in
-    *[:/]"$repo" | *[:/]"$repo".git) clones+=("$other") ;;
+    "git@github.com:$repo" | "git@github.com:$repo.git" | \
+    "https://github.com/$repo" | "https://github.com/$repo.git" | \
+    "ssh://git@github.com/$repo" | "ssh://git@github.com/$repo.git")
+      clones+=("$other") ;;
   esac
 done < <(find "$wt_root" -mindepth 2 -maxdepth 3 -name .git -type f 2>/dev/null)
 if [[ ${#clones[@]} -eq 0 ]]; then
