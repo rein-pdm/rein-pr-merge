@@ -12,7 +12,7 @@
 # Exits 1 with no output when pr-handling is not installed; 2 on bad usage.
 set -uo pipefail
 
-pr_handling="$(readlink -f "${REIN_PR_HANDLING_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-handling}")"
+pr_handling="$(readlink -f "${REIN_PR_HANDLING_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-handling}" 2>/dev/null || printf %s "${REIN_PR_HANDLING_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-handling}")"
 if [[ ! -f "$pr_handling/scripts/update-branch.sh" ]]; then
   echo "sync-base.sh: pr-handling is not installed at $pr_handling" >&2
   exit 1

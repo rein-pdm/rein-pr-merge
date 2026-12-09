@@ -14,6 +14,8 @@
 # A failed update never fails the caller: GitHub refuses a PR with conflicts.
 set -euo pipefail
 
+# Lower case without ${x,,}: macOS ships bash 3.2, which lacks it.
+lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: update-base-children.sh <pr-url | owner/repo#N>" >&2
@@ -25,7 +27,10 @@ if [[ "${UPDATE_BASE_CHILDREN_WORKER:-}" != 1 ]]; then
   find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'update-base-children.*' -mtime +7 \
     -delete 2>/dev/null || true
   log="$(mktemp "${TMPDIR:-/tmp}/update-base-children.XXXXXX")"
-  UPDATE_BASE_CHILDREN_WORKER=1 nohup setsid bash "$0" "$url" \
+  # setsid is not on macOS: there nohup alone keeps the worker past the caller.
+  sid=setsid
+  command -v setsid >/dev/null || sid=
+  UPDATE_BASE_CHILDREN_WORKER=1 nohup $sid bash "$0" "$url" \
     >"$log" 2>&1 </dev/null &
   echo "started: log $log"
   exit 0
@@ -78,7 +83,7 @@ while IFS=$'\t' read -r child child_base child_head child_head_repo; do
     echo "skipped: #$child other author"
     continue
   fi
-  if [[ "${child_head_repo,,}" != "${repo,,}" ]]; then
+  if [[ "$(lower "$child_head_repo")" != "$(lower "$repo")" ]]; then
     echo "skipped: #$child fork head"
     continue
   fi
@@ -94,7 +99,7 @@ while IFS=$'\t' read -r child child_base child_head child_head_repo; do
   protected_path="repos/$repo/branches/$(jq -rn --arg b "$child_head" '$b | @uri')"
   protected="$(gh api "$protected_path" --jq .protected 2>/dev/null || echo true)"
   if [[ "$child_head" == "$default" || "$protected" != false ||
-    "${child_head,,}" =~ ^(main|master|develop|development|dev|staging|stage|production|prod|release|releases?/.*)$ ]] ||
+    "$(lower "$child_head")" =~ ^(main|master|develop|development|dev|staging|stage|production|prod|release|releases?/.*)$ ]] ||
     grep -qxF -- "$child_head" <<<"$bases"; then
     echo "skipped: #$child long-lived head $child_head"
     continue

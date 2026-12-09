@@ -24,7 +24,9 @@ set -Eeuo pipefail
 errs="$(mktemp)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$errs" "$tmp"' EXIT
-trap 'echo "failed: error at line $LINENO"; exit 0' ERR
+# In a $(...) subshell only fail it: bash 3.2 (macOS) runs this trap there even
+# under "if !", and its text would become the captured value.
+trap '[ "$BASH_SUBSHELL" = 0 ] || exit 1; echo "failed: error at line $LINENO"; exit 0' ERR
 
 usage() {
   echo "usage: pin-readme.sh <pr-url | owner/repo#N> <tag>" >&2
@@ -214,9 +216,10 @@ if [[ -n "$open_line" ]]; then
   # The PR title and body name the new tag. Only the old tag text in the body changes.
   number="${open_url##*/}"
   old_tag="$branch_old"
+  # The new tag stays unquoted: bash 3.2 (macOS) keeps quotes of a replacement.
   pr_body="$(gh api "repos/$repo/pulls/$number" --jq .body 2>"$errs")" &&
     gh api -X PATCH "repos/$repo/pulls/$number" -f "title=docs(readme): pin the install to $tag" \
-      -f "body=${pr_body//"$old_tag"/"$tag"}" >/dev/null 2>"$errs" ||
+      -f "body=${pr_body//"$old_tag"/$tag}" >/dev/null 2>"$errs" ||
     { echo "failed: retitle $open_url: $(tr '\n' ' ' <"$errs")"; exit 0; }
   echo "updated $open_url"
   exit 0
