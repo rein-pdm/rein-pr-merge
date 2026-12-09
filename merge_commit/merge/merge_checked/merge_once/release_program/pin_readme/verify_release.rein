@@ -17,6 +17,19 @@ interface Check {
  * result and never stops or undoes the release or the merge.
  */
 export default async function verifyRelease({ pr, line }: Input) {
+  /** Does the merge commit have a Cargo.toml? Read only. */
+  const rust: boolean = await request(`Run these two lines, and nothing
+    else, from the folder where pr-merge is installed:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/has-cargo.sh" "${pr}"
+    It prints one line: true or false. Answer yes only for true, else no.
+    Change nothing.`);
+
+  if (!rust) {
+    return `Return: the release of ${pr} has no Cargo.toml, so no crate was
+    checked. Its check line is -. The merge stands.`;
+  }
+
   /** What did the verify script print? */
   const check: Check = await request(`Run the bundled script that checks the
     release of ${pr}. The release script printed this line: ${line}
