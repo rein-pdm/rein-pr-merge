@@ -20,6 +20,8 @@
 #   failed: <reason>            (exit 1; the caller never retries)
 # A tag already at this merge commit is this release: it is installed when the
 # installed version is missing or older, and the result says it was tagged earlier.
+# A pr-merge self-release prints note: pr-merge v<version> installs after this
+# run ends, then released:; scripts/install-pending.sh does the install.
 # Step lines before the result: tagged: v<version> on <sha>, and
 # note: ignored new headings: <X.Y.Z, ...> when a merge adds several headings.
 # When a merge leaves the version unchanged and its tag exists, a line
@@ -656,6 +658,29 @@ fi
 if [[ -n "$tagged_before" ]] && ! is_newer "$version" "$(installed_version)"; then
   echo "released: $tag (tagged earlier at this merge commit)"
   exit 0
+fi
+
+# A self-release (this program, as the run reads it) is installed after its run
+# ends: an install inside the run changes the program the run reads, so the
+# next answer fails with "the program changed". scripts/install-pending.sh
+# installs it. Only the install waits: the tag is already made.
+if [[ "$kind" == rein && -z "${RELEASE_INSTALL_NOW:-}" && "$(installed_version)" != "$version" ]]; then
+  # No package.json beside the script (a copy without one) defers nothing.
+  self_name="$(node -p 'require(process.argv[1]).name' "$dir/../package.json" 2>/dev/null || true)"
+  if [[ "$pkg_name" == "$self_name" ]]; then
+    state="${PR_MERGE_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/pr-merge}"
+    if ! { mkdir -p "$state" && printf '%s\n' "$ref" >"$state/pending-install"; }; then
+      echo "failed: tag $tag created; cannot record the deferred install in $state"
+      exit 1
+    fi
+    echo "note: $pkg_name $tag installs after this run ends: scripts/install-pending.sh"
+    if [[ -n "$tagged_before" ]]; then
+      echo "released: $tag (tagged earlier at this merge commit)"
+    else
+      echo "released: $tag"
+    fi
+    exit 0
+  fi
 fi
 
 # The install output is kept. The installed version is read back and must equal

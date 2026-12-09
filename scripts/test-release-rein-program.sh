@@ -813,6 +813,36 @@ check "an installed dir with no check-callers.sh fails as missing" \
   'failed: check-callers.sh is missing at' 1 "$PR" REIN_PR_MERGE_DIR="$tmp/nocall/pm"
 lacks "a missing installed check-callers.sh prints no released line" 'released: '
 
+# A self-release (this repo's package name) is tagged, but its install waits for
+# the run to end: a note, a pending record, and no install call.
+SELF_REIN_PKG='{"name":"pr-merge","version":"0.15.0","engines":{"rein":"^0.1.2"},"files":["**/*.rein"]}'
+state="$tmp/state-self"
+check "a self-release defers its install with a note" \
+  'note: pr-merge v0.15.0 installs after this run ends' 0 "$PR" \
+  FAKE_PKG="$SELF_REIN_PKG" FAKE_LIST_NAME=pr-merge PR_MERGE_STATE="$state"
+last_is "a deferred self-release ends with its released line" 'released: v0.15.0'
+not_logged "a deferred self-release makes no install call" "rein install"
+if [ "$(cat "$state/pending-install" 2>/dev/null)" = "$PR" ]; then
+  echo "ok   a deferred self-release records its PR in pending-install"
+else
+  echo "FAIL a deferred self-release: pending-install is '$(cat "$state/pending-install" 2>/dev/null)'"; fail=1
+fi
+check "an earlier tag of a deferred self-release says so" \
+  'released: v0.15.0 (tagged earlier at this merge commit)' 0 "$PR" \
+  FAKE_PKG="$SELF_REIN_PKG" FAKE_LIST_NAME=pr-merge FAKE_TAG=here PR_MERGE_STATE="$tmp/state-tagged"
+not_logged "an earlier tag of a deferred self-release makes no install call" "rein install"
+check "RELEASE_INSTALL_NOW installs a self-release in the run" 'released: v0.15.0' 0 "$PR" \
+  FAKE_PKG="$SELF_REIN_PKG" FAKE_LIST_NAME=pr-merge RELEASE_INSTALL_NOW=1 PR_MERGE_STATE="$tmp/state-now"
+installs "RELEASE_INSTALL_NOW installs the self-release once" 1
+if [ -e "$tmp/state-now/pending-install" ]; then
+  echo "FAIL RELEASE_INSTALL_NOW: a pending record was written"; fail=1
+else
+  echo "ok   RELEASE_INSTALL_NOW writes no pending record"
+fi
+check "a release of another program still installs in the run" 'released: v0.15.0' 0 "$PR" \
+  PR_MERGE_STATE="$tmp/state-other"
+installs "another program's release installs once in the run" 1
+
 if [ "$fail" = 0 ]; then
   echo "all release checks passed"
 else

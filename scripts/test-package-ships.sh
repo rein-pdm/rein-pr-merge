@@ -14,7 +14,7 @@ if [ -z "$tgz" ] || [ ! -f "$tmp/pack/$tgz" ]; then
 fi
 mkdir "$tmp/installed"
 tar -xzf "$tmp/pack/$tgz" -C "$tmp/installed"
-for f in check-callers.sh release-rein-program.sh; do
+for f in check-callers.sh install-pending.sh release-rein-program.sh; do
   p="$tmp/installed/package/scripts/$f"
   if [ -f "$p" ] && [ -x "$p" ]; then
     echo "ok   the installed copy ships scripts/$f, executable"
