@@ -7,6 +7,7 @@ fail=0
 tmp=$(cd "$(mktemp -d)" && pwd -P) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
+export WORKTREE_ROOT="$tmp/wts"
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$FAKE_PR"
@@ -98,4 +99,40 @@ out=$(run "MERGED false feat/sub")
 is "a clean worktree with a submodule is kept, with a message" "$out" "kept $tmp/wt-sub: submodule"
 if [ -d "$tmp/wt-sub" ]; then echo "ok   the submodule worktree stays"
 else echo "FAIL the submodule worktree was removed"; fail=1; fi
+
+# No clone argument: the default clone is searched, then the clones of linked worktrees.
+mkdir -p "$tmp/code/o"
+git init -q -b main "$tmp/code/o/r"
+git -C "$tmp/code/o/r" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git -C "$tmp/code/o/r" worktree add -q -b feat/default "$tmp/wt-default"
+run_default() {
+  env CODE_ROOT="$tmp/code" PATH="$tmp/bin:$PATH" FAKE_PR="$1" \
+    bash scripts/remove-merged-worktree.sh o/r#7 2>&1
+}
+out=$(run_default "MERGED false feat/default")
+is "no clone argument removes a worktree of the default clone" "$out" "removed $tmp/wt-default"
+# A second clone of the repo owns a worktree under WORKTREE_ROOT.
+second="$tmp/second"
+git init -q -b main "$second"
+git -C "$second" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git -C "$second" remote add origin git@github.com:o/r.git
+mkdir -p "$tmp/wts/o__r"
+git -C "$second" worktree add -q -b feat/second "$tmp/wts/o__r/wt-second"
+out=$(run_default "MERGED false feat/second")
+is "no clone argument removes a merged worktree of a second clone" "$out" "removed $tmp/wts/o__r/wt-second"
+if [ -d "$tmp/wts/o__r/wt-second" ]; then echo "FAIL the second clone's worktree stayed"; fail=1
+else echo "ok   the second clone's worktree is gone"; fi
+if [ -d "$second/.git" ]; then echo "ok   the second clone stays"
+else echo "FAIL the second clone was removed"; fail=1; fi
+# A clone of another repo is never searched, even when its branch name matches.
+other="$tmp/other"
+git init -q -b main "$other"
+git -C "$other" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git -C "$other" remote add origin git@github.com:p/q.git
+mkdir -p "$tmp/wts/p__q"
+git -C "$other" worktree add -q -b feat/other "$tmp/wts/p__q/wt-other"
+out=$(run_default "MERGED false feat/other")
+is "a clone of another repo is not searched" "$out" "none"
+if [ -d "$tmp/wts/p__q/wt-other" ]; then echo "ok   the other repo's worktree stays"
+else echo "FAIL the other repo's worktree was removed"; fail=1; fi
 exit $fail
