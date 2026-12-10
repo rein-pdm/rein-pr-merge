@@ -22,7 +22,12 @@ case "${HOST_MODE:-ok}" in
   *) echo test-host ;;
 esac
 STUB
-chmod +x "$tmp/bin/uname" "$tmp/bin/hostname"
+cat >"$tmp/bin/gh" <<'STUB'
+#!/bin/sh
+[ "${VIS_MODE:-}" = fail ] && exit 1
+echo "${VIS_MODE:-PRIVATE}"
+STUB
+chmod +x "$tmp/bin/uname" "$tmp/bin/hostname" "$tmp/bin/gh"
 
 # ident [VAR=value ...]: the identity lines, with no session or model in the env.
 ident() {
@@ -86,6 +91,21 @@ out=$(ident HOST_MODE=fail)
 has "a failing hostname prints unverified host" "Merged-By-Host: unverified"
 out=$(ident HOST_MODE=newline)
 has "a hostname with a newline prints unverified host" "Merged-By-Host: unverified"
+
+# identr [VAR=value ...]: the identity lines for the repo o/r.
+identr() {
+  env -u PR_MERGE_AGENT -u PR_MERGE_MODEL -u PR_MERGE_SESSION -u CLAUDE_SESSION_ID \
+    PATH="$tmp/bin:$PATH" "$@" bash scripts/merger-identity.sh o/r 2>&1
+}
+out=$(identr VIS_MODE=PRIVATE)
+has "a private repo names the host" "Merged-By-Host: test-host"
+out=$(identr VIS_MODE=INTERNAL)
+has "an internal repo names the host" "Merged-By-Host: test-host"
+out=$(identr VIS_MODE=PUBLIC)
+has "a public repo redacts the host" "Merged-By-Host: redacted"
+out=$(identr VIS_MODE=fail)
+has "an unreadable visibility redacts the host" "Merged-By-Host: redacted"
+[ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 5 ] || { echo "FAIL a redacted host: not five lines"; fail=1; }
 
 out=$(ident PR_MERGE_AGENT=pi-1 UNAME_MODE=fail)
 [ $? -eq 0 ] && echo "ok   a failed uname exits 0, the merge goes on" ||

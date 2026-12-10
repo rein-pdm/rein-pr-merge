@@ -10,6 +10,7 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 case "$*" in
   "pr view "*) cat "$FAKE_DIR/pr.json" ;;
+  "repo view "*) echo "${VISIBILITY:-PRIVATE}" ;;
   "api user"*) [ -z "$FAIL_USER" ] || { echo "HTTP 500" >&2; exit 1; }; echo Me ;;
   *"/reviews") [ -z "$FAIL_REVIEWS" ] || { echo "HTTP 500" >&2; exit 1; }; cat "$FAKE_DIR/reviews.json" ;;
   *"/check-runs") cat "$FAKE_DIR/runs.json" ;;
@@ -123,6 +124,9 @@ has "PR_MERGE_SESSION names the session before the Claude id" 'Merged-By-Session
 out=$(record)
 has "the OS line comes from the identity source" 'Merged-By-OS: TestOS 9'
 has "the host line comes from the identity source" 'Merged-By-Host: test-host'
+out=$(record VISIBILITY=PUBLIC)
+has "a public repo redacts the host line" 'Merged-By-Host: redacted'
+lacks "a public repo does not name the host" 'test-host'
 ids=$(printf '%s\n' "$out" | grep -o 'Merged-By-[A-Za-z]*' | tr '\n' ' ')
 if [ "$ids" = "Merged-By-Agent Merged-By-Model Merged-By-Session Merged-By-OS Merged-By-Host " ]; then
   echo "ok   the five identity lines print in order"

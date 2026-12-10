@@ -29,6 +29,7 @@ case "$*" in
     [ -z "$TITLE_FAIL" ] || { echo "HTTP 500" >&2; exit 1; }
     echo "${TITLE:-feat: x}" ;;
   "pr view "*) echo "$SHA" ;;
+  "repo view "*visibility*) echo "${VISIBILITY:-PRIVATE}" ;;
   "repo view "*) echo "${DEFAULT:-main}" ;;
   "pr checks "*) echo "${CHECKS_JSON:-[]}"; exit "${CHECKS_RC:-0}" ;;
   "api user"*) echo o ;;

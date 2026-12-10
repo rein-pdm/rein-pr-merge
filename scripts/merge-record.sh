@@ -112,7 +112,7 @@ labels="$(j '[.labels[].name] | join(", ")')"
 version="$(jq -r .version "$here/../package.json" 2>/dev/null || echo unknown)"
 
 # The merger identity lines of scripts/merger-identity.sh, as "- " items.
-identity="$(PR_MERGE_AGENT="$agent" PR_MERGE_MODEL="$model" "$here/merger-identity.sh" | sed 's/^/- /')"
+identity="$(PR_MERGE_AGENT="$agent" PR_MERGE_MODEL="$model" "$here/merger-identity.sh" "$repo" | sed 's/^/- /')"
 who="- Merged by: $(j '.mergedBy.login // "unknown"')
 $identity"
 if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
