@@ -45,7 +45,17 @@ reviewed_sha="$head_sha"
 reviewed_note="the merged head was reviewed"
 if [[ "$head_subject" == "chore: bump version at merge ("* ]]; then
   parent_sha="$(jq -r '.parents[0].sha // empty' <<<"$head_commit")"
-  if [[ -n "$parent_sha" ]]; then
+  # A commit with that subject counts only when its files are the bump's: package.json
+  # with one changed version line, and at most one more file with one changed line (the pin).
+  bump_ok="$(jq -r '
+    (.files // []) as $f
+    | ([$f[] | select(.filename == "package.json")]) as $pkg
+    | if ($f | length) >= 1 and ($f | length) <= 2 and ($pkg | length) == 1
+         and ($pkg[0].additions == 1) and ($pkg[0].deletions == 1)
+         and (($pkg[0].patch // "") | test("\"version\""))
+         and ([$f[] | select(.filename != "package.json") | (.additions == 1 and .deletions == 1)] | all)
+      then "yes" else "no" end' <<<"$head_commit" 2>/dev/null || echo no)"
+  if [[ "$bump_ok" == yes && -n "$parent_sha" ]]; then
     reviewed_sha="$parent_sha"
     reviewed_note="the merged head is a version-only bump of the reviewed head"
   fi

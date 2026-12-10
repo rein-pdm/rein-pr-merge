@@ -14,6 +14,7 @@ case "$*" in
   *"/reviews") [ -z "$FAIL_REVIEWS" ] || { echo "HTTP 500" >&2; exit 1; }; cat "$FAKE_DIR/reviews.json" ;;
   *"/check-runs") cat "$FAKE_DIR/runs.json" ;;
   *"/status") cat "$FAKE_DIR/status.json" ;;
+  *"/commits/1111"*) cat "$FAKE_DIR/head.json" ;;
   *"/commits/"*) cat "$FAKE_DIR/commit.json" ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
@@ -28,6 +29,7 @@ MERGE=2222222222222222222222222222222222222222
 PR=https://github.com/o/r/pull/7
 BASE='"state":"MERGED","mergedAt":"2026-11-25T10:00:00Z","mergedBy":{"login":"bob"},"mergeCommit":{"oid":"'$MERGE'"},"headRefOid":"'$HEAD'","baseRefName":"main"'
 printf '%s\n' '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commit.json"
+cp "$tmp/commit.json" "$tmp/head.json"
 
 # no_ci_no_reviews: a merged PR with no checks, no statuses, no reviews.
 no_ci_no_reviews() {
@@ -211,4 +213,14 @@ out=$(bash scripts/merge-record.sh 2>&1); code=$?
   { echo "FAIL no arguments exit $code, want 2"; fail=1; }
 echo "{\"state\":\"OPEN\"}" >"$tmp/pr.json"
 out=$(record); has "an open PR is refused" 'is not merged'
+# A bump-subject head counts as a version-only bump only with the bump's files.
+no_ci_no_reviews
+cat >"$tmp/head.json" <<'JSON'
+{"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","}]}
+JSON
+out=$(record); has "a version-only bump names its parent as the reviewed head" 'Reviewed head: `aaaa` (the merged head is a version-only bump'
+cat >"$tmp/head.json" <<'JSON'
+{"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","},{"filename":"src/app.js","additions":5,"deletions":0,"patch":"+code"}]}
+JSON
+out=$(record); has "a bump-subject commit with code is not a bump: the head is its own reviewed head" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head was reviewed)'
 exit $fail
