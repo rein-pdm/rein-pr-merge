@@ -55,10 +55,10 @@ if [[ "$head_subject" == "chore: bump version at merge ("* ]]; then
       | map(select((startswith("+") and (startswith("+++") | not)) or (startswith("-") and (startswith("---") | not))));
     (.files // []) as $f
     | ([$f[] | select(.filename == "package.json")]) as $pkg
-    | ([$f[] | select((.filename | ascii_downcase) | test("(^|/)readme[^/]*$"))]) as $rd
+    | ([$f[] | select((.filename | ascii_downcase) | test("^readme[^/]*$"))]) as $rd
     | if ($f | length) >= 1 and ($f | length) <= 2 and ($pkg | length) == 1
          and ($pkg[0].additions == 1) and ($pkg[0].deletions == 1)
-         and ($pkg[0] | changed | length == 2 and all(test("^[+-][[:space:]]*\"version\"[[:space:]]*:[[:space:]]*\"[^\"]*\",?[[:space:]]*$")))
+         and ($pkg[0] | changed | length == 2 and all(test("^[+-]  \"version\"[[:space:]]*:[[:space:]]*\"[^\"]*\",?[[:space:]]*$")))
          and (($f | length) == 1 or (($rd | length) == 1
            and $rd[0].additions == 1 and $rd[0].deletions == 1
            and ($rd[0] | changed | length == 2 and all(ascii_downcase | contains("#v") and contains($repo)))))

@@ -112,7 +112,8 @@ esac
 
 # Change only the first version line of the head text, then check that the
 # JSON now reads the new version; the sed keeps every other byte.
-ln="$(grep -n -m1 -E '^[[:space:]]*"version"[[:space:]]*:' "$tmp/head.json" | cut -d: -f1)"
+# The top-level version key: two spaces of indent, as npm writes it (a nested "version" is not it).
+ln="$(grep -n -m1 -E '^  "version"[[:space:]]*:' "$tmp/head.json" | cut -d: -f1)"
 [[ -n "$ln" ]] || { say blocked "the head package.json has no version line"; exit 0; }
 old_re="${head_ver//./\\.}"
 # Write to a new file and move it: BSD sed (macOS) takes the word after -i
