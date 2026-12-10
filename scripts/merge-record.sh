@@ -37,6 +37,8 @@ api() { gh api "$@" 2>/dev/null || echo '{}'; }
 commit="$(api "repos/$repo/commits/$merge_sha")"
 parents="$(jq -r '.parents | length' <<<"$commit" 2>/dev/null || echo 0)"
 subject="$(jq -r '.commit.message // "" | split("\n")[0]' <<<"$commit")"
+# The merged head's own commit, read for its files; empty when it cannot be read.
+head_commit="$(gh api "repos/$repo/commits/$head_sha" 2>/dev/null)" || head_commit=""
 # shortcut: squash and rebase look alike without the repo settings; the
 # "(#N)" title suffix of a squash commit decides, so say "inferred".
 if [[ "$parents" -gt 1 ]]; then
@@ -80,7 +82,7 @@ else
     reviews="- unknown (could not read reviews)"
   [[ -n "$reviews" ]] || reviews="- none"
 fi
-agent_rules='
+review_defs='
 def body_lines: [(.body // "") | split("\n")[] | sub("^\\s+"; "")];
 def body_has($re): body_lines | any(test($re; "i"));
 def exact_line($re): body_lines | any(test($re));
@@ -94,6 +96,8 @@ def clean:
   and (is_self | not);
 def verdict:
   "\(if crit then "critical problems" else "no critical problems" end) by \(.user.login) at \(.submitted_at) (\(.html_url))";
+'
+agent_rules="$review_defs"'
 [.[] | select(.state == "COMMENTED"
   and ((.user.login // "") | ascii_downcase) == $me and (crit or clean))] as $counted
 | ([$counted[] | select(.commit_id == $head)] | max_by(.submitted_at)) as $at_head
@@ -107,6 +111,46 @@ if [[ -n "$me" && -n "$all_reviews" ]]; then
   agent_review="$(jq -r --arg head "$head_sha" --arg me "$me" "$agent_rules" <<<"$all_reviews")" ||
     agent_review="unknown (could not read reviews)"
   [[ -n "$agent_review" ]] || agent_review="none counted"
+fi
+# The reviewed head. A merged head that is a version-only bump of its parent (by its
+# files, not its subject) is reviewed only at that parent, and only by a counted clean
+# verdict at the parent. The pin lines are those readme-pin-version.sh writes.
+bump_shape='
+def chg: (.patch // "") | split("\n") | map(select(test("^[+-]")));
+def minus: chg | map(select(startswith("-")) | .[1:]);
+def plus: chg | map(select(startswith("+")) | .[1:]);
+def rx: gsub("[.]"; "\\.");
+def pin: "rein install -g (github:(?i:" + ($repo | rx) + ")#|\"[^\"@[:space:]]+@git\\+https://github\\.com/(?i:" + ($repo | rx) + ")(\\.git)?#)v[0-9][0-9A-Za-z+-]*(\\.[0-9A-Za-z+-]+)*";
+def norm: map(gsub(pin; "P")) | sort;
+def pkg_ok: (minus | length) == 1 and (plus | length) == 1
+  and ((minus + plus) | all(test("^  \"version\"[[:space:]]*:[[:space:]]*\"[^\"]*\",?$")));
+def readme_ok: ((minus + plus) | length > 0 and all(test(pin)))
+  and ((minus | norm) == (plus | norm));
+(.files // []) as $f
+| ($f | map(select(.filename == "package.json"))) as $p
+| ($f | map(select(.filename | test("(^|/)readme([.][a-z0-9]+)?$"; "i")))) as $r
+| ($f | length) >= 1 and ($f | length) < 300 and ($p | length) == 1 and ($r | length) <= 1
+  and ($p | length) + ($r | length) == ($f | length)
+  and ($p[0] | pkg_ok) and all($r[]; readme_ok)
+'
+reviewed_head="\`$head_sha\` (the merged head; its verdict is in Agent review above)"
+if [[ -z "$head_commit" ]]; then
+  reviewed_head="unknown (could not read the merged head)"
+elif [[ "$(jq -r --arg repo "$repo" "$bump_shape" <<<"$head_commit" 2>/dev/null)" == true ]]; then
+  bump_parent="$(jq -r '.parents[0].sha // empty' <<<"$head_commit")"
+  if [[ -n "$bump_parent" && -n "$me" && -n "$all_reviews" ]] &&
+    jq -e --arg p "$bump_parent" --arg me "$me" "$review_defs"'
+      [.[] | select(.state == "COMMENTED" and .commit_id == $p
+        and ((.user.login // "") | ascii_downcase) == $me)]
+      | sort_by(.submitted_at) | last
+      | select(. != null and clean and (crit | not))' <<<"$all_reviews" >/dev/null 2>&1; then
+    reviewed_head="\`$bump_parent\` (the merged head is a version-only bump of the reviewed head)"
+  else
+    reviewed_head="none (the merged head \`$head_sha\` is a version-only bump with no counted clean verdict at its parent: unreviewed)"
+  fi
+elif [[ "$(jq -r '.commit.message // "" | split("\n")[0]' <<<"$head_commit")" == "chore: bump version at merge ("* ]]; then
+  # The subject only adds the unreviewed warning: a bump-named commit that is not version-only.
+  reviewed_head="none (the merged head \`$head_sha\` is a bump commit that is not version-only: not reviewed)"
 fi
 labels="$(j '[.labels[].name] | join(", ")')"
 version="$(jq -r .version "$here/../package.json" 2>/dev/null || echo unknown)"
@@ -137,6 +181,7 @@ cat <<OUT
 - PR: $pr
 - Merge commit: \`$merge_sha\` ($method)
 - Head merged: \`$head_sha\`
+- Reviewed head: $reviewed_head
 - Base: $(j .baseRefName)
 
 **When**
