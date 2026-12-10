@@ -549,6 +549,12 @@ check "a rust version not bumped from the parent is skipped" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" \
   FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
 last_is "the rust not-bumped skip stays the last line" 'skipped: version 0.1.6 not bumped'
+check "a not-bumped version names the next patch version" \
+  'skipped: version 0.1.6 not bumped; next version is 0.1.7' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_WF"
+last_is "the next-version skip stays the last line" \
+  'skipped: version 0.1.6 not bumped; next version is 0.1.7'
 check "a rust version not bumped from the parent warns it is unreleased" \
   'warning: merged change is unreleased; version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \
