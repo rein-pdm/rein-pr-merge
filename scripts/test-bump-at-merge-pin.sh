@@ -14,7 +14,7 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$LOG"
 case "$*" in
-  "pr view "*) printf '{"baseRefName":"main","headRefName":"feat","headRefOid":"%s","isCrossRepository":false}\n' "$SHA" ;;
+  "pr view "*) printf '{"state":"OPEN","baseRefName":"main","headRefName":"feat","headRefOid":"%s","isCrossRepository":false}\n' "$SHA" ;;
   "repo view "*) echo main ;;
   "api repos/o/r/contents/package.json?ref=$SHA") printf '{"sha":"blob1","content":"%s"}\n' "$(base64 <"$FAKE_HEAD_PKG" | tr -d '\n')" ;;
   "api repos/o/r/git/ref/heads/main --jq .object.sha") echo "$BASE" ;;
