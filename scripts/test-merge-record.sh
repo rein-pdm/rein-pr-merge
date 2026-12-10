@@ -223,4 +223,19 @@ cat >"$tmp/head.json" <<'JSON'
 {"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","},{"filename":"src/app.js","additions":5,"deletions":0,"patch":"+code"}]}
 JSON
 out=$(record); has "a bump-subject commit with code is not a bump: the head is its own reviewed head" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head was reviewed)'
+# The changed lines decide, not the context: a name change with a version context line is not a bump.
+cat >"$tmp/head.json" <<'JSON'
+{"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n   \"version\": \"0.31.7\",\n-  \"name\": \"a\"\n+  \"name\": \"b\""}]}
+JSON
+out=$(record); has "a name change next to a version context line is not a bump" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head was reviewed)'
+# The README pin line of this repo may change with the bump.
+cat >"$tmp/head.json" <<'JSON'
+{"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","},{"filename":"README.md","additions":1,"deletions":1,"patch":"-rein install -g github:o/r#v0.31.7\n+rein install -g github:o/r#v0.31.8"}]}
+JSON
+out=$(record); has "a bump with its README pin line is still a version-only bump" 'Reviewed head: `aaaa`'
+# Any other file with one changed line is not the pin.
+cat >"$tmp/head.json" <<'JSON'
+{"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","},{"filename":"src/app.js","additions":1,"deletions":1,"patch":"-x\n+y"}]}
+JSON
+out=$(record); has "a one-line code change next to the version is not a bump" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head was reviewed)'
 exit $fail

@@ -47,13 +47,19 @@ if [[ "$head_subject" == "chore: bump version at merge ("* ]]; then
   parent_sha="$(jq -r '.parents[0].sha // empty' <<<"$head_commit")"
   # A commit with that subject counts only when its files are the bump's: package.json
   # with one changed version line, and at most one more file with one changed line (the pin).
-  bump_ok="$(jq -r '
+  # The changed lines of a patch: the + and - lines, not the context or the headers.
+  bump_ok="$(jq -r --arg repo "$repo" '
+    def changed: (.patch // "") | split("\n")
+      | map(select((startswith("+") and (startswith("+++") | not)) or (startswith("-") and (startswith("---") | not))));
     (.files // []) as $f
     | ([$f[] | select(.filename == "package.json")]) as $pkg
+    | ([$f[] | select(.filename == "README.md")]) as $rd
     | if ($f | length) >= 1 and ($f | length) <= 2 and ($pkg | length) == 1
          and ($pkg[0].additions == 1) and ($pkg[0].deletions == 1)
-         and (($pkg[0].patch // "") | test("\"version\""))
-         and ([$f[] | select(.filename != "package.json") | (.additions == 1 and .deletions == 1)] | all)
+         and ($pkg[0] | changed | length == 2 and all(test("\"version\"")))
+         and (($f | length) == 1 or (($rd | length) == 1
+           and $rd[0].additions == 1 and $rd[0].deletions == 1
+           and ($rd[0] | changed | length == 2 and all(contains("#v") and contains($repo)))))
       then "yes" else "no" end' <<<"$head_commit" 2>/dev/null || echo no)"
   if [[ "$bump_ok" == yes && -n "$parent_sha" ]]; then
     reviewed_sha="$parent_sha"
