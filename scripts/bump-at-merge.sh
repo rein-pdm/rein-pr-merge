@@ -14,6 +14,8 @@
 # {"result": "bumped", "sha": ..., "reason": "-"}:
 #   none: the head has no package.json, or the rule says none.
 #   bumped: the version line of the bumped tree got the new version; sha is its commit.
+#     The commit changes only that version line and the README pin line; merge-record.sh
+#     checks this by content and names the parent (the checked head) as reviewed only then.
 #   blocked: the head moved, the base moved, a read or the commit failed, or the
 #   base conflicts with the head; do not merge.
 # The base tip is read once and used for the whole run. The head moves only by a
