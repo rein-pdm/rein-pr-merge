@@ -9,17 +9,19 @@ interface Input {
  * refused delete never stops or undoes the merge path.
  */
 export default function deleteBranch({ pr }: Input) {
-  return `Run the bundled script that deletes the merged branch of ${pr}. It
-    points each open pull request based on that branch at the base branch that
-    the merged pull request merged into, so the delete does not close it. A
-    stacked child moves to its parent, not the default branch. Then it deletes
-    the branch. It skips a pull request that is not merged, a fork branch, and
-    the default branch. Run
+  return `Run the bundled script that deletes the merged branch of ${pr}. If an
+    open pull request is based on that branch, it is a stacked child. The script
+    posts one note on each such child, and keeps the branch, so the child is not
+    closed. It does not point an open child at the base branch that the merged
+    pull request merged into. It skips a pull request that is not merged, a fork
+    branch, and the default branch. Run
     these two lines, and nothing else:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
       bash "$P/scripts/delete-merged-branch.sh" "${pr}"
     Answer outcome with the first word of the last line the script prints:
-    deleted, skipped or failed. A branch that is already gone prints
+    deleted, skipped or failed. A skipped line that names a stacked child means
+    the child needs a pr-split restack before it merges. That is not a fault.
+    A branch that is already gone prints
     deleted: already gone. Answer deleted for it, and do not run it again.
     Answer key \`merge_commit/merge/merge_checked/merge_once.branch\`, one JSON
     object {"outcome": "deleted" or "skipped" or "failed"}.

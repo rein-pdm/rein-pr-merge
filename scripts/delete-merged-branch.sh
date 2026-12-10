@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Delete the head branch of a merged PR, after its open child PRs point at the
-# merged PR's base branch, so that the delete does not close them.
+# Delete the head branch of a merged PR. An open PR based on that branch is a
+# stacked child: the branch is kept, so the child is not closed, and the child
+# is never retargeted silently. Each child gets one 🤖 note and a restack line.
 # Usage: delete-merged-branch.sh <pr-url | owner/repo#N>
 # Prints one line per step, then one result line. The first word of the result
 # is deleted, skipped or failed:
 #   skipped: not merged | fork branch | default branch
+#   skipped: stacked child #<N> needs pr-split restack[, and <k> more]
 #   deleted: already gone | <branch>
 #   failed: <reason>            (exit 1; the caller never retries)
+# Step lines before the result: restack: #<N> needs pr-split (one per child).
 # Only a branch in the PR's own repo is deleted: a fork head is skipped.
 set -euo pipefail
 
@@ -50,21 +53,35 @@ if ! err="$(gh api "repos/$repo/git/ref/heads/$ref" 2>&1 >/dev/null)"; then
   exit 1
 fi
 
-# Each open PR based on the branch is pointed at the merged PR's base branch
-# first. For a stacked PR that is its parent, not the default branch.
-target="$(gh api "repos/$repo/pulls/$number" --jq .base.ref)"
+# Each open PR based on the branch is a stacked child. It is never retargeted:
+# it gets one note that says it needs a pr-split restack, and the branch stays.
 # The rows are number and base branch, tab-separated.
 open_rows="$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" \
   --jq '.[] | [.number, .base.ref] | @tsv')"
+children=()
 while IFS=$'\t' read -r child base; do
   [[ "$base" == "$ref" ]] || continue
-  if ! err="$(gh api -X PATCH "repos/$repo/pulls/$child" -f base="$target" \
-    2>&1 >/dev/null)"; then
-    echo "failed: retarget #$child: $(tr '\n' ' ' <<<"$err")"
+  body="🤖 Parent PR #$number merged. Its branch $ref is not deleted.
+This PR depends on $ref and needs a restack with pr-split before merge.
+No base was changed."
+  if ! err="$(gh pr comment "https://github.com/$repo/pull/$child" \
+    --body "$body" 2>&1 >/dev/null)"; then
+    echo "failed: note on #$child: $(head -n 1 <<<"$err")"
     exit 1
   fi
-  echo "retargeted: #$child to $target"
+  echo "restack: #$child needs pr-split"
+  children+=("$child")
 done <<<"$open_rows"
+
+if [[ "${#children[@]}" -gt 0 ]]; then
+  first="${children[0]}"
+  more=""
+  if [[ "${#children[@]}" -gt 1 ]]; then
+    more=", and $((${#children[@]} - 1)) more"
+  fi
+  echo "skipped: stacked child #$first needs pr-split restack$more"
+  exit 0
+fi
 
 if ! err="$(gh api -X DELETE "repos/$repo/git/refs/heads/$ref" 2>&1 >/dev/null)"; then
   echo "failed: delete $ref: $(tr '\n' ' ' <<<"$err")"
