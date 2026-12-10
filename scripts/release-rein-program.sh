@@ -445,9 +445,13 @@ if [[ -z "$kind" ]]; then
         2>"$errs")"; then
         result="skipped: v$version already tagged at ${tag_sha:0:7}"
       elif grep -Eq 'HTTP (404|422)' "$errs"; then
-        IFS=. read -r v_major v_minor v_patch <<<"$version"
-        next_ver="$v_major.$v_minor.$((10#$v_patch + 1))"
-        result="skipped: version $version not bumped; next version is $next_ver"
+        # Only a plain X.Y.Z names a next patch; a suffixed version names none.
+        if [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+          next_ver="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((10#${BASH_REMATCH[3]} + 1))"
+          result="skipped: version $version not bumped; next version is $next_ver"
+        else
+          result="skipped: version $version not bumped"
+        fi
       else
         echo "failed: read tag v$version: $(tr '\n' ' ' <"$errs")"
         exit 1
