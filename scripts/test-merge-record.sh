@@ -246,6 +246,15 @@ has "a clean version-only bump names its parent as reviewed" \
 bump_head "feat: x" package.json "$pkg_bump" README.md "$pin_bump"
 out=$(record)
 has "the bump is proven by its files, not its subject" "Reviewed head: \`$PARENT\`"
+# A later critical verdict at the parent overrides an earlier clean one.
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"$PARENT","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/p1","body":"Verdict: no critical problems"},
+ {"user":{"login":"me"},"commit_id":"$PARENT","state":"COMMENTED","submitted_at":"2026-11-25T10:00:00Z","html_url":"https://x/p2","body":"Verdict: critical problems"}]
+JSON
+bump_head "$bump_msg" package.json "$pkg_bump" README.md "$pin_bump"
+out=$(record)
+not_reviewed "a later critical verdict at the parent is not reviewed"
+parent_review "$PARENT" "Verdict: no critical problems"
 bump_head "feat: x" src/x.js '@@ -1 +1 @@
 -a
 +b'

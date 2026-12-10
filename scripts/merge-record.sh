@@ -141,8 +141,9 @@ elif [[ "$(jq -r --arg repo "$repo" "$bump_shape" <<<"$head_commit" 2>/dev/null)
   if [[ -n "$bump_parent" && -n "$me" && -n "$all_reviews" ]] &&
     jq -e --arg p "$bump_parent" --arg me "$me" "$review_defs"'
       [.[] | select(.state == "COMMENTED" and .commit_id == $p
-        and ((.user.login // "") | ascii_downcase) == $me and clean and (crit | not))]
-      | length > 0' <<<"$all_reviews" >/dev/null 2>&1; then
+        and ((.user.login // "") | ascii_downcase) == $me)]
+      | sort_by(.submitted_at) | last
+      | select(. != null and clean and (crit | not))' <<<"$all_reviews" >/dev/null 2>&1; then
     reviewed_head="\`$bump_parent\` (the merged head is a version-only bump of the reviewed head)"
   else
     reviewed_head="none (the merged head \`$head_sha\` is a version-only bump with no counted clean verdict at its parent: unreviewed)"
