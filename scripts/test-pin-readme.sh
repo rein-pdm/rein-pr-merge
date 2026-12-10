@@ -45,6 +45,13 @@ case "$*" in
     if [ -n "$FAKE_PR_BODY" ]; then printf '%s\n' "$FAKE_PR_BODY"; exit 0; fi
     printf '## Why\n\nThe release step made v0.1.0. The README install line still names v0.1.0.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' ;;
   "api -X PATCH repos/o/r/pulls/77 "*) echo '{}' ;;
+  "api repos/o/r/pulls/77 --jq .state") echo "${FAKE_STALE_STATE:-open}" ;;
+  "api -X POST repos/o/r/issues/77/comments "*)
+    [ "$FAKE_COMMENT" = fail ] && { echo "gh: HTTP 403" >&2; exit 1; }
+    echo '{}' ;;
+  "pr close https://github.com/o/r/pull/77")
+    [ "$FAKE_CLOSE" = fail ] && { echo "gh: HTTP 403: Resource not accessible" >&2; exit 1; }
+    echo '' ;;
   "api repos/o/r/git/ref/heads/main --jq .object.sha") echo "$FAKE_HEAD" ;;
   "api -X DELETE repos/o/r/git/refs/heads/docs/pin-"*) echo '{}' ;;
   "api -X POST repos/o/r/git/refs "*)
@@ -217,10 +224,60 @@ check "an open pin PR for a newer tag is skipped, not downgraded" \
   'skipped: pin PR open https://github.com/o/r/pull/77' 0 "$URL" v0.2.0 \
   FAKE_OPEN_PR="$OPEN_NEW" FAKE_BRANCH_README_FILE="$tmp/newer.md"
 no_write "an open pin PR for a newer tag makes no write"
-check "an open pin PR whose branch conflicts with the default branch fails" \
-  'failed: pin branch conflicts with main' 0 "$URL" v0.2.0 FAKE_OPEN_PR="$OPEN_OLD" \
+check "an open pin PR whose branch conflicts with the default branch is superseded" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_OPEN_PR="$OPEN_OLD" \
   FAKE_MERGE=conflict
-no_put "an open pin PR that conflicts gets no pin commit"
+if grep -q '"branch":"docs/pin-v0.2.0"' "$tmp/log.branch" &&
+  ! grep -q 'docs/pin-v0.1.0' "$tmp/log.branch"; then
+  echo "ok   the pin commit goes to the new branch only, not the stale one"
+else
+  echo "FAIL the pin commit went to the stale branch: $(cat "$tmp/log.branch")"; fail=1
+fi
+logged "the superseded PR's state is read before it is closed" \
+  'repos/o/r/pulls/77 --jq .state'
+logged "the superseded PR gets a comment that names the new PR" \
+  'Superseded by https://github.com/o/r/pull/91.'
+logged "the superseded PR is closed" 'pr close https://github.com/o/r/pull/77'
+open_at=$(grep -n -F -- 'pulls --input' "$tmp/log" | cut -d: -f1)
+note_at=$(grep -n -F -- 'Superseded by' "$tmp/log" | cut -d: -f1)
+close_at=$(grep -n -F -- 'pr close' "$tmp/log" | cut -d: -f1)
+if [ -n "$open_at" ] && [ "$open_at" -lt "$note_at" ] && [ "$note_at" -lt "$close_at" ]; then
+  echo "ok   the new PR opens, then the comment, then the close"
+else
+  echo "FAIL the new PR opens, then the comment, then the close"; fail=1
+fi
+check "a stale conflicting pin PR whose close fails reports it and opens no second PR" \
+  'failed: close stale pin PR https://github.com/o/r/pull/77: gh: HTTP 403' 0 "$URL" v0.2.0 \
+  FAKE_OPEN_PR="$OPEN_OLD" FAKE_MERGE=conflict FAKE_CLOSE=fail
+if [ "$(grep -c -F -- 'pulls --input' "$tmp/log")" = 1 ]; then
+  echo "ok   a failed close opens one PR only"
+else
+  echo "FAIL a failed close opens one PR only"; fail=1
+fi
+check "a stale conflicting pin PR whose comment fails is not closed" \
+  'failed: comment on stale pin PR https://github.com/o/r/pull/77' 0 "$URL" v0.2.0 \
+  FAKE_OPEN_PR="$OPEN_OLD" FAKE_MERGE=conflict FAKE_COMMENT=fail
+if grep -q -F -- 'pr close' "$tmp/log"; then
+  echo "FAIL a failed comment is followed by no close"; fail=1
+else
+  echo "ok   a failed comment is followed by no close"
+fi
+check "a stale pin PR whose merge fails with a non-conflict error fails, not superseded" \
+  'failed: merge main into docs/pin-v0.1.0' 0 "$URL" v0.2.0 FAKE_OPEN_PR="$OPEN_OLD" \
+  FAKE_MERGE=error
+if grep -q -F -- 'pulls --input' "$tmp/log" || grep -q -F -- 'pr close' "$tmp/log"; then
+  echo "FAIL a non-conflict merge error opened or closed a PR"; fail=1
+else
+  echo "ok   a non-conflict merge error opens and closes nothing"
+fi
+check "a stale conflicting pin PR that is no longer open is not closed" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_OPEN_PR="$OPEN_OLD" \
+  FAKE_MERGE=conflict FAKE_STALE_STATE=closed
+if grep -q -F -- 'pr close' "$tmp/log" || grep -q -F -- 'Superseded by' "$tmp/log"; then
+  echo "FAIL a PR that is not open gets no comment and no close"; fail=1
+else
+  echo "ok   a PR that is not open gets no comment and no close"
+fi
 check "with no open pin PR the pin is opened as a PR" \
   'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_OPEN_PR=
 logged "the open pin PR list is read" 'api --paginate repos/o/r/pulls?state=open'
