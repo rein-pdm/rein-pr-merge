@@ -187,8 +187,8 @@ merge_default() {
       reset_branch
       return 0
     fi
-    # A stale open PR cannot merge in place: the caller supersedes it.
-    if [[ "$reuse" == stale ]]; then return 1; fi
+    # Only a conflict (409) on a stale open PR is superseded; other errors still fail.
+    if [[ "$reuse" == stale ]] && grep -q 'HTTP 409' "$errs"; then return 1; fi
     echo "failed: merge $default into $branch: $(tr '\n' ' ' <"$errs")"
     exit 0
   fi
@@ -214,7 +214,7 @@ read_branch_pin() {
 # line; a stale open PR's branch returns 1 instead, and the caller supersedes it.
 put_branch_pin() {
   if put_readme "$tmp/branch-new.md" "$branch_sha"; then return 0; fi
-  if [[ "$reuse" == stale ]]; then return 1; fi
+  if [[ "$reuse" == stale ]] && grep -q 'HTTP 409' "$errs"; then return 1; fi
   echo "failed: commit $path: $(tr '\n' ' ' <"$errs")"
   exit 0
 }

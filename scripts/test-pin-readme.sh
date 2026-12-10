@@ -262,6 +262,14 @@ if grep -q -F -- 'pr close' "$tmp/log"; then
 else
   echo "ok   a failed comment is followed by no close"
 fi
+check "a stale pin PR whose merge fails with a non-conflict error fails, not superseded" \
+  'failed: merge main into docs/pin-v0.1.0' 0 "$URL" v0.2.0 FAKE_OPEN_PR="$OPEN_OLD" \
+  FAKE_MERGE=error
+if grep -q -F -- 'pulls --input' "$tmp/log" || grep -q -F -- 'pr close' "$tmp/log"; then
+  echo "FAIL a non-conflict merge error opened or closed a PR"; fail=1
+else
+  echo "ok   a non-conflict merge error opens and closes nothing"
+fi
 check "a stale conflicting pin PR that is no longer open is not closed" \
   'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_OPEN_PR="$OPEN_OLD" \
   FAKE_MERGE=conflict FAKE_STALE_STATE=closed
