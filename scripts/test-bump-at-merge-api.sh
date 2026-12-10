@@ -16,7 +16,10 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$LOG"
 case "$*" in
-  "pr view "*) printf '{"baseRefName":"main","headRefName":"feat","headRefOid":"%s","isCrossRepository":false}\n' "$SHA" ;;
+  "pr view "*)
+    n=$(cat "$LOG.pr" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$LOG.pr"
+    state="${FAKE_STATE:-OPEN}"; [ "$n" -ge 2 ] && state="${FAKE_LATE_STATE:-$state}"
+    printf '{"state":"%s","baseRefName":"main","headRefName":"feat","headRefOid":"%s","isCrossRepository":false}\n' "$state" "$SHA" ;;
   "repo view "*) echo main ;;
   "api repos/o/r/git/ref/heads/main --jq .object.sha")
     n=$(cat "$LOG.refs" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$LOG.refs"
@@ -56,6 +59,7 @@ jq -cn '{status: "ahead", files: [range(300) | {filename: ("src/f" + tostring + 
 run() { # <compare file> ; prints the bump answer, the calls are in $tmp/log
   : >"$tmp/log"; rm -f "$tmp/log."*
   env PATH="$tmp/bin:$PATH" LOG="$tmp/log" SHA="$SHA" BASE="$BASE" BASE2="$BASE2" MERGED="$MERGED" \
+    FAKE_STATE="${FAKE_STATE:-OPEN}" FAKE_LATE_STATE="${FAKE_LATE_STATE:-}" \
     FAKE_CMP="$1" FAKE_HEAD_PKG="$tmp/head.json" FAKE_BASE_PKG="$tmp/base.json" \
     FAKE_MERGE="${FAKE_MERGE:-ok}" FAKE_MOVE="${FAKE_MOVE:-}" FAKE_CI="${FAKE_CI:-false}" REIN_PR_HANDLING_DIR="$tmp/pr" \
     bash scripts/bump-at-merge.sh https://github.com/o/r/pull/7 "$SHA" 2>/dev/null
@@ -131,5 +135,21 @@ if [ "$(patches)" = 1 ] && [ "$(merges)" = 0 ] && parents_are "$SHA" "$BASE"; th
   ok "g capped files list: treated as touched, base first"
 else
   bad "g capped files list" "patches=$(patches) merges=$(merges) log=$(cat "$tmp/log")"
+fi
+
+# h. the PR is merged up front: blocked, no head PATCH.
+out=$(FAKE_STATE=MERGED run "$tmp/ahead.json")
+if grep -q '"result":"blocked"' <<<"$out" && [ "$(patches)" = 0 ]; then
+  ok "h PR merged up front: blocked, no head PATCH"
+else
+  bad "h PR merged up front" "$out patches=$(patches)"
+fi
+
+# i. the PR is merged by the second read, just before the PATCH: blocked, no head PATCH.
+out=$(FAKE_LATE_STATE=MERGED run "$tmp/ahead.json")
+if grep -q '"result":"blocked"' <<<"$out" && grep -q 'the PR is merged' <<<"$out" && [ "$(patches)" = 0 ] && [ "$(cat "$tmp/log.pr")" = 2 ]; then
+  ok "i PR merged before the PATCH: blocked, no head PATCH"
+else
+  bad "i PR merged before the PATCH" "$out patches=$(patches) pr_reads=$(cat "$tmp/log.pr" 2>/dev/null)"
 fi
 exit $fail

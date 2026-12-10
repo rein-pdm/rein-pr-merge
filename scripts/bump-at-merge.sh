@@ -17,7 +17,7 @@
 #     A commit based on the checked head changes only that version line and the README
 #     pin line. A merge-mode bump, with two parents, fails that check: merge-record.sh
 #     then names it unreviewed. merge-record.sh checks the files by content.
-#   blocked: the head moved, the base moved, a read or the commit failed, or the
+#   blocked: the PR is not open, the head moved, the base moved, a read or the commit failed, or the
 #   base conflicts with the head; do not merge.
 # The base tip is read once and used for the whole run. The head moves only by a
 # PATCH without force, so a branch that moved is refused. Exits 2 on bad usage.
@@ -64,8 +64,12 @@ trap 'rm -rf "$tmp"; [[ -z "$tmpref" ]] || gh api -X DELETE "repos/$owner/$repo/
 # Print a blocked answer, with the first line of the error, and stop.
 fail() { say blocked "$1: $(head -n1 "$tmp/err" 2>/dev/null)"; exit 0; }
 
-if ! pr="$(gh pr view "$url" --json baseRefName,headRefName,headRefOid,isCrossRepository 2>"$tmp/err")"; then
+if ! pr="$(gh pr view "$url" --json state,baseRefName,headRefName,headRefOid,isCrossRepository 2>"$tmp/err")"; then
   fail "gh pr view failed"
+fi
+if [[ "$(jq -r .state <<<"$pr")" != OPEN ]]; then
+  say blocked "the PR is not open"
+  exit 0
 fi
 base_ref="$(jq -r .baseRefName <<<"$pr")"
 head_ref="$(jq -r .headRefName <<<"$pr")"
@@ -221,6 +225,18 @@ commit_json="$(jq -n --arg m "chore: bump version at merge ($new_ver)" --arg t "
   '{message: $m, tree: $t, parents: ([$p] + (if $merge == "yes" then [$b] else [] end))}')"
 if ! commit="$(gh api -X POST "repos/$owner/$repo/git/commits" --input - <<<"$commit_json" --jq .sha 2>"$tmp/err")" || [[ -z "$commit" ]]; then
   fail "the bump commit failed"
+fi
+# The PR is read again right before the PATCH: a PR that merged or a head that moved stays as it is.
+if ! now="$(gh pr view "$url" --json state,headRefOid 2>"$tmp/err")"; then
+  fail "gh pr view failed"
+fi
+if [[ "$(jq -r .state <<<"$now")" != OPEN ]]; then
+  if [[ "$(jq -r .state <<<"$now")" == MERGED ]]; then say blocked "the PR is merged"; else say blocked "the PR is not open"; fi
+  exit 0
+fi
+if [[ "$(jq -r .headRefOid <<<"$now")" != "$sha" ]]; then
+  say blocked "head moved"
+  exit 0
 fi
 if ! gh api -X PATCH "repos/$owner/$repo/git/refs/heads/$head_ref" -f sha="$commit" -F force=false >/dev/null 2>"$tmp/err"; then
   fail "the branch did not take the bump commit"
