@@ -37,6 +37,19 @@ api() { gh api "$@" 2>/dev/null || echo '{}'; }
 commit="$(api "repos/$repo/commits/$merge_sha")"
 parents="$(jq -r '.parents | length' <<<"$commit" 2>/dev/null || echo 0)"
 subject="$(jq -r '.commit.message // "" | split("\n")[0]' <<<"$commit")"
+# The merged head is the version-only bump commit when its subject says so: the
+# reviewed head is that commit's parent. Any other head was reviewed as it merged.
+head_commit="$(api "repos/$repo/commits/$head_sha")"
+head_subject="$(jq -r '.commit.message // "" | split("\n")[0]' <<<"$head_commit")"
+reviewed_sha="$head_sha"
+reviewed_note="the merged head was reviewed"
+if [[ "$head_subject" == "chore: bump version at merge ("* ]]; then
+  parent_sha="$(jq -r '.parents[0].sha // empty' <<<"$head_commit")"
+  if [[ -n "$parent_sha" ]]; then
+    reviewed_sha="$parent_sha"
+    reviewed_note="the merged head is a version-only bump of the reviewed head"
+  fi
+fi
 # shortcut: squash and rebase look alike without the repo settings; the
 # "(#N)" title suffix of a squash commit decides, so say "inferred".
 if [[ "$parents" -gt 1 ]]; then
@@ -137,6 +150,7 @@ cat <<OUT
 - PR: $pr
 - Merge commit: \`$merge_sha\` ($method)
 - Head merged: \`$head_sha\`
+- Reviewed head: \`$reviewed_sha\` ($reviewed_note)
 - Base: $(j .baseRefName)
 
 **When**

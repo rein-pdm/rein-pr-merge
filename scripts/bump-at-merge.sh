@@ -10,7 +10,10 @@
 # PR mode prints one JSON line {"result": ..., "reason": ...} or, when bumped,
 # {"result": "bumped", "sha": ..., "reason": "-"}:
 #   none: the head has no package.json, or the rule says none.
-#   bumped: the version line of the head got the new version; sha is its commit.
+#   bumped: the version line of the head got the new version; sha is its commit, and
+#     reviewed is the checked head it sits on. The commit changes only the version line
+#     and the README pin line: any other change is blocked, so the merged head is reviewed
+#     except for those lines (see merge-record.sh, Reviewed head).
 #   blocked: the head moved, or a read or the commit failed; do not merge.
 # The commit goes through the GitHub contents API, which refuses a stale blob
 # sha, so it never forces a branch. Exits 2 on bad usage.
@@ -114,6 +117,7 @@ ln="$(grep -n -m1 -E '^[[:space:]]*"version"[[:space:]]*:' "$tmp/head.json" | cu
 old_re="${head_ver//./\\.}"
 # Write to a new file and move it: BSD sed (macOS) takes the word after -i
 # as a backup suffix, so the GNU form never edits the file there.
+cp "$tmp/head.json" "$tmp/head.orig"
 sed "${ln}s/\"version\"\([[:space:]]*:[[:space:]]*\)\"${old_re}\"/\"version\"\1\"${new_ver}\"/" "$tmp/head.json" >"$tmp/head.new" &&
   mv "$tmp/head.new" "$tmp/head.json"
 if [[ "$(jq -r .version "$tmp/head.json")" != "$new_ver" ]]; then
@@ -133,10 +137,22 @@ if readme_json="$(gh api "repos/$owner/$repo/readme?ref=$sha" 2>"$tmp/err")"; th
   rpath="$(jq -r .path <<<"$readme_json")"
   jq -r .content <<<"$readme_json" | base64 -d >"$tmp/readme.md" 2>"$tmp/err" ||
     fail "cannot decode the README"
+  cp "$tmp/readme.md" "$tmp/readme.orig"
   pin="$(bash "$(dirname "$0")/readme-pin-version.sh" "$owner/$repo" "$new_ver" "$tmp/readme.md")" ||
     fail "cannot rewrite the README pin"
 elif ! grep -q 'HTTP 404' "$tmp/err"; then
   fail "cannot read the README at the head"
+fi
+# The merged head is this bump commit, never reviewed: it may change only the
+# version line, and the README pin line when it moves (one - and one + line each).
+changed_lines() { diff "$1" "$2" | grep -c '^[<>]'; }
+if [[ "$(changed_lines "$tmp/head.orig" "$tmp/head.json")" -ne 2 ]]; then
+  say blocked "the bump would change more than the version line"
+  exit 0
+fi
+if [[ "$pin" == changed && "$(changed_lines "$tmp/readme.orig" "$tmp/readme.md")" -ne 2 ]]; then
+  say blocked "the bump would change more than the README pin line"
+  exit 0
 fi
 # One commit on top of the checked head holds both files; the branch moves
 # forward only (a PATCH without force), so a branch that moved is refused.
@@ -165,4 +181,4 @@ if [[ "$parent" != "$sha" ]]; then
   say blocked "the bump commit $commit is not on the checked head $sha"
   exit 0
 fi
-jq -cn --arg s "$commit" '{result: "bumped", sha: $s, reason: "-"}'
+jq -cn --arg s "$commit" --arg r "$sha" '{result: "bumped", sha: $s, reviewed: $r, reason: "-"}'

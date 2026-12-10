@@ -34,4 +34,17 @@ check_usage() { # <name> <args...>
 check_usage "a non-version head exits 2" x 0.70.1
 check_usage "a two-part base exits 2" 0.70.1 0.70
 check_usage "a version with a v prefix exits 2" v0.70.1 0.70.1
+# The guard that keeps the bump to its version line (the function as written in the script).
+eval "$(sed -n '/^changed_lines()/p' scripts/bump-at-merge.sh)"
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+printf '{\n  "name": "x",\n  "version": "0.70.1"\n}\n' >"$tmp/a.json"
+printf '{\n  "name": "x",\n  "version": "0.70.2"\n}\n' >"$tmp/b.json"
+printf '{\n  "name": "y",\n  "version": "0.70.2"\n}\n' >"$tmp/c.json"
+got=$(changed_lines "$tmp/a.json" "$tmp/b.json")
+if [ "$got" = 2 ]; then echo "ok   a version-only change is two diff lines"
+else echo "FAIL a version-only change: want 2, got $got"; fail=1; fi
+got=$(changed_lines "$tmp/a.json" "$tmp/c.json")
+if [ "$got" -ne 2 ]; then echo "ok   a change to another line is not version-only"
+else echo "FAIL another line change looked version-only"; fail=1; fi
 exit $fail
