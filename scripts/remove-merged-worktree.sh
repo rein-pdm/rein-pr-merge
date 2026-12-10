@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Remove the one worktree of a local clone whose checked-out branch is the head
-# branch of a merged PR, only when it is clean. Every other worktree stays,
-# even a clean one: it may belong to a live session.
+# Remove the one worktree whose checked-out branch is the head branch of a merged
+# PR, only when it is clean. Every other worktree stays, even a clean one: it may
+# belong to a live session.
 # Usage: remove-merged-worktree.sh <pr-url | owner/repo#N> [clone-path]
-# The clone defaults to $CODE_ROOT/<owner>/<repo> (CODE_ROOT=~/dev/git/github).
+# The clones searched: the clone-path or $CODE_ROOT/<owner>/<repo> (CODE_ROOT=~/dev/git/github),
+# trusted as given, then every other clone that a worktree under $WORKTREE_ROOT (default
+# ~/dev/git/worktrees) links to, only when its origin is this repo. Any of them can lose the worktree.
 # Prints one line: removed <path> | dirty <path> | kept <path>: <files or submodule> |
 # in use <path> | none | no clone <path>. A worktree that a running process has
 # as its working directory is in use (a live session), and stays.
@@ -21,9 +23,35 @@ fi
 repo="${url#https://github.com/}"
 repo="${repo%%/pull/*}"
 root="${CODE_ROOT:-$HOME/dev/git/github}"
-clone="${2:-$root/$repo}"
-if ! git -C "$clone" rev-parse --git-dir >/dev/null 2>&1; then
-  echo "no clone $clone"
+wt_root="${WORKTREE_ROOT:-$HOME/dev/git/worktrees}"
+default="${2:-$root/$repo}"
+clones=()
+if git -C "$default" rev-parse --git-dir >/dev/null 2>&1; then
+  clones+=("$default")
+elif [[ -n "${2:-}" ]]; then
+  echo "no clone $default"
+  exit 0
+fi
+# A worktree links to the clone that owns it: add that clone when its origin is this repo.
+while IFS= read -r f; do
+  common="$(cd "$(dirname "$f")" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null)" || continue
+  # A bare mirror has no .git directory: its common dir is not a clone's .git, so it is skipped.
+  other="$(cd "$(dirname "$f")" && cd "$common" && pwd -P)" || continue
+  [[ "$(basename "$other")" == .git ]] || continue
+  other="$(dirname "$other")"
+  origin_url="$(git -C "$other" remote get-url origin 2>/dev/null)" || continue
+  # GitHub names are case-insensitive.
+  origin_url="$(printf %s "$origin_url" | tr '[:upper:]' '[:lower:]')"
+  lower_repo="$(printf %s "$repo" | tr '[:upper:]' '[:lower:]')"
+  case "$origin_url" in
+    "git@github.com:$lower_repo" | "git@github.com:$lower_repo.git" | \
+    "https://github.com/$lower_repo" | "https://github.com/$lower_repo.git" | \
+    "ssh://git@github.com/$lower_repo" | "ssh://git@github.com/$lower_repo.git")
+      clones+=("$other") ;;
+  esac
+done < <(find "$wt_root" -mindepth 2 -maxdepth 3 -name .git -type f 2>/dev/null)
+if [[ ${#clones[@]} -eq 0 ]]; then
+  echo "no clone $default"
   exit 0
 fi
 pr="$(gh pr view "$url" --json state,isCrossRepository,headRefName \
@@ -36,18 +64,27 @@ if [[ "$state" != MERGED || "$fork" != false || -z "$head" ]]; then
   echo none
   exit 0
 fi
-main="$(git -C "$clone" worktree list --porcelain | sed -n '1s/^worktree //p')" || exit 1
-list="$(git -C "$clone" worktree list --porcelain)" || exit 1
 path=""
-cur=""
-while IFS= read -r line; do
-  case "$line" in
-    "worktree "*) cur="${line#worktree }" ;;
-    "branch refs/heads/$head") path="$cur" ;;
-  esac
-done <<<"$list"
-# The main checkout is never removed, even on the merged branch.
-if [[ -z "$path" || "$path" == "$main" ]]; then
+owning_clone=""
+for clone in "${clones[@]}"; do
+  main="$(git -C "$clone" worktree list --porcelain | sed -n '1s/^worktree //p')" || exit 1
+  list="$(git -C "$clone" worktree list --porcelain)" || exit 1
+  cur=""
+  found=""
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) cur="${line#worktree }" ;;
+      "branch refs/heads/$head") found="$cur" ;;
+    esac
+  done <<<"$list"
+  # The main checkout is never removed, even on the merged branch.
+  if [[ -n "$found" && "$found" != "$main" ]]; then
+    path="$found"
+    owning_clone="$clone"
+    break
+  fi
+done
+if [[ -z "$path" ]]; then
   echo none
   exit 0
 fi
@@ -64,8 +101,9 @@ kept=""
 while IFS= read -r line; do
   entry="${line#'!! '}"
   entry="${entry%/}"
+  # Only a top-level entry counts: config/build or build/x/.env is not build output.
   case " target node_modules dist build .next .turbo __pycache__ coverage " in
-    *" ${entry##*/} "*) ;;
+    *" $entry "*) ;;
     *) kept="${kept:+$kept, }$entry" ;;
   esac
 done < <(grep '^!! ' <<<"$status")
@@ -94,5 +132,5 @@ while IFS= read -r t; do
     exit 0
   fi
 done < <(cwds)
-git -C "$clone" worktree remove "$path" || exit 1
+git -C "$owning_clone" worktree remove "$path" || exit 1
 echo "removed $path"
