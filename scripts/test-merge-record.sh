@@ -226,12 +226,12 @@ out=$(record); has "a version-only bump names its parent as the reviewed head" '
 cat >"$tmp/head.json" <<'JSON'
 {"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","},{"filename":"src/app.js","additions":5,"deletions":0,"patch":"+code"}]}
 JSON
-out=$(record); has "a bump-subject commit with code is not a bump: the head is its own reviewed head" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head was reviewed)'
+out=$(record); has "a bump-subject commit with code is not a bump: the head is its own reviewed head" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head is a bump commit that is not version-only: not reviewed)'
 # The changed lines decide, not the context: a name change with a version context line is not a bump.
 cat >"$tmp/head.json" <<'JSON'
 {"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n   \"version\": \"0.31.7\",\n-  \"name\": \"a\"\n+  \"name\": \"b\""}]}
 JSON
-out=$(record); has "a name change next to a version context line is not a bump" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head was reviewed)'
+out=$(record); has "a name change next to a version context line is not a bump" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head is a bump commit that is not version-only: not reviewed)'
 # The README pin line of this repo may change with the bump.
 cat >"$tmp/head.json" <<'JSON'
 {"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","},{"filename":"README.md","additions":1,"deletions":1,"patch":"-rein install -g github:o/r#v0.31.7\n+rein install -g github:o/r#v0.31.8"}]}
@@ -241,9 +241,20 @@ out=$(record); has "a bump with its README pin line is still a version-only bump
 cat >"$tmp/head.json" <<'JSON'
 {"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","},{"filename":"src/app.js","additions":1,"deletions":1,"patch":"-x\n+y"}]}
 JSON
-out=$(record); has "a one-line code change next to the version is not a bump" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head was reviewed)'
+out=$(record); has "a one-line code change next to the version is not a bump" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head is a bump commit that is not version-only: not reviewed)'
 cat >"$tmp/head.json" <<'JSON'
 {"parents": [{"sha": "bbbb"}], "commit": {"message": "chore: bump version at merge (0.31.8)\n\nbody"}, "files": [{"filename": "package.json", "additions": 1, "deletions": 1, "patch": "@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","}]}
 JSON
 out=$(record); has "a bump whose parent has no counted review is not recorded as reviewed" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head is a version-only bump, and no counted review names its parent)'
+# The version line must be exactly that line; the README may sit at any path.
+no_ci_no_reviews
+cp "$tmp/reviews_parent.json" "$tmp/reviews.json"
+cat >"$tmp/head.json" <<'JSON'
+{"parents": [{"sha": "aaaa"}], "commit": {"message": "chore: bump version at merge (0.31.8)\n\nbody"}, "files": [{"filename": "package.json", "additions": 1, "deletions": 1, "patch": "@@ -1,3 +1,3 @@\n-  \"keywords\": [\"version\"]\n+  \"keywords\": [\"version\",\"evil\"]"}]}
+JSON
+out=$(record); has "a keyword change that names the version is not a version-only bump" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head is a bump commit that is not version-only: not reviewed)'
+cat >"$tmp/head.json" <<'JSON'
+{"parents": [{"sha": "aaaa"}], "commit": {"message": "chore: bump version at merge (0.31.8)\n\nbody"}, "files": [{"filename": "package.json", "additions": 1, "deletions": 1, "patch": "@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","}, {"filename": "README.rst", "additions": 1, "deletions": 1, "patch": "-rein install -g github:o/r#v0.31.7\n+rein install -g github:o/r#v0.31.8"}]}
+JSON
+out=$(record); has "a README.rst pin of this repo keeps the bump version-only" 'Reviewed head: `aaaa`'
 exit $fail

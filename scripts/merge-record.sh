@@ -55,16 +55,18 @@ if [[ "$head_subject" == "chore: bump version at merge ("* ]]; then
       | map(select((startswith("+") and (startswith("+++") | not)) or (startswith("-") and (startswith("---") | not))));
     (.files // []) as $f
     | ([$f[] | select(.filename == "package.json")]) as $pkg
-    | ([$f[] | select((.filename | ascii_downcase) == "readme.md")]) as $rd
+    | ([$f[] | select((.filename | ascii_downcase) | test("(^|/)readme[^/]*$"))]) as $rd
     | if ($f | length) >= 1 and ($f | length) <= 2 and ($pkg | length) == 1
          and ($pkg[0].additions == 1) and ($pkg[0].deletions == 1)
-         and ($pkg[0] | changed | length == 2 and all(test("\"version\"")))
+         and ($pkg[0] | changed | length == 2 and all(test("^[+-][[:space:]]*\"version\"[[:space:]]*:[[:space:]]*\"[^\"]*\",?[[:space:]]*$")))
          and (($f | length) == 1 or (($rd | length) == 1
            and $rd[0].additions == 1 and $rd[0].deletions == 1
            and ($rd[0] | changed | length == 2 and all(ascii_downcase | contains("#v") and contains($repo)))))
       then "yes" else "no" end' <<<"$head_commit" 2>/dev/null || echo no)"
   if [[ "$bump_ok" == yes && -n "$parent_sha" ]]; then
     bump_parent="$parent_sha"
+  elif [[ "$bump_ok" != yes ]]; then
+    reviewed_note="the merged head is a bump commit that is not version-only: not reviewed"
   fi
 fi
 # shortcut: squash and rebase look alike without the repo settings; the
