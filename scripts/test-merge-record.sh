@@ -14,6 +14,7 @@ case "$*" in
   *"/reviews") [ -z "$FAIL_REVIEWS" ] || { echo "HTTP 500" >&2; exit 1; }; cat "$FAKE_DIR/reviews.json" ;;
   *"/check-runs") cat "$FAKE_DIR/runs.json" ;;
   *"/status") cat "$FAKE_DIR/status.json" ;;
+  */commits/1111111111111111*) cat "$FAKE_DIR/head.json" ;;
   *"/commits/"*) cat "$FAKE_DIR/commit.json" ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
@@ -29,6 +30,31 @@ PR=https://github.com/o/r/pull/7
 BASE='"state":"MERGED","mergedAt":"2026-11-25T10:00:00Z","mergedBy":{"login":"bob"},"mergeCommit":{"oid":"'$MERGE'"},"headRefOid":"'$HEAD'","baseRefName":"main"'
 printf '%s\n' '{"parents":[{}],"commit":{"message":"feat: x (#7)\n\nbody"}}' >"$tmp/commit.json"
 
+PARENT=3333333333333333333333333333333333333333
+# bump_head <subject> <file> <patch>...: the merged head is a commit on PARENT with these files.
+bump_head() {
+  msg=$1; shift
+  files=$(jq -cn '[range(0; $ARGS.positional | length; 2) as $i | {filename: $ARGS.positional[$i], patch: $ARGS.positional[$i + 1]}]' --args "$@") || exit 1
+  jq -n --arg p "$PARENT" --arg m "$msg" --argjson f "$files" \
+    '{parents: [{sha: $p}], commit: {message: $m}, files: $f}' >"$tmp/head.json"
+}
+# parent_review <commit> <body>: one COMMENTED review by me on that commit.
+parent_review() {
+  cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"$1","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/p1","body":"$2"}]
+JSON
+}
+bump_msg="chore: bump version at merge (0.1.1)"
+pkg_bump='@@ -1,4 +1,4 @@
+ {
+-  "version": "0.1.0",
++  "version": "0.1.1",
+   "name": "x"
+ }'
+pin_bump='@@ -1 +1 @@
+-rein install -g github:o/r#v0.1.0
++rein install -g github:o/r#v0.1.1'
+bump_head "feat: x" # no files: the head is not a bump
 # no_ci_no_reviews: a merged PR with no checks, no statuses, no reviews.
 no_ci_no_reviews() {
   echo "{$BASE,\"reviewDecision\":\"\",\"labels\":[]}" >"$tmp/pr.json"
@@ -205,6 +231,80 @@ has "a failed reviews read says the agent review is unknown" \
 has "a failed reviews read says the latest reviews are unknown" \
   '- unknown (could not read reviews)'
 lacks "a failed reviews read does not say none counted" 'none counted'
+
+# The reviewed head: a version-only bump is reviewed only through a clean verdict at its parent.
+not_reviewed() { # <name>: no reviewed head is named, and the bump is unreviewed
+  has "$1" 'Reviewed head: none ('
+  lacks "$1: the parent is not named" "Reviewed head: \`$PARENT\`"
+}
+no_ci_no_reviews
+parent_review "$PARENT" "Verdict: no critical problems"
+bump_head "$bump_msg" package.json "$pkg_bump" README.md "$pin_bump"
+out=$(record)
+has "a clean version-only bump names its parent as reviewed" \
+  "Reviewed head: \`$PARENT\` (the merged head is a version-only bump of the reviewed head)"
+bump_head "feat: x" package.json "$pkg_bump" README.md "$pin_bump"
+out=$(record)
+has "the bump is proven by its files, not its subject" "Reviewed head: \`$PARENT\`"
+# A later critical verdict at the parent overrides an earlier clean one.
+cat >"$tmp/reviews.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"$PARENT","state":"COMMENTED","submitted_at":"2026-11-25T09:00:00Z","html_url":"https://x/p1","body":"Verdict: no critical problems"},
+ {"user":{"login":"me"},"commit_id":"$PARENT","state":"COMMENTED","submitted_at":"2026-11-25T10:00:00Z","html_url":"https://x/p2","body":"Verdict: critical problems"}]
+JSON
+bump_head "$bump_msg" package.json "$pkg_bump" README.md "$pin_bump"
+out=$(record)
+not_reviewed "a later critical verdict at the parent is not reviewed"
+parent_review "$PARENT" "Verdict: no critical problems"
+bump_head "feat: x" src/x.js '@@ -1 +1 @@
+-a
++b'
+out=$(record)
+lacks "a non-bump head is not claimed as reviewed" "the merged head was reviewed"
+has "a non-bump head points to its Agent review verdict" "its verdict is in Agent review above"
+bump_head "$bump_msg" package.json "$pkg_bump" docs/Readme.MD "$pin_bump"
+out=$(record)
+has "a README at a non-root, differently cased path is checked as a pin" "Reviewed head: \`$PARENT\`"
+bump_head "$bump_msg" package.json "$pkg_bump" README.md '@@ -1 +1 @@
+-rein install -g "x@git+https://github.com/O/R.git#v0.1.0"
++rein install -g "x@git+https://github.com/O/R.git#v0.1.1"'
+out=$(record)
+has "the quoted install form of the pin is checked too" "Reviewed head: \`$PARENT\`"
+bump_head "$bump_msg" package.json "$pkg_bump" README.md '@@ -1 +1 @@
+-Install here
++Install now'
+out=$(record)
+not_reviewed "a README line that is not a pin is not reviewed"
+bump_head "$bump_msg" package.json '@@ -1,6 +1,6 @@
+ {
+-  "version": "0.1.0",
++  "version": "0.1.1",
+   "config": {
+-    "version": "1.0.0",
++    "version": "1.0.1"
+   }
+ }' README.md "$pin_bump"
+out=$(record)
+not_reviewed "a nested version line is not reviewed"
+bump_head "$bump_msg" package.json '@@ -1,3 +1,3 @@
+ {
+-  "keywords": ["version"],
++  "keywords": ["bump"],
+   "name": "x"
+ }' README.md "$pin_bump"
+out=$(record)
+not_reviewed "a keywords line with the word version is not reviewed"
+bump_head "$bump_msg" package.json "$pkg_bump" README.md "$pin_bump" src/app.js '@@ -1 +1 @@
+-a
++b'
+out=$(record)
+not_reviewed "a bump-named commit with a code file is not reviewed"
+bump_head "$bump_msg" package.json "$pkg_bump" README.md "$pin_bump"
+parent_review "$HEAD" "Verdict: no critical problems"
+out=$(record)
+not_reviewed "a clean verdict only on the bump itself is not a parent verdict"
+parent_review "$PARENT" "Verdict: critical problems"
+out=$(record)
+not_reviewed "a critical verdict at the parent is not reviewed"
 
 out=$(bash scripts/merge-record.sh 2>&1); code=$?
 [ "$code" = 2 ] && has "no arguments print usage" 'usage: merge-record.sh' ||
