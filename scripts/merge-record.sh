@@ -43,27 +43,28 @@ head_commit="$(api "repos/$repo/commits/$head_sha")"
 head_subject="$(jq -r '.commit.message // "" | split("\n")[0]' <<<"$head_commit")"
 reviewed_sha="$head_sha"
 reviewed_note="the merged head was reviewed"
+bump_parent=""
 if [[ "$head_subject" == "chore: bump version at merge ("* ]]; then
   parent_sha="$(jq -r '.parents[0].sha // empty' <<<"$head_commit")"
   # A commit with that subject counts only when its files are the bump's: package.json
-  # with one changed version line, and at most one more file with one changed line (the pin).
-  # The changed lines of a patch: the + and - lines, not the context or the headers.
-  bump_ok="$(jq -r --arg repo "$repo" '
+  # with one changed version line, and at most one more file, README.md, with one changed
+  # pin line of this repo. Only the + and - lines of a patch are read.
+  repo_lc="$(printf %s "$repo" | tr '[:upper:]' '[:lower:]')"
+  bump_ok="$(jq -r --arg repo "$repo_lc" '
     def changed: (.patch // "") | split("\n")
       | map(select((startswith("+") and (startswith("+++") | not)) or (startswith("-") and (startswith("---") | not))));
     (.files // []) as $f
     | ([$f[] | select(.filename == "package.json")]) as $pkg
-    | ([$f[] | select(.filename == "README.md")]) as $rd
+    | ([$f[] | select((.filename | ascii_downcase) == "readme.md")]) as $rd
     | if ($f | length) >= 1 and ($f | length) <= 2 and ($pkg | length) == 1
          and ($pkg[0].additions == 1) and ($pkg[0].deletions == 1)
          and ($pkg[0] | changed | length == 2 and all(test("\"version\"")))
          and (($f | length) == 1 or (($rd | length) == 1
            and $rd[0].additions == 1 and $rd[0].deletions == 1
-           and ($rd[0] | changed | length == 2 and all(contains("#v") and contains($repo)))))
+           and ($rd[0] | changed | length == 2 and all(ascii_downcase | contains("#v") and contains($repo)))))
       then "yes" else "no" end' <<<"$head_commit" 2>/dev/null || echo no)"
   if [[ "$bump_ok" == yes && -n "$parent_sha" ]]; then
-    reviewed_sha="$parent_sha"
-    reviewed_note="the merged head is a version-only bump of the reviewed head"
+    bump_parent="$parent_sha"
   fi
 fi
 # shortcut: squash and rebase look alike without the repo settings; the
@@ -136,6 +137,22 @@ if [[ -n "$me" && -n "$all_reviews" ]]; then
   agent_review="$(jq -r --arg head "$head_sha" --arg me "$me" "$agent_rules" <<<"$all_reviews")" ||
     agent_review="unknown (could not read reviews)"
   [[ -n "$agent_review" ]] || agent_review="none counted"
+fi
+# A version-only bump counts as reviewed only when a counted clean verdict names its
+# parent: the reviewed head is then the parent, and the bump is the only unreviewed change.
+if [[ -n "$bump_parent" ]]; then
+  reviewed_note="the merged head is a version-only bump, and no counted review names its parent"
+  if [[ -n "$me" && -n "$all_reviews" ]] && jq -e --arg p "$bump_parent" --arg me "$me" '
+    [.[] | select(.state == "COMMENTED" and .commit_id == $p
+      and ((.user.login // "") | ascii_downcase) == $me
+      and ((.body // "") | split("\n") | map(rtrimstr(" ") | rtrimstr("\r"))
+        | (.[0] == "🤖 Agent review (separate reviewer session)")
+          and index("Verdict: no critical problems") != null
+          and (any(startswith("Verdict: critical problems") or startswith("Critical problems: found")) | not)))]
+    | length > 0' <<<"$all_reviews" >/dev/null 2>&1; then
+    reviewed_sha="$bump_parent"
+    reviewed_note="the merged head is a version-only bump of the reviewed head"
+  fi
 fi
 labels="$(j '[.labels[].name] | join(", ")')"
 version="$(jq -r .version "$here/../package.json" 2>/dev/null || echo unknown)"

@@ -215,6 +215,10 @@ echo "{\"state\":\"OPEN\"}" >"$tmp/pr.json"
 out=$(record); has "an open PR is refused" 'is not merged'
 # A bump-subject head counts as a version-only bump only with the bump's files.
 no_ci_no_reviews
+cat >"$tmp/reviews_parent.json" <<JSON
+[{"user":{"login":"me"},"commit_id":"aaaa","state":"COMMENTED","submitted_at":"2026-11-25T08:00:00Z","html_url":"https://x/p","body":"🤖 Agent review (separate reviewer session)\nVerdict: no critical problems"}]
+JSON
+cp "$tmp/reviews_parent.json" "$tmp/reviews.json"
 cat >"$tmp/head.json" <<'JSON'
 {"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","}]}
 JSON
@@ -238,4 +242,8 @@ cat >"$tmp/head.json" <<'JSON'
 {"parents":[{"sha":"aaaa"}],"commit":{"message":"chore: bump version at merge (0.31.8)\n\nbody"},"files":[{"filename":"package.json","additions":1,"deletions":1,"patch":"@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","},{"filename":"src/app.js","additions":1,"deletions":1,"patch":"-x\n+y"}]}
 JSON
 out=$(record); has "a one-line code change next to the version is not a bump" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head was reviewed)'
+cat >"$tmp/head.json" <<'JSON'
+{"parents": [{"sha": "bbbb"}], "commit": {"message": "chore: bump version at merge (0.31.8)\n\nbody"}, "files": [{"filename": "package.json", "additions": 1, "deletions": 1, "patch": "@@ -1,3 +1,3 @@\n-  \"version\": \"0.31.7\",\n+  \"version\": \"0.31.8\","}]}
+JSON
+out=$(record); has "a bump whose parent has no counted review is not recorded as reviewed" 'Reviewed head: `1111111111111111111111111111111111111111` (the merged head is a version-only bump, and no counted review names its parent)'
 exit $fail
