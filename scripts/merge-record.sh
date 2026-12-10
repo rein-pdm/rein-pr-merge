@@ -133,7 +133,7 @@ def readme_ok: ((minus + plus) | length > 0 and all(test(pin)))
   and ($p | length) + ($r | length) == ($f | length)
   and ($p[0] | pkg_ok) and all($r[]; readme_ok)
 '
-reviewed_head="\`$head_sha\` (the merged head was reviewed)"
+reviewed_head="\`$head_sha\` (the merged head; its verdict is in Agent review above)"
 if [[ -z "$head_commit" ]]; then
   reviewed_head="unknown (could not read the merged head)"
 elif [[ "$(jq -r --arg repo "$repo" "$bump_shape" <<<"$head_commit" 2>/dev/null)" == true ]]; then

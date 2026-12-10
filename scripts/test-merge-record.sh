@@ -246,6 +246,12 @@ has "a clean version-only bump names its parent as reviewed" \
 bump_head "feat: x" package.json "$pkg_bump" README.md "$pin_bump"
 out=$(record)
 has "the bump is proven by its files, not its subject" "Reviewed head: \`$PARENT\`"
+bump_head "feat: x" src/x.js '@@ -1 +1 @@
+-a
++b'
+out=$(record)
+lacks "a non-bump head is not claimed as reviewed" "the merged head was reviewed"
+has "a non-bump head points to its Agent review verdict" "its verdict is in Agent review above"
 bump_head "$bump_msg" package.json "$pkg_bump" docs/Readme.MD "$pin_bump"
 out=$(record)
 has "a README at a non-root, differently cased path is checked as a pin" "Reviewed head: \`$PARENT\`"
