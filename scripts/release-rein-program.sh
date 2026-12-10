@@ -7,7 +7,7 @@
 # is released, skipped or failed:
 #   skipped: not merged | not merged into <default> |
 #     not a rein program or a rust release | no workflow releases on v* tags |
-#     not an own repo (<owner>) | version <version> not bumped |
+#     not an own repo (<owner>) | version <version> not bumped; next version is <N> |
 #     changelog version <X.Y.Z> not newer than <highest> |
 #     changelog version <X.Y.Z> below cargo version <V> |
 #     first release needs a tag or a CHANGELOG heading to compare with |
@@ -445,7 +445,13 @@ if [[ -z "$kind" ]]; then
         2>"$errs")"; then
         result="skipped: v$version already tagged at ${tag_sha:0:7}"
       elif grep -Eq 'HTTP (404|422)' "$errs"; then
-        result="skipped: version $version not bumped"
+        # Only a plain X.Y.Z names a next patch; a suffixed version names none.
+        if [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+          next_ver="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((10#${BASH_REMATCH[3]} + 1))"
+          result="skipped: version $version not bumped; next version is $next_ver"
+        else
+          result="skipped: version $version not bumped"
+        fi
       else
         echo "failed: read tag v$version: $(tr '\n' ' ' <"$errs")"
         exit 1
