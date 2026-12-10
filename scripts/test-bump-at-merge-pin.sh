@@ -8,6 +8,7 @@ fail=0
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 SHA=1111111111111111111111111111111111111111
+BASE=2222222222222222222222222222222222222222
 mkdir -p "$tmp/bin" "$tmp/pr/scripts"
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
@@ -16,13 +17,15 @@ case "$*" in
   "pr view "*) printf '{"baseRefName":"main","headRefName":"feat","headRefOid":"%s","isCrossRepository":false}\n' "$SHA" ;;
   "repo view "*) echo main ;;
   "api repos/o/r/contents/package.json?ref=$SHA") printf '{"sha":"blob1","content":"%s"}\n' "$(base64 <"$FAKE_HEAD_PKG" | tr -d '\n')" ;;
-  "api repos/o/r/contents/package.json?ref=main") printf '{"sha":"blob0","content":"%s"}\n' "$(printf '{"version": "0.70.53"}\n' | base64 | tr -d '\n')" ;;
+  "api repos/o/r/git/ref/heads/main --jq .object.sha") echo "$BASE" ;;
+  "api repos/o/r/compare/$SHA...$BASE") echo '{"status":"behind","files":[]}' ;;
+  "api repos/o/r/contents/package.json?ref=$BASE") printf '{"sha":"blob0","content":"%s"}\n' "$(printf '{"version": "0.70.53"}\n' | base64 | tr -d '\n')" ;;
   "api repos/o/r/readme?ref=$SHA") printf '{"path":"README.md","sha":"r1","content":"%s"}\n' "$(base64 <"$FAKE_README" | tr -d '\n')" ;;
   "api repos/o/r/git/commits/$SHA --jq .tree.sha") echo tree0 ;;
   "api -X POST repos/o/r/git/trees --input - --jq .sha") cat >"$LOG.tree"; echo tree1 ;;
   "api -X POST repos/o/r/git/commits --input - --jq .sha") cat >"$LOG.commit"; echo commit1 ;;
   "api -X PATCH repos/o/r/git/refs/heads/feat "*) echo '{}' ;;
-  "api repos/o/r/commits/commit1 --jq .parents[0].sha") echo "$SHA" ;;
+  "api repos/o/r/commits/commit1 --jq .parents[].sha") echo "$SHA" ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -43,7 +46,7 @@ printf '# r\n\nInstall: rein install -g "pr-handling@git+https://github.com/o/r.
 printf '# r\n\nNo install line here.\n' >"$tmp/nopin.md"
 run() { # <readme file> [head package.json] ; prints the bump answer, the log is in $tmp/log
   : >"$tmp/log"; rm -f "$tmp/log.tree" "$tmp/log.commit"
-  env PATH="$tmp/bin:$PATH" LOG="$tmp/log" SHA="$SHA" FAKE_HEAD_PKG="${2:-$tmp/pkg.json}" FAKE_README="$1" FAKE_CI="${FAKE_CI:-false}" \
+  env PATH="$tmp/bin:$PATH" LOG="$tmp/log" SHA="$SHA" BASE="$BASE" FAKE_HEAD_PKG="${2:-$tmp/pkg.json}" FAKE_README="$1" FAKE_CI="${FAKE_CI:-false}" \
     REIN_PR_HANDLING_DIR="$tmp/pr" sh -c 'bash scripts/bump-at-merge.sh https://github.com/o/r/pull/7 "$SHA"' 2>/dev/null
 }
 out=$(run "$tmp/pin.md")
