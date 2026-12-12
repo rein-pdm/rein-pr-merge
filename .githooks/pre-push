@@ -1,6 +1,10 @@
 #!/bin/sh
 command -v rein >/dev/null || { echo "rein not found; install it to push"; exit 1; }
+command -v linecheck >/dev/null || { echo "linecheck not found; run 'cargo install linecheck', or install a prebuilt binary from https://github.com/tupe12334/linecheck/releases/latest"; exit 1; }
 scripts/retry-transient.sh rein check . || exit 1
+# Per-file line limits from linecheck.yml. Warn-only files print and pass;
+# anything over its error threshold blocks the push.
+linecheck . || exit 1
 scripts/retry-transient.sh scripts/test-flow-rules.sh || exit 1
 scripts/retry-transient.sh scripts/test-delete-merged-branch.sh || exit 1
 scripts/retry-transient.sh scripts/test-remove-merged-worktree.sh || exit 1
