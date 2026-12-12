@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/tupe12334/linecheck/main/schema/linecheck.schema.json
+
+rules:
+  # These four are already far over the limit. They stay warn-only so adopting
+  # linecheck does not fail the pre-push gate on day one. Split them, then
+  # delete these rules so the `**/*.sh` limits below apply to them too.
+  - pattern: "scripts/test-flow-rules.sh"
+    warn: 200
+    warn_message: "Split this suite into per-topic test scripts"
+  - pattern: "scripts/test-release-rein-program.sh"
+    warn: 200
+    warn_message: "Split this suite into per-topic test scripts"
+  - pattern: "scripts/test-pin-readme.sh"
+    warn: 200
+    warn_message: "Split this suite into per-topic test scripts"
+  - pattern: "scripts/release-rein-program.sh"
+    warn: 200
+    warn_message: "Split the release steps into helper scripts"
+
+  - pattern: "**/*.sh"
+    warn: 200
+    warn_message: "Getting long - consider splitting into a helper script"
+    error: 400
+    error_message: "Too large to review easily; split this script now"
+
+  # Every .rein file is a single decision node. The largest today is 105 lines.
+  - pattern: "**/*.rein"
+    warn: 100
+    warn_message: "A node this long is probably two decisions - split it"
+    error: 200
+    error_message: "Split this node into child nodes"
+
+  - pattern: "**/*.md"
+    warn: 300
+    warn_message: "Consider moving detail into a linked doc"
+    error: 600
+    error_message: "Split this doc into linked sections"
+
+exclude:
+  - "package-lock.json"
+  - "LICENSE"
