@@ -40,7 +40,10 @@ interface Readme {
 }
 
 interface Tracker {
-  /** Does the repository have GitHub issues on? */
+  /** Does the repository have GitHub issues on? Also true, with checked
+   * true, when `bash <dir>/scripts/issue.sh centy <owner>/<repo>` exits 0:
+   * its org keeps its issues in Centy. Run that first. <dir> is
+   * `~/.config/rein/programs/npm/node_modules/issue-creation`. */
   github_issues: boolean;
   /** Did the gh api call print true or false, with no error? */
   checked: boolean;

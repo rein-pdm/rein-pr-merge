@@ -45,6 +45,10 @@ interface Promoted {
   result: string;
 }
 
+interface Centy {
+  /** The last line close-centy-issues.sh printed, verbatim. */
+  line: string;
+}
 interface Worktree {
   /** The line the worktree script printed. */
   line: string;
@@ -66,7 +70,8 @@ interface Released {
 
 /**
  * Post the merge record comment, then move the Jira ticket of the merged
- * pull request, then bring every local copy up to date after a merge, then
+ * pull request, then close the Centy issues it closes, then bring every
+ * local copy up to date after a merge, then
  * start the detached update of the open pull requests on the same base, then
  * release the claim or refresh the docs, and only then start the production
  * promotion, so no promotion delays the release. A merge record that fails
@@ -78,6 +83,10 @@ export default async function afterMerge({ pr, release, line }: Input) {
 
   /** Did the Jira ticket of the merged pull request move? */
   const ticket: Moved = await updateTicket(pr=pr);
+  /** Were the Centy issues that the pull request closes closed? */
+  const centy: Centy = await request(`Set \`P\` with \`P="$(readlink -f
+    ~/.config/rein/programs/npm/node_modules/pr-merge)"\`. Run \`bash
+    "$P/scripts/close-centy-issues.sh" ${pr}\`. Answer its last line.`);
 
   /** Was only the merged branch's worktree removed? */
   const worktree: Worktree = await removeWorktree(pr=pr);
@@ -99,7 +108,7 @@ export default async function afterMerge({ pr, release, line }: Input) {
   const promoted: Promoted = await promoteService(pr=pr);
 
   return `Return: merged ${pr}. Release step answered ${release}. Ticket
-    status: ${ticket.status}. ${released.summary} Production promotion
-    result: ${promoted.result}. A blocked promotion is reported, never undone.
-    Say so in your result.`;
+    status: ${ticket.status}. Centy: ${centy.line}. ${released.summary}
+    Production promotion result: ${promoted.result}. A blocked promotion is
+    reported, never undone. Say so in your result.`;
 }

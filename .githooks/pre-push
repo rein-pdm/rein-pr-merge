@@ -16,6 +16,7 @@ scripts/retry-transient.sh scripts/test-update-base-children.sh || exit 1
 scripts/retry-transient.sh scripts/test-trusted-author.sh || exit 1
 scripts/retry-transient.sh scripts/test-merge-record.sh || exit 1
 scripts/retry-transient.sh scripts/test-follow-up-scripts.sh || exit 1
+scripts/retry-transient.sh scripts/test-close-centy-issues.sh || exit 1
 scripts/retry-transient.sh scripts/test-merge-gated.sh || exit 1
 scripts/retry-transient.sh scripts/test-merger-identity.sh || exit 1
 scripts/retry-transient.sh scripts/test-retarget-pr.sh || exit 1
