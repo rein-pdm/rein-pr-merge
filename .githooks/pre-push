@@ -1,4 +1,8 @@
 #!/bin/sh
+# git sets GIT_DIR for a hook. The test scripts build fixture repos with
+# git -C, and -C does not override GIT_DIR, so their commits and checkouts
+# landed in this repo and went up with the push. Drop the git environment.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 command -v rein >/dev/null || { echo "rein not found; install it to push"; exit 1; }
 command -v linecheck >/dev/null || { echo "linecheck not found; run 'cargo install linecheck', or install a prebuilt binary from https://github.com/tupe12334/linecheck/releases/latest"; exit 1; }
 scripts/retry-transient.sh rein check . || exit 1
