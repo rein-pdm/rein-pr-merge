@@ -7,7 +7,7 @@ It is the merge part of [rein-pr-handling](https://github.com/tupe12334/rein-pr-
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-pr-merge#v0.31.12
+rein install -g github:tupe12334/rein-pr-merge#v0.31.14
 ```
 
 ## Use
@@ -47,6 +47,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 - A squash merge never puts a `Co-Authored-By: Claude Haiku` line on the default branch. `scripts/merge-gated.sh` builds the squash subject and body with `scripts/squash-message.sh` and passes them with `--subject` and `--body-file`. The subject is the PR title and ` (#N)`. The body is the commit messages. The script removes every Haiku trailer and keeps the other `Co-Authored-By` lines once each, at the end. If no Claude co-author line is left, it adds a configured one. A squash commit then ends with the merger identity: who merged, which agent and model, the session, the OS and the host. A `--merge` commit carries the same identity as its whole body, under the title and ` (#N)`. An identity value that the check rejects prints `unverified`, and the merge goes on. The `--rebase` method keeps the commits, so it carries no identity: its merge record says so.
 - After a merge, the branch is deleted by `scripts/delete-merged-branch.sh`, through a typed step (`merge_commit/merge/merge_checked/merge_once/delete_branch.rein`). It first re-points each open pull request based on that branch, as its script header describes, so the delete does not close it. It skips a pull request that is not merged, a fork branch and the default branch. A failed or refused delete never stops or undoes the merge: the flow goes on to the release question.
 - After a merge, a Rein program at the merge commit is tagged `v<version>` and installed by `scripts/release-rein-program.sh`, through a typed step (`merge_once/release_program.rein`). A Rust repo whose workflow publishes on a `v` tag is tagged `v<version>` from its Cargo.toml (`[workspace.package]`, else `[package]`) and installed with `cargo install --git ... --tag ... --locked <package name>`: the `[package]` name, or the repo name for a workspace with no `[package]` name. Only `on.push.tags` counts, and only an entry `v*`, or `v` then a digit, `[` or `*` (such as `v[0-9]+.[0-9]+.[0-9]+`). A `!` negation, `vendor-*` and other keys named `tags` (a docker `with:` block) never count.
+  Run the walk from `$HOME`, never from an installed program folder: the release reinstalls programs and deletes that folder under a running walk.
 
   If the merge leaves that Cargo version unchanged and adds CHANGELOG.md headings `## [X.Y.Z]` that the PR base did not have, the highest new heading is the version: only the tag is made, and `release.yml` publishes (`released: v<X.Y.Z> (tag only, release.yml publishes)`). That version must be higher than every heading of the PR base and than the newest `v` tag, or the release is skipped (`changelog version <X.Y.Z> not newer than <highest>`). The other new headings are listed in a `note:` line. The release workflow must read the version from the tag (`GITHUB_REF` or `github.ref`), or the release is skipped (`release workflow does not take the version from the tag`).
 
@@ -90,7 +91,9 @@ The agent needs the GitHub CLI (`gh`), logged in, and the Atlassian tools for a 
 
 ## Develop
 
-Run `git config core.hooksPath .githooks` once. Pushes then run `rein check .`, `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end, and `scripts/test-delete-merged-branch.sh` and `scripts/test-update-base-children.sh`, which check the branch scripts with a stub `gh`. `scripts/sabotage-owner-must-know.sh`, `scripts/sabotage-stacked-criterion.sh`, `scripts/sabotage-merge-after.sh` and `scripts/sabotage-author-gate.sh`, `scripts/sabotage-trusted-author-gate.sh` and `scripts/sabotage-freeze-hold.sh` each remove one guarded branch from a copy and check that a walk fails.
+Run `git config core.hooksPath .githooks` once. The gate needs two binaries on your `PATH`: `rein`, and `linecheck`. Install linecheck with `cargo install linecheck`, or, with no Rust toolchain, take a prebuilt binary from its [latest release](https://github.com/tupe12334/linecheck/releases/latest). The hook checks for both before it runs anything and tells you which one is missing.
+
+Pushes then run `rein check .`, `linecheck .`, which fails the push when a file exceeds the error threshold for its pattern in [`linecheck.yml`](linecheck.yml), `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end, and `scripts/test-delete-merged-branch.sh` and `scripts/test-update-base-children.sh`, which check the branch scripts with a stub `gh`. `scripts/sabotage-owner-must-know.sh`, `scripts/sabotage-stacked-criterion.sh`, `scripts/sabotage-merge-after.sh` and `scripts/sabotage-author-gate.sh`, `scripts/sabotage-trusted-author-gate.sh` and `scripts/sabotage-freeze-hold.sh` each remove one guarded branch from a copy and check that a walk fails.
 
 ## License
 
