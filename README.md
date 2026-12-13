@@ -91,7 +91,7 @@ The agent needs the GitHub CLI (`gh`), logged in, and the Atlassian tools for a 
 
 ## Develop
 
-Run `git config core.hooksPath .githooks` once. The gate needs two binaries on your `PATH`: `rein`, and `linecheck`. Install linecheck with `cargo install linecheck`, or, with no Rust toolchain, take a prebuilt binary from its [latest release](https://github.com/tupe12334/linecheck/releases/latest). The hook checks for both before it runs anything and tells you which one is missing.
+Run `npm ci` in a clone or worktree. Its `prepare` script runs `scripts/setup-hooks.sh`, which points git at `.githooks`, so every push runs the pre-push gate. `npm ci --ignore-scripts` skips it, and that checkout then has no gate. The gate needs two binaries on your `PATH`: `rein`, and `linecheck`. Install linecheck with `cargo install linecheck`, or, with no Rust toolchain, take a prebuilt binary from its [latest release](https://github.com/tupe12334/linecheck/releases/latest). The hook checks for both before it runs anything and tells you which one is missing.
 
 Pushes then run `rein check .`, `linecheck .`, which fails the push when a file exceeds the error threshold for its pattern in [`linecheck.yml`](linecheck.yml), `scripts/test-flow-rules.sh`, which walks the flow with fixed answers and checks each end, and `scripts/test-delete-merged-branch.sh` and `scripts/test-update-base-children.sh`, which check the branch scripts with a stub `gh`. `scripts/sabotage-owner-must-know.sh`, `scripts/sabotage-stacked-criterion.sh`, `scripts/sabotage-merge-after.sh` and `scripts/sabotage-author-gate.sh`, `scripts/sabotage-trusted-author-gate.sh` and `scripts/sabotage-freeze-hold.sh` each remove one guarded branch from a copy and check that a walk fails.
 

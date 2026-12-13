@@ -10,6 +10,9 @@
     "github",
     "pull-requests"
   ],
+  "scripts": {
+    "prepare": "sh scripts/setup-hooks.sh"
+  },
   "files": [
     "**/*.rein",
     "scripts/",
