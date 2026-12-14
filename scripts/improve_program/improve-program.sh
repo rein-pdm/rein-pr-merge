@@ -38,8 +38,9 @@ log="$(mktemp "${TMPDIR:-/tmp}/program-improvement.XXXXXX")"
 prompt="Step the rein program program-improvement with the input pr=${url} to its end.
 Run: rein step --flow program-improvement --input pr=${url} --json
 It prints JSON with a kind. For kind=request, do the instruction first, then answer.
-Answer each question with rein step --flow program-improvement --answer <key>=<value> --json,
-quoting a JSON value whole. Repeat until kind=done. Then print the final result and stop."
+rein step is stateless: each call must carry the input and every answer so far. Send them
+with --stdin: {\"flow\":\"program-improvement\",\"input\":{\"pr\":\"${url}\"},\"answers\":{...all answers so far, plus the new one}}
+piped into rein step --stdin --json. Repeat until kind=done. Then print the final result and stop."
 # setsid is not on macOS: there nohup alone keeps the run past the caller.
 sid=setsid
 command -v setsid >/dev/null || sid=

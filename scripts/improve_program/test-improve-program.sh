@@ -60,6 +60,12 @@ if grep -qF -- "--model claude-haiku-5-5" "$tmp/claude.log" && grep -qF -- "pr=$
 else
   echo "FAIL the run is a Haiku session that gets the pull request: $(cat "$tmp/claude.log")"; fail=1
 fi
+# rein step is stateless: the prompt must send the answers back with --stdin.
+if grep -qF -- "rein step --stdin --json" "$tmp/claude.log"; then
+  echo "ok   the prompt sends the answers back with --stdin"
+else
+  echo "FAIL the prompt sends the answers back with --stdin: $(cat "$tmp/claude.log")"; fail=1
+fi
 if grep -qF "CONFIG=none TOKEN=none" "$tmp/claude.log"; then
   echo "ok   no token file: no config or token is passed"
 else
