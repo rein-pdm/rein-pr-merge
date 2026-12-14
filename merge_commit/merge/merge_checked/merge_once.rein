@@ -1,4 +1,4 @@
-import { afterMerge } from "../after_merge";
+import { afterMerge } from "after-merge";
 import { deleteBranch } from "./merge_once/delete_branch";
 import { releaseProgram } from "./merge_once/release_program";
 import { notMerged } from "./merge_once/not_merged";

@@ -1,4 +1,4 @@
-import { afterMerge } from "./merge_commit/merge/after_merge";
+import { afterMerge } from "after-merge";
 import { releaseProgram }
   from "./merge_commit/merge/merge_checked/merge_once/release_program";
 

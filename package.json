@@ -17,6 +17,7 @@
     "rein.json"
   ],
   "peerDependencies": {
+    "after-merge": "*",
     "code-freeze": "*",
     "issue-creation": ">=0.2.0",
     "pr-handling": "*",
