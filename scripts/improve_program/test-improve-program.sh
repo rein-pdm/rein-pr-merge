@@ -27,15 +27,19 @@ echo "CONFIG=${CLAUDE_CONFIG_DIR:-none} TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-none} A
 [ "$FAKE_CLAUDE" = fail ] && exit 1
 sleep 5
 STUB
-chmod +x "$tmp/bin/gh" "$tmp/bin/claude"
+cat >"$tmp/bin/rein" <<'STUB'
+#!/bin/sh
+echo "user  ${FAKE_PI}  program-improvement  x"
+STUB
+chmod +x "$tmp/bin/gh" "$tmp/bin/claude" "$tmp/bin/rein"
 
 # check <name> <want> <gh mode> <modules dir> [home] [claude mode]: <want> is a
 # shell pattern for the one line the script prints. A skip never starts claude.
 check() {
-  name=$1 want=$2 gh=$3 mods=$4 home=${5:-$tmp/empty-home} cl=${6:-ok}
+  name=$1 want=$2 gh=$3 mods=$4 home=${5:-$tmp/empty-home} cl=${6:-ok} piv=${7:-0.1.2}
   : >"$tmp/claude.log"
   got=$(env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" CLAUDE_LOG="$tmp/claude.log" \
-    FAKE_GH=$gh FAKE_CLAUDE=$cl REIN_NODE_MODULES=$mods HOME=$home TMPDIR="$tmp" \
+    FAKE_GH=$gh FAKE_CLAUDE=$cl FAKE_PI=$piv REIN_NODE_MODULES=$mods HOME=$home TMPDIR="$tmp" \
     bash "$S" "$PR") || got="exit $?"
   case $got in
     $want) ;;
@@ -66,6 +70,12 @@ if grep -qF -- "rein step --stdin --json" "$tmp/claude.log"; then
 else
   echo "FAIL the prompt sends the answers back with --stdin: $(cat "$tmp/claude.log")"; fail=1
 fi
+# The headless run gets only the tools the program needs, no bare Bash.
+if grep -qF -- "--allowedTools Bash(rein:*) Bash(gh:*) Bash(sh:*) Bash(python3:*) Read" "$tmp/claude.log"; then
+  echo "ok   the run is limited to rein, gh, sh, python3 and Read"
+else
+  echo "FAIL the run is limited to rein, gh, sh, python3 and Read: $(cat "$tmp/claude.log")"; fail=1
+fi
 if grep -qF "CONFIG=none TOKEN=none" "$tmp/claude.log"; then
   echo "ok   no token file: no config or token is passed"
 else
@@ -89,6 +99,28 @@ check "a missing program-improvement is skipped, not failed" \
   'skipped: program-improvement not installed' ok "$tmp/without"
 check "a claude that exits at once is skipped, not reported as started" \
   'skipped: claude exited at start*' ok "$tmp/with" "" fail || true
+check "a program-improvement older than 0.1.2 is skipped" \
+  'skipped: program-improvement 0.1.1 is older than 0.1.2' ok "$tmp/with" "" ok 0.1.1 || true
+check "a program-improvement of 0.1.10 is not older than 0.1.2" \
+  'started: pid*' ok "$tmp/with" "$tmp/empty-home" ok 0.1.10 || true
+pid=${got#started: pid }
+pid=${pid%%,*}
+pids="$pids $pid"
+# A start deletes the run logs older than 7 days and keeps the newer ones.
+runs="$tmp/logs-home/.cache/program-improvement/runs"
+mkdir -p "$runs"
+touch -t 202001010000 "$runs/old.log"
+: >"$runs/new.log"
+check "a start deletes the run logs older than 7 days" \
+  'started: pid*' ok "$tmp/with" "$tmp/logs-home" || true
+pid=${got#started: pid }
+pid=${pid%%,*}
+pids="$pids $pid"
+if [ ! -e "$runs/old.log" ] && [ -e "$runs/new.log" ]; then
+  echo "ok   the old run log is gone and the new one stays"
+else
+  echo "FAIL the run log cleanup"; fail=1
+fi
 out=$(bash "$S" nope 2>/dev/null) && code=0 || code=$?
 if [ "$out" = "skipped: not a pull request link" ] && [ $code -eq 0 ]; then
   echo "ok   a bad link prints one skip and exits 0"
