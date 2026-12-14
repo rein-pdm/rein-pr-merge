@@ -20,6 +20,7 @@
     "code-freeze": "*",
     "issue-creation": ">=0.2.0",
     "pr-handling": "*",
+    "pr-sync": ">=0.7.7",
     "post-release": "*",
     "production-promotion": "*"
   },

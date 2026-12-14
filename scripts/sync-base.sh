@@ -4,7 +4,9 @@
 # this PR's checks on a head that has it. The rule: sync only on conflict.
 # pr-sync's needs-sync.sh decides first; update the branch only when it prints
 # sync (GitHub reports the branch dirty or behind). The update itself is
-# pr-handling's update-branch.sh. Usage: sync-base.sh <pr-url | owner/repo#N>
+# pr-handling's update-branch.sh. Fallback: when needs-sync.sh is missing or not
+# executable, skip that check and run update-branch.sh as before, so a missing
+# pr-sync never blocks a merge. Usage: sync-base.sh <pr-url | owner/repo#N>
 # Prints one JSON line {"result": ..., "reason": ...}:
 #   up_to_date: no sync needed (needs-sync.sh printed current), or the branch
 #     held the base head already; merge at its head.
@@ -26,8 +28,15 @@ fi
 say() { jq -cn --arg r "$1" --arg w "$2" '{result: $r, reason: $w}'; }
 err="$(mktemp)" || exit 1
 trap 'rm -f "$err"' EXIT
-sync_state="$(bash "$pr_sync/scripts/needs-sync.sh" "$1" 2>"$err")"
-sync_status=$?
+needs_sync="$pr_sync/scripts/needs-sync.sh"
+if [[ -x "$needs_sync" ]]; then
+  sync_state="$(bash "$needs_sync" "$1" 2>"$err")"
+  sync_status=$?
+else
+  echo "sync-base.sh: pr-sync is missing at $pr_sync; updating without its check" >&2
+  sync_state=sync
+  sync_status=0
+fi
 cat "$err" >&2
 if [[ $sync_status -ne 0 ]]; then
   say blocked "needs-sync.sh failed: $(tr '\n' ' ' <"$err")"

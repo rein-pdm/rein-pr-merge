@@ -1,7 +1,8 @@
 #!/bin/sh
 # Check that sync-base.sh asks needs-sync.sh first, skips the update when the
 # branch is current, maps each answer of pr-handling's update-branch.sh to the
-# right result, and fails loudly with no pr-handling.
+# right result, falls back to the update with no pr-sync, and fails loudly with
+# no pr-handling.
 cd "$(dirname "$0")/.." || exit 1
 fail=0
 tmp=$(mktemp -d) || exit 1
@@ -20,6 +21,7 @@ cat >"$tmp/pr-sync/scripts/needs-sync.sh" <<'STUB'
 [ "${NS_EXIT:-0}" = 0 ] || { echo "boom" >&2; exit "$NS_EXIT"; }
 echo "${NS_WORD:-sync}"
 STUB
+chmod +x "$tmp/pr-sync/scripts/needs-sync.sh"
 URL=https://github.com/fideslayer/registry/pull/9
 check() { # <name> <word> <exit> <want result>
   out=$(REIN_PR_SYNC_DIR="$tmp/pr-sync" REIN_PR_HANDLING_DIR="$tmp/pr-handling" UB_WORD=$2 UB_EXIT=$3 bash scripts/sync-base.sh "$URL")
@@ -53,6 +55,15 @@ else
     *'"result":"blocked"'*) echo "ok   a failed needs-sync blocks without update" ;;
     *) echo "FAIL a failed needs-sync blocks without update: got $out"; fail=1 ;;
   esac
+fi
+rm -f "$UB_LOG"
+out=$(REIN_PR_SYNC_DIR="$tmp/no-pr-sync" REIN_PR_HANDLING_DIR="$tmp/pr-handling" UB_WORD=updated UB_EXIT=0 bash scripts/sync-base.sh "$URL" 2>/dev/null)
+if [ ! -e "$UB_LOG" ]; then
+  echo "FAIL a missing pr-sync falls back to the update: update-branch.sh did not run"; fail=1
+elif [ "$out" != '{"result":"updated","reason":"-"}' ]; then
+  echo "FAIL a missing pr-sync falls back to the update: got $out"; fail=1
+else
+  echo "ok   a missing pr-sync falls back to the update"
 fi
 if REIN_PR_HANDLING_DIR="$tmp/missing" bash scripts/sync-base.sh "$URL" >/dev/null 2>&1; then
   echo "FAIL a missing pr-handling must fail"; fail=1
