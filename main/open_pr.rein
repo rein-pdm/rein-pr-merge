@@ -1,0 +1,28 @@
+import { authorGate } from "../author_gate";
+import { mergeCommit } from "../merge_commit";
+
+interface Input {
+  /** The link of the open pull request to merge. */
+  pr: string;
+}
+
+/**
+ * A fideslayer/.centy pull request that changes only Centy records needs no
+ * review and no approval: it goes straight to the merge commit step. Any
+ * other open pull request goes to the author gate.
+ */
+export default async function openPr({ pr }: Input) {
+  /** Is every changed file a Centy record? Read only: change nothing. */
+  const centy: "centy-only" | "normal" = await request(`Run these two lines,
+    and nothing else, from the folder where pr-merge is installed:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/centy-only.sh" "${pr}"
+    It prints one word: centy-only or normal. Copy it exactly as printed.
+    If the script fails or prints nothing, answer normal.`);
+
+  if (centy === "centy-only") {
+    return mergeCommit(pr=pr);
+  }
+
+  return authorGate(pr=pr);
+}

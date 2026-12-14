@@ -1,5 +1,5 @@
-import { authorGate } from "./author_gate";
 import { finishMerged } from "./finish_merged";
+import { openPr } from "./main/open_pr";
 
 interface Input {
   /** The link of the pull request to merge. */
@@ -38,6 +38,6 @@ export default async function mergeNow({ pr }: Input) {
       return `skipped ${pr}: its state could not be read, so nothing
       merged: ${pr_state.error}. Rerun to check again.`;
     case "open":
-      return authorGate(pr=pr);
+      return openPr(pr=pr);
   }
 }
