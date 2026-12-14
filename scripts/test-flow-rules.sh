@@ -157,7 +157,7 @@ KIDS="$KIDS $PROMO_NONE"
 # The program-improvement start answers last, after the promotion. Here the
 # repo is no rein program, so the script skips it. PRE_IMP has no answer for it.
 PRE_IMP="$KIDS"
-IMP="--answer $A.improved>$A/improve_program.run={\"line\":\"skipped:\u0020not\u0020a\u0020rein\u0020program\"} --answer $A.improved={\"line\":\"skipped:\u0020not\u0020a\u0020rein\u0020program\"}"
+IMP="--answer $A.improved>$A/improve_program/improve_program.run={\"line\":\"skipped:\u0020not\u0020a\u0020rein\u0020program\"} --answer $A.improved={\"line\":\"skipped:\u0020not\u0020a\u0020rein\u0020program\"}"
 KIDS="$KIDS $IMP"
 RELN="$A.released>$A/release_claim.note={\"state\":\"missing\",\"error\":\"-\"}"
 # The ticket step answers first: no Jira key, so the ticket does not move.
@@ -259,7 +259,7 @@ RN_OK="$A.released>$A/release_claim.note={\"state\":\"recorded\",\"error\":\"-\"
 # The program-improvement start is asked after the promotion, and its line is
 # named in the merge result. A started run and a skip both leave the merge.
 expect "the program-improvement start is asked after the promotion" \
-  "\"key\":\"$A.improved>$A/improve_program.run\"" --entry "$A" --input line=- \
+  "\"key\":\"$A.improved>$A/improve_program/improve_program.run\"" --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$CPS_S" $PRE_IMP --answer "$RN_OK" --answer "$A.released={\"released\":true,\"summary\":\"s\"}"
 never "the program-improvement start is not asked before the promotion" \
@@ -275,7 +275,7 @@ expect "a started program-improvement run never stops the merge result" \
   'Program improvement: started: log /tmp/pi.1.' --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$CPS_S" $PRE_IMP --answer "$RN_OK" --answer "$A.released={\"released\":true,\"summary\":\"s\"}" \
-  --answer "$A.improved>$A/improve_program.run={\"line\":\"started:\u0020log\u0020/tmp/pi.1\"}" \
+  --answer "$A.improved>$A/improve_program/improve_program.run={\"line\":\"started:\u0020log\u0020/tmp/pi.1\"}" \
   --answer "$A.improved={\"line\":\"started:\u0020log\u0020/tmp/pi.1\"}"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
 # open sibling PR does not move; no fitting transition comments and stops.

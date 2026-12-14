@@ -5,7 +5,7 @@ import { updateCopies } from "./after_merge/update_copies";
 import { removeWorktree } from "./after_merge/remove_worktree";
 import { updateBaseChildren } from "./after_merge/update_base_children";
 import { promoteService } from "./after_merge/promote_service";
-import { improveProgram } from "./after_merge/improve_program";
+import { improveProgram } from "./after_merge/improve_program/improve_program";
 
 interface Input {
   /** The link of the merged pull request. */
