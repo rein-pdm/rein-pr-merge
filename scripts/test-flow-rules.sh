@@ -154,6 +154,11 @@ KIDS="--answer $A.children>$A/update_base_children.run={\"started\":true} --answ
 # service here, so no promotion is due.
 PROMO_NONE="--answer $A.promoted>$A/promote_service.target={\"promote\":false,\"service\":\"-\",\"commit\":\"-\",\"infra_repo\":\"-\",\"reason\":\"none\"} --answer $A.promoted={\"handled\":true,\"promoted\":false,\"result\":\"-\"}"
 KIDS="$KIDS $PROMO_NONE"
+# The program-improvement start answers last, after the promotion. Here the
+# repo is no rein program, so the script skips it. PRE_IMP has no answer for it.
+PRE_IMP="$KIDS"
+IMP="--answer $A.improved>$A/improve_program.run={\"line\":\"skipped:\u0020not\u0020a\u0020rein\u0020program\"} --answer $A.improved={\"line\":\"skipped:\u0020not\u0020a\u0020rein\u0020program\"}"
+KIDS="$KIDS $IMP"
 RELN="$A.released>$A/release_claim.note={\"state\":\"missing\",\"error\":\"-\"}"
 # The ticket step answers first: no Jira key, so the ticket does not move.
 TK="$A.ticket={\"moved\":false,\"status\":\"-\"}"
@@ -209,7 +214,7 @@ expect "a failed start of the update never stops the merge result" 'say so' \
   --answer "$RELN" \
   --answer "$A.record={\"posted\":false}" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$A.children>$A/update_base_children.run={\"started\":false}" \
-  --answer "$A.children={\"started\":false}" $PROMO_NONE
+  --answer "$A.children={\"started\":false}" $PROMO_NONE $IMP
 # The promotion step runs after the update of the PRs on the base. A develop
 # merge of a deployed service starts production-promotion; any other merge
 # says no promotion and the merge stands.
@@ -242,14 +247,36 @@ expect "a failed release is named in the final result" \
   --answer "$CPS_S" --answer "$A.children>$A/update_base_children.run={\"started\":true}" \
   --answer "$A.children={\"started\":true}" \
   --answer "$A.promoted>$A/promote_service.target={\"promote\":false,\"service\":\"registry\",\"commit\":\"-\",\"infra_repo\":\"o/infrastructure\",\"reason\":\"not merged\"}" \
-  --answer "$A.released>$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}" --answer "$A.released={\"released\":false,\"summary\":\"s\"}" --answer "$A.promoted={\"handled\":true,\"promoted\":false,\"result\":\"-\"}"
+  --answer "$A.released>$A/release_claim.note={\"state\":\"unclaimed\",\"error\":\"-\"}" --answer "$A.released={\"released\":false,\"summary\":\"s\"}" --answer "$A.promoted={\"handled\":true,\"promoted\":false,\"result\":\"-\"}" $IMP
 # A blocked promotion is reported in the final result; the merge stands.
 expect "a blocked promotion is reported and the merge stands" \
   'result: Return: blocked: develop of registry' --entry "$A" --input line=- \
   --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
   --answer "$CPS_S" --answer "$A.children>$A/update_base_children.run={\"started\":true}" \
   --answer "$A.children={\"started\":true}" --answer "$A.released={\"released\":true,\"summary\":\"s\"}" \
-  --answer "$A.promoted={\"handled\":true,\"promoted\":false,\"result\":\"Return: blocked: develop of registry does not hold $SHA.\"}"
+  --answer "$A.promoted={\"handled\":true,\"promoted\":false,\"result\":\"Return: blocked: develop of registry does not hold $SHA.\"}" $IMP
+RN_OK="$A.released>$A/release_claim.note={\"state\":\"recorded\",\"error\":\"-\"}"
+# The program-improvement start is asked after the promotion, and its line is
+# named in the merge result. A started run and a skip both leave the merge.
+expect "the program-improvement start is asked after the promotion" \
+  "\"key\":\"$A.improved>$A/improve_program.run\"" --entry "$A" --input line=- \
+  --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
+  --answer "$CPS_S" $PRE_IMP --answer "$RN_OK" --answer "$A.released={\"released\":true,\"summary\":\"s\"}"
+never "the program-improvement start is not asked before the promotion" \
+  "\"key\":\"$A.improved" "\"key\":\"$A.promoted" --entry "$A" --input line=- \
+  --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
+  --answer "$CPS_S" --answer "$A.children>$A/update_base_children.run={\"started\":true}" \
+  --answer "$A.children={\"started\":true}" --answer "$RN_OK" --answer "$A.released={\"released\":true,\"summary\":\"s\"}"
+expect "a skipped program-improvement start is named in the merge result" \
+  'Program improvement: skipped: not a rein program.' --entry "$A" --input line=- \
+  --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
+  --answer "$CPS_S" $KIDS --answer "$RN_OK" --answer "$A.released={\"released\":true,\"summary\":\"s\"}"
+expect "a started program-improvement run never stops the merge result" \
+  'Program improvement: started: log /tmp/pi.1.' --entry "$A" --input line=- \
+  --answer "$A.release=skipped" --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" \
+  --answer "$CPS_S" $PRE_IMP --answer "$RN_OK" --answer "$A.released={\"released\":true,\"summary\":\"s\"}" \
+  --answer "$A.improved>$A/improve_program.run={\"line\":\"started:\u0020log\u0020/tmp/pi.1\"}" \
+  --answer "$A.improved={\"line\":\"started:\u0020log\u0020/tmp/pi.1\"}"
 # Ticket walks: no key skips; a key with a fitting transition moves; an
 # open sibling PR does not move; no fitting transition comments and stops.
 U=merge_commit/merge/after_merge/update_ticket

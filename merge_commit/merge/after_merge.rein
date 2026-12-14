@@ -5,6 +5,7 @@ import { updateCopies } from "./after_merge/update_copies";
 import { removeWorktree } from "./after_merge/remove_worktree";
 import { updateBaseChildren } from "./after_merge/update_base_children";
 import { promoteService } from "./after_merge/promote_service";
+import { improveProgram } from "./after_merge/improve_program";
 
 interface Input {
   /** The link of the merged pull request. */
@@ -47,6 +48,11 @@ interface Promoted {
 
 interface Worktree {
   /** The line the worktree script printed. */
+  line: string;
+}
+
+interface Improved {
+  /** The line the program-improvement script printed, or -. */
   line: string;
 }
 
@@ -98,8 +104,12 @@ export default async function afterMerge({ pr, release, line }: Input) {
    * the merge. */
   const promoted: Promoted = await promoteService(pr=pr);
 
+  /** What did the program-improvement start print? Last, after the promotion,
+   * so it never delays any step above. A failure never undoes the merge. */
+  const improved: Improved = await improveProgram(pr=pr);
+
   return `Return: merged ${pr}. Release step answered ${release}. Ticket
     status: ${ticket.status}. ${released.summary} Production promotion
     result: ${promoted.result}. A blocked promotion is reported, never undone.
-    Say so in your result.`;
+    Program improvement: ${improved.line}. Say so in your result.`;
 }

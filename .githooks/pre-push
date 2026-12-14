@@ -43,5 +43,7 @@ scripts/retry-transient.sh scripts/test-open-points-rule.sh || exit 1
 scripts/retry-transient.sh scripts/test-verify-release.sh || exit 1
 scripts/retry-transient.sh scripts/test-is-language-repo.sh || exit 1
 scripts/retry-transient.sh scripts/test-has-cargo.sh || exit 1
+scripts/retry-transient.sh scripts/test-improve-program.sh || exit 1
+scripts/retry-transient.sh scripts/sabotage-improve-program.sh || exit 1
 scripts/retry-transient.sh scripts/test-promotion-target.sh
 exit $?

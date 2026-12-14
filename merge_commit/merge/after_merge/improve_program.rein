@@ -1,0 +1,28 @@
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+}
+
+interface Ran {
+  /** The line the script printed, copied verbatim, or -. */
+  line: string;
+}
+
+/**
+ * Start program-improvement on a merged pull request, detached, so the merge
+ * never waits for it. The script decides in code whether the repo is a Rein
+ * program and whether program-improvement is installed. Every skip is a
+ * normal answer, and a failure here never undoes the merge.
+ */
+export default async function improveProgram({ pr }: Input) {
+  /** What did the script print? Copy the line exactly. */
+  const run: Ran = await request(`Run these two lines, and nothing else,
+    from the folder where pr-merge is installed:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/improve-program.sh" "${pr}"
+    It prints one line. Copy it exactly as printed. Do not wait for the
+    started run, read its log, or retry it. Change nothing.`);
+
+  return `Return: program-improvement for ${pr}: ${run.line}.
+    The merge stands.`;
+}
