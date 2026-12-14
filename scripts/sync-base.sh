@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Make the PR branch hold the current head of its base before the merge, so a
 # change that landed in parallel (two new migrations with one version) meets
-# this PR's checks on a head that has it. The update itself is pr-handling's
-# update-branch.sh. Usage: sync-base.sh <pr-url | owner/repo#N>
+# this PR's checks on a head that has it. The rule: sync only on conflict.
+# pr-sync's needs-sync.sh decides first; update the branch only when it prints
+# sync (GitHub reports the branch dirty or behind). The update itself is
+# pr-handling's update-branch.sh. Usage: sync-base.sh <pr-url | owner/repo#N>
 # Prints one JSON line {"result": ..., "reason": ...}:
-#   up_to_date: the branch held the base head already; merge at its head.
+#   up_to_date: no sync needed (needs-sync.sh printed current), or the branch
+#     held the base head already; merge at its head.
 #   updated: the branch got the base head; its checks must run again.
 #   skipped: the branch cannot be updated (fork, long-lived head such as a
 #     promotion, no push right); merge at its head as before.
@@ -13,6 +16,7 @@
 set -uo pipefail
 
 pr_handling="$(readlink -f "${REIN_PR_HANDLING_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-handling}" 2>/dev/null || printf %s "${REIN_PR_HANDLING_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-handling}")"
+pr_sync="${REIN_PR_SYNC_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-sync}"
 if [[ ! -f "$pr_handling/scripts/update-branch.sh" ]]; then
   echo "sync-base.sh: pr-handling is not installed at $pr_handling" >&2
   exit 1
@@ -22,6 +26,18 @@ fi
 say() { jq -cn --arg r "$1" --arg w "$2" '{result: $r, reason: $w}'; }
 err="$(mktemp)" || exit 1
 trap 'rm -f "$err"' EXIT
+sync_state="$(bash "$pr_sync/scripts/needs-sync.sh" "$1" 2>"$err")"
+sync_status=$?
+cat "$err" >&2
+if [[ $sync_status -ne 0 ]]; then
+  say blocked "needs-sync.sh failed: $(tr '\n' ' ' <"$err")"
+  exit 0
+fi
+case "$sync_state" in
+  current) say up_to_date "-"; exit 0 ;;
+  sync) ;;
+  *) say blocked "needs-sync.sh answered: $sync_state"; exit 0 ;;
+esac
 word="$(bash "$pr_handling/scripts/update-branch.sh" "$1" 2>"$err")"
 status=$?
 cat "$err" >&2
