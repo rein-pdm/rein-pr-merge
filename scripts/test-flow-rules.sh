@@ -83,7 +83,8 @@ expect "open points go to issue-creation for one follow-up issue" \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" \
-  --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO"
+  --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" \
+  --answer "$GI/create_issue.issue>@issue-creation/main.gap=false"
 # A review point about the PR's own title or body is fixed on the PR with
 # gh api PATCH, never tracked as an issue: after the merge the text is history.
 # never <name> <text it must not hold> <text it must hold> <rein step args>
@@ -634,7 +635,8 @@ expect "no Jira project in the history or README goes to the issues check" \
 expect "open points go to issue-creation, which searches the project" \
   "\"key\":\"$CT.issue>@issue-creation/track_follow_ups/jira.search\"" \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
-  --answer "$HIST_GD" --answer "$POINTS_ON"
+  --answer "$HIST_GD" --answer "$POINTS_ON" \
+  --answer "$CT.issue>@issue-creation/main.gap=false"
 expect "an existing ticket of the project takes the points" \
   'on the Jira ticket GD-9' --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$POINTS_ON" \
