@@ -57,7 +57,7 @@ checks="$({
   jq -r '.check_runs[]? | "- \(.name): \(.conclusion // .status)"' <<<"$runs"
   jq -r '.statuses[]? | "- \(.context): \(.state)"' <<<"$status"
 })"
-[[ -n "$checks" ]] || checks="no CI; local gate"
+[[ -n "$checks" ]] || checks="no CI"
 
 # The counted agent review: the verdict rules of rein-pr-handling scripts/pr-state.sh.
 # A COMMENTED review by the authenticated login with a verdict: the one at the
