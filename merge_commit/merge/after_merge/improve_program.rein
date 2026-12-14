@@ -19,7 +19,7 @@ export default async function improveProgram({ pr }: Input) {
   const run: Ran = await request(`Run these two lines, and nothing else,
     from the folder where pr-merge is installed:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
-      bash "$P/scripts/improve-program.sh" "${pr}"
+      bash "$P/scripts/improve_program/improve-program.sh" "${pr}"
     It prints one line. Copy it exactly as printed. Do not wait for the
     started run, read its log, or retry it. Change nothing.`);
 
