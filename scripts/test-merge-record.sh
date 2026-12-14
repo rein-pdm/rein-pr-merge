@@ -99,7 +99,7 @@ out=$(record)
 [ "$(printf '%s\n' "$out" | head -n1)" = "🤖 Merge record" ] &&
   echo "ok   the body starts with the marker" ||
   { echo "FAIL the body does not start with the marker"; fail=1; }
-has "no CI says local gate" 'no CI; local gate'
+has "no CI says no CI" 'no CI'
 has "no reviews says none" '- none'
 has "no agent review says none counted" 'Agent review: none counted'
 has "no why file still prints" '(the agent gave no reasons)'

@@ -18,8 +18,8 @@ interface Bump {
 
 /**
  * Patch-bump the version of a PR that does not raise it, then merge the bump
- * commit. The bump-only commit needs no new review and no new full local gate:
- * it changes only the version line. A blocked bump releases the claim and
+ * commit. The bump-only commit needs no new review: it changes only the
+ * version line, and CI checks it. A blocked bump releases the claim and
  * skips the PR.
  */
 export default async function bumpThenMerge({ pr, sha }: Input) {
