@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Merge a PR only at the commit that passed its checks.
 # Usage: merge-gated.sh <pr-url | owner/repo#N> <sha> [--squash|--merge|--rebase]
-# <sha> is the head commit that passed: the CI checks, or, in a repo with no
-# CI, the local checks of claim/sync/merge/check_locally. The merge is pinned
+# <sha> is the head commit that passed its CI checks. The merge is pinned
 # to it, so GitHub refuses the merge if the head moved. A CI repo must also
 # have all its checks passing (gh pr checks). The branch is kept: after the
 # merge, scripts/delete-merged-branch.sh points child PRs at the default branch
