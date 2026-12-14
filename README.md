@@ -24,6 +24,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 
 ## Flow
 
+- A pull request in `fideslayer/.centy` whose changed files are all Centy records (`epics/`, `issues/`, `docs/`, `comments/`, `user_stories/`, `templates/`, `archived/`, `links/`, or `config.json`, `organization.json`, `.centy-manifest.json`) needs no review and no approval. `scripts/centy-only.sh` prints `centy-only` for it, and the author gate sends it straight to the merge commit step (`author_gate.rein`). Any other file, or any other repository, prints `normal` and takes the usual path.
 - A stacked pull request, whose base branch is the head branch of another open pull request, or of a merged one that is not the default branch, is never merged into its parent branch. It is skipped, and waits for the parent.
 - The title and body are fixed first when they do not match the final diff (`edit_pr_text.rein`).
 - Each open review point is tracked in the pull request's tracker (`track_points.rein`):
