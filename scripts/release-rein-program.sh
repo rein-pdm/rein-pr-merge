@@ -703,14 +703,15 @@ fi
 if [[ "$kind" == rein ]]; then
   programs_dir="${REIN_PROGRAMS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rein/programs/npm/node_modules}"
   manifest="$programs_dir/../package.json"
-  want_pin="github:$repo#$tag"
+  # pnpm writes the pin as github:o/r#tag or as git+https://github.com/o/r.git#tag.
+  pin_ok() { [[ "$1" == "github:$repo#$tag" || "$1" == "git+https://github.com/$repo.git#$tag" || "$1" == "git+https://github.com/$repo#$tag" ]]; }
   pin="$(manifest_pin "$manifest")"
-  if [[ "$pin" != "$want_pin" ]]; then
+  if ! pin_ok "$pin"; then
     sleep "${RELEASE_REREAD_SECONDS:-3}"
     pin="$(manifest_pin "$manifest")"
   fi
-  if [[ "$pin" != "$want_pin" ]]; then
-    shown="${pin#github:$repo#}"
+  if ! pin_ok "$pin"; then
+    shown="${pin##*#}"
     echo "failed: tag $tag created; manifest pin for $pkg_name is ${shown:-none}, not $tag"
     exit 1
   fi
