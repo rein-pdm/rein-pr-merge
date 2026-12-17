@@ -516,7 +516,7 @@ never "a Jira route with no open point creates no ticket" '@issue-creation' \
 UNSEARCHED_HIST="$P.history={\"searched\":false,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
 UNREAD_README="$P.readme={\"read\":false,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
 NOKEY_HIST="$P.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"three_or_more\"}"
-expect "a failed merged-PR history read ends skipped, no route" \
+expect "a failed merged-PR history read asks for a retry, no route" \
   'Retry the failed history read' --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST"
 never "a failed history read never reads the README or opens a ticket" \

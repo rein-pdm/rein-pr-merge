@@ -59,7 +59,8 @@ export default async function project({ pr }: Input) {
     --state merged -L 10 --json title,headRefName,body and fill each field.`);
 
   if (!history.searched) {
-    return `Retry the failed history read of ${pr}; do not skip it.`;
+    return `Retry the failed history read of ${pr}. Run gh pr list -R
+      <owner>/<repo> --state merged -L 10 again; print its error text.`;
   }
 
   if (history.count === "three_or_more" && history.known) {
