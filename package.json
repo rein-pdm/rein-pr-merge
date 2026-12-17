@@ -2,6 +2,9 @@
   "name": "pr-merge",
   "version": "0.31.18",
   "description": "Merge one ready pull request at the commit that passed its checks.",
+  "scripts": {
+    "prepare": "sh scripts/setup-hooks.sh"
+  },
   "license": "MIT",
   "private": true,
   "repository": "github:tupe12334/rein-pr-merge",
