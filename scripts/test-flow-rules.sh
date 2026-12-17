@@ -12,10 +12,10 @@ T=track_points.own
 OWN_NONE="$T={\"jira_linked\":false,\"jira_key\":\"-\",\"known\":false}"
 OWN_JIRA="$T={\"jira_linked\":true,\"jira_key\":\"PR-1\",\"known\":true}"
 HIST_NONE="track_points/project.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
-README_NONE="track_points/project.readme={\"read\":true,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
-ISSUES_ON="track_points/project.tracker={\"github_issues\":true,\"checked\":true}"
-NO_ISSUES="track_points/project.tracker={\"github_issues\":false,\"checked\":true}"
-UNREADABLE="track_points/project.tracker={\"github_issues\":false,\"checked\":false}"
+README_NONE="track_points/project/route_history.readme={\"read\":true,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
+ISSUES_ON="track_points/project/route_history.tracker={\"github_issues\":true,\"checked\":true}"
+NO_ISSUES="track_points/project/route_history.tracker={\"github_issues\":false,\"checked\":true}"
+UNREADABLE="track_points/project/route_history.tracker={\"github_issues\":false,\"checked\":false}"
 GI=track_points/project/github_issue
 GI_CHECK="$GI.check={\"read\":true,\"open\":true}"
 GI_POINTS="$GI.points={\"place\":\"owner/repo\",\"body\":\"- L1 a.ts:1 link\"}"
@@ -445,7 +445,7 @@ P=track_points/project
 CT=$P/create_ticket
 HIST_GD="$P.history={\"searched\":true,\"known\":true,\"key\":\"GD\",\"count\":\"three_or_more\"}"
 HIST_TWO="$P.history={\"searched\":true,\"known\":true,\"key\":\"GD\",\"count\":\"one_or_two\"}"
-README_GD="$P.readme={\"read\":true,\"names_jira\":true,\"key\":\"GD\",\"known\":true}"
+README_GD="$P/route_history.readme={\"read\":true,\"names_jira\":true,\"key\":\"GD\",\"known\":true}"
 POINTS_ON="$CT.points={\"open\":true,\"body\":\"- L1 a.ts:1 link\"}"
 POINTS_OFF="$CT.points={\"open\":false,\"body\":\"-\"}"
 EXISTS="$CT.issue={\"created\":false,\"reused\":true,\"key\":\"GD-9\",\"url\":\"https://x/GD-9\"}"
@@ -461,17 +461,17 @@ expect "three of the last 10 with one project reads the points first" \
   "\"key\":\"$CT.points\"" --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_GD"
 never "three of the last 10 never reads the README" \
-  '"key":"track_points/project.readme"' "\"key\":\"$CT.points\"" \
+  '"key":"track_points/project/route_history.readme"' "\"key\":\"$CT.points\"" \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
   --answer "$HIST_GD"
 expect "fewer than three of the last 10 asks the README" \
-  '"key":"track_points/project.readme"' --entry track_points \
+  '"key":"track_points/project/route_history.readme"' --entry track_points \
   --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_TWO"
 expect "a README that names a Jira project reads the points first" \
   "\"key\":\"$CT.points\"" --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_GD"
 expect "no Jira project in the history or README goes to the issues check" \
-  '"key":"track_points/project.tracker"' --entry track_points \
+  '"key":"track_points/project/route_history.tracker"' --entry track_points \
   --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_NONE" \
   --answer "$README_NONE"
 expect "open points go to issue-creation, which searches the project" \
@@ -514,25 +514,35 @@ never "a Jira route with no open point creates no ticket" '@issue-creation' \
 # Failed reads and missing keys never route a pull request to a tracker: each
 # ends skipped and not merged, and the walk never reaches the next route.
 UNSEARCHED_HIST="$P.history={\"searched\":false,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
-UNREAD_README="$P.readme={\"read\":false,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
+UNSEARCHED_AGAIN="$P.again={\"searched\":false,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
+UNREAD_README="$P/route_history.readme={\"read\":false,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
 NOKEY_HIST="$P.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"three_or_more\"}"
-expect "a failed merged-PR history read ends skipped, no route" \
-  'its history could not be read' --entry track_points --answer "$NOT_ASKED" \
+expect "a failed history read is retried, then asks the agent for the retry" \
+  'Retry the failed read' --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST"
-never "a failed history read never reads the README or opens a ticket" \
-  '"key":"track_points/project.readme"' 'its history could not be read' \
+AGAIN_NONE="$P.again={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
+expect "a history read that succeeds on the retry goes on to the README" \
+  '"key":"track_points/project/route_history.readme"' --entry track_points \
+  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST" \
+  --answer "$AGAIN_NONE"
+expect "a failed history read twice ends skipped, no route" \
+  'its history could not be read after a retry' --entry track_points \
+  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST" \
+  --answer "$UNSEARCHED_AGAIN"
+never "a failed history read twice never reads the README or opens a ticket" \
+  '"key":"track_points/project/route_history.readme"' 'its history could not be read after a retry' \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
-  --answer "$UNSEARCHED_HIST"
+  --answer "$UNSEARCHED_HIST" --answer "$UNSEARCHED_AGAIN"
 expect "a failed README read ends skipped, no route" \
   'its README could not be read' --entry track_points \
   --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_NONE" \
   --answer "$UNREAD_README"
 never "a failed README read never reaches the issues check" \
-  '"key":"track_points/project.tracker"' 'could not be read' \
+  '"key":"track_points/project/route_history.tracker"' 'could not be read' \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
   --answer "$HIST_NONE" --answer "$UNREAD_README"
 never "a history key of - never opens a ticket, it falls through to the README" \
-  "\"key\":\"$CT.points\"" '"key":"track_points/project.readme"' \
+  "\"key\":\"$CT.points\"" '"key":"track_points/project/route_history.readme"' \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
   --answer "$NOKEY_HIST"
 
@@ -554,9 +564,9 @@ expect "a missing CONTRIBUTING (404) is absent content, not an error" \
 
 # A key named only in passing in the README (a changelog line, an example, one
 # ticket link) is not a Jira project: the repo still goes to its GitHub issues.
-README_PASS="$P.readme={\"read\":true,\"names_jira\":false,\"key\":\"GD\",\"known\":true}"
+README_PASS="$P/route_history.readme={\"read\":true,\"names_jira\":false,\"key\":\"GD\",\"known\":true}"
 expect "a README key named in passing goes to the GitHub issues check" \
-  '"key":"track_points/project.tracker"' --entry track_points \
+  '"key":"track_points/project/route_history.tracker"' --entry track_points \
   --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_NONE" \
   --answer "$README_PASS"
 expect "the README rule says a passing key is no" 'A key in passing' \

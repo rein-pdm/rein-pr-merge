@@ -1,0 +1,74 @@
+import { createTicket } from "./create_ticket";
+import { githubIssue } from "./github_issue";
+import { noTracker } from "./no_tracker";
+import { skipProject } from "./skip";
+
+interface Input {
+  /** The link of the pull request to merge, with no Jira key in it. */
+  pr: string;
+  /** The Jira project most recent merged pull requests use, or -. */
+  key: string;
+  /** Is key a Jira project key, not -? */
+  known: boolean;
+  /** How many of those pull requests carry the key: a count word. */
+  count: "none" | "one_or_two" | "three_or_more";
+}
+
+interface Readme {
+  /** Did each gh api read print content, or report 404 for a file that is
+   * absent (CONTRIBUTING often is)? A read that fails any other way is no. */
+  read: boolean;
+  /** Do they state that the project's work or issues are tracked in Jira?
+   * Yes only for a line such as "Issues are tracked in Jira project GD", a
+   * Jira board or project link, or a step that asks for a Jira key in branch
+   * names or titles. A key in passing (a changelog line, an example, one
+   * ticket link) is no. A 404 for a missing file is absent content. */
+  names_jira: boolean;
+  /** That Jira project key, such as GD, or -. */
+  key: string;
+  /** Is key a Jira project key, not -? */
+  known: boolean;
+}
+
+interface Tracker {
+  /** Does the repository have GitHub issues on? */
+  github_issues: boolean;
+  /** Did the gh api call print true or false, with no error? */
+  checked: boolean;
+}
+
+/**
+ * Route a pull request whose history was read: one Jira ticket, the README,
+ * or a GitHub issue, else no tracker.
+ */
+export default async function routeHistory({ pr, key, known, count }: Input) {
+  if (count === "three_or_more" && known) {
+    return createTicket(pr=pr, project=key);
+  }
+
+  /** Do the README or CONTRIBUTING of the repo track work in Jira? */
+  const readme: Readme = await request(`Read the README and CONTRIBUTING of
+    ${pr} with gh api, decode each, and fill each field.`);
+
+  if (!readme.read) {
+    return skipProject(pr=pr, reason=`its README could not be read`);
+  }
+
+  if (readme.names_jira && readme.known) {
+    return createTicket(pr=pr, project=readme.key);
+  }
+
+  /** Does the repo have GitHub issues on? */
+  const tracker: Tracker = await request(`Run
+    gh api repos/<owner>/<repo> --jq .has_issues and fill each field.`);
+
+  if (!tracker.checked) {
+    return skipProject(pr=pr, reason=`GitHub issues setting unreadable`);
+  }
+
+  if (tracker.github_issues) {
+    return githubIssue(pr=pr);
+  }
+
+  return noTracker(pr=pr);
+}
