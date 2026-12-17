@@ -1,5 +1,5 @@
 #!/bin/sh
-# Offline checks of scripts/merge-gated.sh: the one retry of the merge call and
+# Offline checks of scripts/merge-gated.sh: the retries of the merge call and
 # the merged check after a 5xx. A stub gh on PATH answers from MODE, VIEW_STATE
 # and VIEW_HEAD; fake has-ci and squash-message scripts sit beside a copy of
 # the merge script, so no GitHub call is made.
@@ -53,6 +53,8 @@ case "$*" in
     echo $n >"$FAKE_DIR/calls"
     case "$MODE" in
       flaky) [ $n -eq 1 ] && { echo "HTTP 401: Requires authentication" >&2; exit 1; } ;;
+      graphql) [ $n -le 2 ] && { echo "GraphQL: Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug. (mergePullRequest)" >&2; exit 1; } ;;
+      basemoved) [ $n -eq 1 ] && { echo "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)" >&2; exit 1; } ;;
       server) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;;
       mixed)
         if [ $n -eq 1 ]; then echo "HTTP 502: Bad Gateway" >&2
@@ -65,6 +67,9 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/bin/gh"
+# The retries wait 2 and 4 seconds; the tests do not.
+printf '#!/bin/sh\necho "$1" >>"$FAKE_DIR/sleeps"\n' >"$tmp/bin/sleep"
+chmod +x "$tmp/bin/sleep"
 
 SHA=0123456789abcdef0123456789abcdef01234567
 OTHER=ffffffffffffffffffffffffffffffffffffffff
@@ -74,7 +79,7 @@ method= # set to --merge or --rebase for one run; empty is the default squash
 run() { # run MODE [VAR=value ...]: one merge attempt, its output in out
   mode=$1
   shift
-  rm -f "$tmp/calls" "$tmp/args" "$tmp/views" "$tmp/puts" "$tmp/synced" "$tmp/subject" "$tmp/body"
+  rm -f "$tmp/sleeps" "$tmp/calls" "$tmp/args" "$tmp/views" "$tmp/puts" "$tmp/synced" "$tmp/subject" "$tmp/body"
   rm -rf "$tmp/t" && mkdir "$tmp/t"
   out=$(env -u CLAUDE_SESSION_ID -u PR_MERGE_SESSION PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" \
     SHA=$SHA NEW=$NEW MODE="$mode" TMPDIR="$tmp/t" "$@" \
@@ -97,7 +102,14 @@ check() { # check NAME WANT_TEXT WANT_CALLS: WANT_TEXT starts the last output li
 }
 
 run flaky;   check "a 401 is retried once, then it merges" merged 2
-run server;  check "a 502 is retried once, then it is refused" refused 2
+run server;  check "a 502 is tried 3 times, then it is refused" refused 3
+if [ "$(tr '\n' ' ' <"$tmp/sleeps")" = "2 4 " ]; then
+  echo "ok   the retries wait 2, then 4 seconds"
+else
+  echo "FAIL the retries wait: $(tr '\n' ' ' <"$tmp/sleeps")"; fail=1
+fi
+run graphql; check "a GraphQL query error twice, then it merges" merged 3
+run basemoved; check "a GraphQL base-moved error is retried, then it merges" merged 2
 run refused; check "a GitHub refusal is not retried" refused 1
 if [ -e "$tmp/views" ]; then
   echo "FAIL a GitHub refusal reads the PR state"; fail=1
@@ -105,20 +117,20 @@ else
   echo "ok   a GitHub refusal reads no PR state"
 fi
 run server VIEW_STATE=MERGED
-check "a 502, then the PR merged at the pinned head, reports merged" merged 2
+check "a 502, then the PR merged at the pinned head, reports merged" merged 3
 run server VIEW_STATE=MERGED VIEW_HEAD=$OTHER
-check "a 502, then the PR merged at another head, is refused" refused 2
+check "a 502, then the PR merged at another head, is refused" refused 3
 run mixed VIEW_STATE=MERGED
 check "a 502, then 405 already merged, with the PR merged at the pin, reports merged" merged 2
 run mixed VIEW_STATE=MERGED VIEW_HEAD=$OTHER
 check "a 502, then 405 already merged, with the PR merged at another head, is refused" refused 2
 run server VIEW_FAIL=1
-check "a 502, then the PR cannot be read, is unknown, not refused" unknown 2
+check "a 502, then the PR cannot be read, is unknown, not refused" unknown 3
 pins=$(grep -c -- "--match-head-commit $SHA" "$tmp/args")
-if [ "$pins" = 2 ]; then
-  echo "ok   the merge and its retry both keep the head pin"
+if [ "$pins" = 3 ]; then
+  echo "ok   the merge and its retries all keep the head pin"
 else
-  echo "FAIL the head pin is on $pins of 2 merge calls"; fail=1
+  echo "FAIL the head pin is on $pins of 3 merge calls"; fail=1
 fi
 # The base check: only the default branch takes the merge.
 run none BASE=feat/parent
