@@ -132,7 +132,11 @@ if [ "$FAKE_INSTALL" = settle ]; then echo "${ver#v}" >"$LOG.pending"; rm -f "$L
 # The install writes the manifest pin of the program, unless FAKE_PIN=stale leaves it.
 # The spec is name@github:..., and the pin keeps only the github: part, as pnpm does.
 pname=$(printf '%s' "$FAKE_PKG" | sed 's/.*"name":"\([^"]*\)".*/\1/')
-[ "$FAKE_PIN" = stale ] || printf '{"dependencies":{"%s":"%s"}}\n' "$pname" "github:${3#*github:}" >"$REIN_PROGRAMS_DIR/../package.json"
+# FAKE_PIN=git writes the git+https://github.com/o/r.git#tag form instead.
+spec=${3#*github:}
+pin="github:$spec"
+[ "$FAKE_PIN" = git ] && pin="git+https://github.com/${spec%%#*}.git#${spec##*#}"
+[ "$FAKE_PIN" = stale ] || printf '{"dependencies":{"%s":"%s"}}\n' "$pname" "$pin" >"$REIN_PROGRAMS_DIR/../package.json"
 echo "installed"
 STUB
 # The stub cargo lists its last install as "<crate> <tag>:", as cargo does.
@@ -446,6 +450,9 @@ programs="$tmp/pin/node_modules" check "an install that leaves the manifest pin 
 lacks "a stale manifest pin prints no installed line" 'installed: '
 lacks "a stale manifest pin prints no released line" 'released: '
 installs "a stale manifest pin runs the install once" 1
+# pnpm may write the pin as git+https://github.com/o/r.git#tag: it still names the tag.
+check "a git+https manifest pin that names the tag is released" 'released: v0.15.0' 0 "$PR" \
+  FAKE_PIN=git FAKE_INSTALLED=0.7.0
 
 check "a regex-style list tag pattern is released" 'released: v0.1.6' 0 "$PR" \
   FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
