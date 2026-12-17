@@ -51,7 +51,7 @@ interface Tracker {
  * its recent merged pull requests or its README name a Jira project: then one
  * Jira ticket is created for the pull request. Otherwise a repository with
  * GitHub issues on gets one follow-up issue, and any other tracks no point.
- * A read that failed never routes the points: the pull request is skipped.
+ * A read that failed never routes the points: the agent retries that read.
  */
 export default async function project({ pr }: Input) {
   /** Which Jira project do the last 10 merged pull requests use? */
@@ -59,7 +59,7 @@ export default async function project({ pr }: Input) {
     --state merged -L 10 --json title,headRefName,body and fill each field.`);
 
   if (!history.searched) {
-    return skipProject(pr=pr, reason=`its history could not be read`);
+    return `Retry the failed history read of ${pr}; do not skip it.`;
   }
 
   if (history.count === "three_or_more" && history.known) {

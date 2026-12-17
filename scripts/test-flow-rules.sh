@@ -517,10 +517,10 @@ UNSEARCHED_HIST="$P.history={\"searched\":false,\"known\":false,\"key\":\"-\",\"
 UNREAD_README="$P.readme={\"read\":false,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
 NOKEY_HIST="$P.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"three_or_more\"}"
 expect "a failed merged-PR history read ends skipped, no route" \
-  'its history could not be read' --entry track_points --answer "$NOT_ASKED" \
+  'Retry the failed history read' --entry track_points --answer "$NOT_ASKED" \
   --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST"
 never "a failed history read never reads the README or opens a ticket" \
-  '"key":"track_points/project.readme"' 'its history could not be read' \
+  '"key":"track_points/project.readme"' 'Retry the failed history read' \
   --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
   --answer "$UNSEARCHED_HIST"
 expect "a failed README read ends skipped, no route" \
