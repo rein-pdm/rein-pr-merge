@@ -1098,4 +1098,11 @@ expect "a refused merge ends with the typed word refused" '"instruction":"refuse
   --answer "$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}" \
   --answer "$M.merge_after=false" --answer "$MO/not_merged.released=false"
 
+# A bump whose commit must run its checks first ends waiting: no merge command.
+BUMP_WAIT="merge_commit/merge/merge_checked/bump_then_merge.bump={\"result\":\"bumped_wait\",\"sha\":\"$SHA\",\"reason\":\"-\"}"
+never "a bumped_wait answer waits for its checks and merges nothing" 'merge-gated.sh' \
+  'waiting PR: the version bump commit' \
+  --entry $M --answer "$SYNC_OK" --answer "$BUMP_WAIT" --answer "$M.checked={\"sha\":\"$SHA\"}" \
+  --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
+
 exit $fail

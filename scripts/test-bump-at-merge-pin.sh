@@ -60,12 +60,14 @@ if grep -q 'git/refs/heads/feat' "$tmp/log" && grep -q 'force=false' "$tmp/log";
 out=$(run "$tmp/nopin.md")
 case "$out" in *'"result":"bumped"'*) ;; *) echo "FAIL a README with no pin still bumps: $out"; fail=1 ;; esac
 if grep -q '"path": "README.md"' "$tmp/log.tree"; then echo "FAIL a README with no pin is not in the tree"; fail=1; else echo "ok   a README with no pin is left out of the tree"; fi
-# A repo with CI answers none before the edit, even when the version is not on
-# a line of its own, so the edit cannot block its merge.
+# A repo with CI gets the bump commit too, and answers bumped_wait.
+out=$(FAKE_CI=true run "$tmp/nopin.md")
+case "$out" in *'"result":"bumped_wait"'*'"sha":"commit1"'*) echo "ok   a repo with CI answers bumped_wait with the bump commit";; *) echo "FAIL a repo with CI answers bumped_wait: $out"; fail=1;; esac
+# A version not on a line of its own stays blocked, with or without CI, before any write call.
 printf '{"name": "r", "version": "0.70.53"}\n' >"$tmp/oneline.json"
 out=$(FAKE_CI=true run "$tmp/nopin.md" "$tmp/oneline.json")
-case "$out" in *'"result":"none"'*) echo "ok   a repo with CI answers none before the edit";; *) echo "FAIL a repo with CI answers none: $out"; fail=1;; esac
-if grep -qE 'git/(trees|commits|refs)' "$tmp/log"; then echo "FAIL a repo with CI makes a write call"; fail=1; else echo "ok   a repo with CI makes no write call"; fi
+case "$out" in *'"result":"blocked"'*'no version line'*) echo "ok   a repo with CI and no version line stays blocked";; *) echo "FAIL a repo with CI and no version line: $out"; fail=1;; esac
+if grep -qE 'git/(trees|commits|refs)' "$tmp/log"; then echo "FAIL a repo with CI and no version line makes a write call"; fail=1; else echo "ok   a repo with CI and no version line makes no write call"; fi
 # Without CI, a version not on a line of its own stays blocked (Jev, #200).
 out=$(run "$tmp/nopin.md" "$tmp/oneline.json")
 case "$out" in *'"result":"blocked"'*'no version line'*) echo "ok   no CI and no version line stays blocked";; *) echo "FAIL no CI and no version line: $out"; fail=1;; esac
