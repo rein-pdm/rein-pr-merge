@@ -11,12 +11,14 @@
 # Rule mode prints one line: none when the head is greater than the base, else
 # bump <X.Y.Z> with the base patch plus one. Versions must be plain X.Y.Z.
 # PR mode prints one JSON line {"result": ..., "reason": ...} or, when bumped,
-# {"result": "bumped", "sha": ..., "reason": "-"}:
+# {"result": "bumped" | "bumped_wait", "sha": ..., "reason": "-"}:
 #   none: the head has no package.json, or the rule says none.
 #   bumped: the version line of the bumped tree got the new version; sha is its commit.
 #     A commit based on the checked head changes only that version line and the README
 #     pin line. A merge-mode bump, with two parents, fails that check: merge-record.sh
 #     then names it unreviewed. merge-record.sh checks the files by content.
+#   bumped_wait: the same bump in a repo with CI; the new head must pass its checks
+#     before it merges, so the caller merges nothing now.
 #   blocked: the PR is not open, the head moved, the base moved, a read or the commit failed, or the
 #   base conflicts with the head; do not merge.
 # The base tip is read once and used for the whole run. The head moves only by a
@@ -115,11 +117,12 @@ if [[ "$decision" == none ]]; then
 fi
 new_ver="${decision#bump }"
 
-# A repo with CI keeps its merge as before: a bump commit would wait for its checks.
+# A repo with CI gets the bump commit too, and answers bumped_wait: the new head
+# must pass its checks before it merges.
 ci="$(bash "$(dirname "$0")/has-ci.sh" "$url" 2>"$tmp/err")"
 case "$ci" in
-  true) say none "-"; exit 0 ;;
-  false) ;;
+  true) bumped_word=bumped_wait ;;
+  false) bumped_word=bumped ;;
   *) fail "cannot tell whether the repo has CI" ;;
 esac
 
@@ -249,4 +252,4 @@ if [[ "$parents" != "$want" ]]; then
   say blocked "the bump commit $commit has the wrong parents"
   exit 0
 fi
-jq -cn --arg s "$commit" '{result: "bumped", sha: $s, reason: "-"}'
+jq -cn --arg r "$bumped_word" --arg s "$commit" '{result: $r, sha: $s, reason: "-"}'

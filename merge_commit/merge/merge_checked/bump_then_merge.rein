@@ -8,8 +8,8 @@ interface Input {
 }
 
 interface Bump {
-  /** The result word of bump-at-merge.sh: none, bumped or blocked. */
-  result: "none" | "bumped" | "blocked";
+  /** The result of bump-at-merge.sh: none, bumped, bumped_wait or blocked. */
+  result: "none" | "bumped" | "bumped_wait" | "blocked";
   /** The sha of the bump commit when bumped, or `-`. */
   sha: string;
   /** The reason of bump-at-merge.sh, or `-`. */
@@ -40,6 +40,13 @@ export default async function bumpThenMerge({ pr, sha }: Input) {
 
   if (bump.result === "bumped") {
     return mergeOnce(pr=pr, sha=bump.sha);
+  }
+
+  if (bump.result === "bumped_wait") {
+    return `waiting ${pr}: the version bump commit ${bump.sha} runs its
+    checks. Merge nothing now. Release your claim on ${pr}: post a comment,
+    🤖 Released by <your session id or name>. A later run merges it once
+    the new head passed its checks.`;
   }
 
   return mergeOnce(pr=pr, sha=sha);
