@@ -833,6 +833,18 @@ check "an installed dir with no check-callers.sh fails as missing" \
   'failed: check-callers.sh is missing at' 1 "$PR" REIN_PR_MERGE_DIR="$tmp/nocall/pm"
 lacks "a missing installed check-callers.sh prints no released line" 'released: '
 
+# rein off PATH is found in $HOME/.cargo/bin; with none there, no tag is made.
+mkdir -p "$tmp/home/.cargo/bin" "$tmp/norein"
+ln -s "$tmp/bin/gh" "$tmp/bin/git" "$tmp/norein/"
+mv "$tmp/bin/rein" "$tmp/home/.cargo/bin/rein"
+nopath="$tmp/norein:$(dirname "$(command -v node)"):/usr/bin:/bin"
+check "rein off PATH is found in cargo bin" 'released: v0.15.0' 0 "$PR" \
+  PATH="$nopath" HOME="$tmp/home"
+rm "$tmp/home/.cargo/bin/rein"
+check "no rein anywhere fails" 'failed: rein not found' 1 "$PR" \
+  PATH="$nopath" HOME="$tmp/home"
+lacks "no rein makes no tag" 'tagged: '
+
 if [ "$fail" = 0 ]; then
   echo "all release checks passed"
 else
