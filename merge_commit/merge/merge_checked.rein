@@ -56,8 +56,7 @@ export default async function mergeChecked({ pr }: Input) {
 
   /** The commit to merge. */
   const checked: Checked = await request(`Name the head commit of ${pr}
-    that passed its checks: its CI checks, or, in a repository with no CI,
-    the local checks that you ran on it in this session.`);
+    that passed its CI checks.`);
 
   return bumpThenMerge(pr=pr, sha=checked.sha);
 }

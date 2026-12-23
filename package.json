@@ -1,6 +1,6 @@
 {
   "name": "pr-merge",
-  "version": "0.31.11",
+  "version": "0.31.26",
   "description": "Merge one ready pull request at the commit that passed its checks.",
   "license": "MIT",
   "private": true,
@@ -10,6 +10,9 @@
     "github",
     "pull-requests"
   ],
+  "scripts": {
+    "prepare": "sh scripts/setup-hooks.sh"
+  },
   "files": [
     "**/*.rein",
     "scripts/",
@@ -17,13 +20,15 @@
     "rein.json"
   ],
   "peerDependencies": {
+    "after-merge": "*",
     "code-freeze": "*",
     "issue-creation": ">=0.2.0",
     "pr-handling": "*",
+    "pr-sync": ">=0.7.7",
     "post-release": "*",
     "production-promotion": "*"
   },
   "engines": {
-    "rein": "^0.1.4"
+    "rein": "^0.1.39"
   }
 }
