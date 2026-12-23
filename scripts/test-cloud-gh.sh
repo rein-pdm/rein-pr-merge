@@ -11,7 +11,7 @@ failed=0
 
 cat >"$FAKE_DIR/gh" <<'FAKE'
 #!/usr/bin/env bash
-if [[ "$1" != api ]]; then
+if [[ "$1" != api || "${2:-}" == graphql ]]; then
   [[ -z "${FAKE_OK:-}" ]] || { echo real; exit 0; }
   echo "HTTP 403: GitHub GraphQL is not available from Claude Code sessions" >&2
   exit 1
