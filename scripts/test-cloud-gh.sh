@@ -94,6 +94,17 @@ cgh pr merge "$url" --squash --subject s --match-head-commit abc >/dev/null
 check "a pinned merge goes over REST" "$(cat "$tmp/log")" \
   "api -X PUT repos/o/r/pulls/7/merge -f merge_method=squash -f sha=abc -f commit_title=s"
 
+: >"$tmp/log"
+cgh pr comment "$url" --body hi >/dev/null
+check "a comment posts to the issue of the PR" \
+  "$(grep -c '^api repos/o/r/issues/7/comments -F body=@' "$tmp/log")" 1
+: >"$tmp/log"
+cgh pr comment "$url" >/dev/null
+check "a comment with no body fails" "$?" 1
+cgh pr list -R o/r --json number --search x --head f >/dev/null
+check "a search with a head filter fails" "$?" 1
+check "neither wrote anything" "$(cat "$tmp/log")" ""
+
 check "a working gh is left alone" "$(FAKE_OK=1 cgh pr view 7 -R o/r)" real
 
 [[ $failed -eq 0 ]] && echo "all cloud gh checks passed"

@@ -15,7 +15,8 @@ done
 
 case "${1:-} ${2:-}" in
   "pr view" | "pr checks" | "pr merge" | "pr update-branch" | "pr close" | \
-    "repo view" | "repo clone" | "issue list" | "issue create") ;;
+    "pr list" | "pr comment" | "pr diff" | "repo view" | "repo clone" | \
+    "issue list" | "issue create" | "issue comment") ;;
   *) exec "$real" "$@" ;;
 esac
 
@@ -35,7 +36,7 @@ fi
 cmd="$1 $2"
 shift 2
 target="" repo="" json="" jqx="" state=open limit=30 title="" subject=""
-body_file="" sha="" method=""
+body_file="" sha="" method="" body="" has_body="" head_b="" base_b="" search=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -R | --repo) repo="${2:-}"; shift ;;
@@ -45,7 +46,11 @@ while [[ $# -gt 0 ]]; do
     --limit) limit="${2:-}"; shift ;;
     --title) title="${2:-}"; shift ;;
     --subject) subject="${2:-}"; shift ;;
-    --body-file) body_file="${2:-}"; shift ;;
+    --body-file | -F) body_file="${2:-}"; shift ;;
+    --body | -b) body="${2:-}"; has_body=1; shift ;;
+    --head | -H) head_b="${2:-}"; shift ;;
+    --base | -B) base_b="${2:-}"; shift ;;
+    --search | -S) search="${2:-}"; shift ;;
     --match-head-commit) sha="${2:-}"; shift ;;
     --squash | --merge | --rebase) method="${1#--}" ;;
     -*) refused ;;
@@ -66,7 +71,7 @@ emit() {
 }
 
 number=""
-if [[ "$cmd" == pr\ * ]]; then
+if [[ "$cmd" == pr\ * && "$cmd" != "pr list" ]]; then
   if [[ "$target" =~ ^https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)/?$ ]]; then
     repo="${BASH_REMATCH[1]}"
     number="${BASH_REMATCH[2]}"
@@ -81,14 +86,37 @@ case "$cmd" in
   "pr view")
     [[ -n "$json" ]] || refused
     pull="$(api "repos/$repo/pulls/$number")" || exit 1
-    out="$(jq -c --arg fields "$json" '
-      {
+    want() { [[ ",$json," == *",$1,"* ]]; }
+    # many <path> <file>: every page of a list, one item a line.
+    many() { api --paginate "$1" --jq '.[]' >"$tmp/$2" || exit 1; }
+    : >"$tmp/comments" >"$tmp/reviews" >"$tmp/files" >"$tmp/runs" >"$tmp/statuses"
+    ! want comments || many "repos/$repo/issues/$number/comments?per_page=100" comments
+    if want reviews || want reviewDecision; then
+      many "repos/$repo/pulls/$number/reviews?per_page=100" reviews
+    fi
+    ! want files || many "repos/$repo/pulls/$number/files?per_page=100" files
+    if want statusCheckRollup; then
+      head="$(jq -r .head.sha <<<"$pull")"
+      api --paginate "repos/$repo/commits/$head/check-runs?per_page=100" \
+        --jq '.check_runs[]' >"$tmp/runs" || exit 1
+      many "repos/$repo/commits/$head/statuses?per_page=100" statuses
+    fi
+    out="$(jq -c --arg fields "$json" --slurpfile comments "$tmp/comments" \
+      --slurpfile reviews "$tmp/reviews" --slurpfile files "$tmp/files" \
+      --slurpfile runs "$tmp/runs" --slurpfile statuses "$tmp/statuses" '
+      def who: {login: (if .type == "Bot" then (.login | rtrimstr("[bot]")) else .login end)};
+      def up: if . == null then "" else ascii_upcase end;
+      (reduce ($reviews[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED"
+        or .state == "DISMISSED")) as $r ({}; .[$r.user.login] = $r.state) | [.[]]) as $verdicts
+      | {
         number, title,
         url: .html_url,
+        body: (.body // ""),
         state: (if .merged then "MERGED" else (.state | ascii_upcase) end),
         isDraft: .draft,
         headRefOid: .head.sha,
         headRefName: .head.ref,
+        baseRefOid: .base.sha,
         baseRefName: .base.ref,
         mergeStateStatus: ((.mergeable_state // "unknown") | ascii_upcase),
         mergeCommit: (if .merged then {oid: .merge_commit_sha} else null end),
@@ -97,13 +125,82 @@ case "$cmd" in
         isCrossRepository: (.head.repo.full_name != .base.repo.full_name),
         author: (if .user.type == "Bot"
           then {login: ("app/" + (.user.login | rtrimstr("[bot]"))), is_bot: true}
-          else {login: .user.login, is_bot: false} end)
+          else {login: .user.login, is_bot: false} end),
+        comments: [$comments[] | {author: (.user | who), body: (.body // ""),
+          createdAt: .created_at, url: .html_url,
+          authorAssociation: .author_association, isMinimized: false}],
+        reviews: [$reviews[] | {author: (.user | who), body: (.body // ""), state,
+          submittedAt: .submitted_at, commit: {oid: .commit_id},
+          authorAssociation: .author_association}],
+        reviewDecision: (if any($verdicts[]; . == "CHANGES_REQUESTED") then "CHANGES_REQUESTED"
+          elif any($verdicts[]; . == "APPROVED") then "APPROVED" else "" end),
+        files: [$files[] | {path: .filename, additions, deletions}],
+        statusCheckRollup: (
+          [$runs | group_by([.app.slug, .name])[] | max_by(.id)
+            | {__typename: "CheckRun", name, status: (.status | up),
+               conclusion: (.conclusion | up), detailsUrl: .details_url,
+               startedAt: .started_at, completedAt: .completed_at}]
+          + [$statuses | group_by(.context)[] | max_by(.id)
+            | {__typename: "StatusContext", context, state: (.state | up),
+               targetUrl: .target_url}])
       } as $all
       | ($fields | split(",")) as $want
       | if all($want[]; . as $f | $all | has($f))
         then reduce $want[] as $f ({}; .[$f] = $all[$f])
         else error("unsupported field") end' <<<"$pull")" || refused
     emit "$out"
+    ;;
+  "pr list")
+    [[ -n "$repo" && -n "$json" && "$limit" =~ ^[0-9]+$ ]] || refused
+    case "$state" in open | closed | merged | all) ;; *) refused ;; esac
+    if [[ -n "$search" ]]; then
+      [[ -z "$head_b$base_b" ]] || refused
+      q="repo:$repo is:pr $search"
+      case "$state" in open | closed) q+=" is:$state" ;; merged) q+=" is:merged" ;; esac
+      api --paginate -X GET search/issues -f "q=$q" -F per_page=100 \
+        --jq '.items[] | {number, title, body: (.body // ""), url: .html_url,
+          state: (if .pull_request.merged_at then "MERGED" else (.state | ascii_upcase) end),
+          closedAt: .closed_at, mergedAt: .pull_request.merged_at}' >"$tmp/list" || exit 1
+    else
+      rest="$state"
+      [[ "$state" != merged ]] || rest=closed
+      path="repos/$repo/pulls?state=$rest&per_page=100"
+      [[ -z "$base_b" ]] || path+="&base=$(jq -rn --arg v "$base_b" '$v|@uri')"
+      [[ -z "$head_b" ]] || path+="&head=$(jq -rn --arg v "${repo%%/*}:$head_b" '$v|@uri')"
+      api --paginate "$path" --jq '.[] | {number, title, body: (.body // ""), url: .html_url,
+        state: (if .merged_at then "MERGED" else (.state | ascii_upcase) end),
+        closedAt: .closed_at, mergedAt: .merged_at, isDraft: .draft,
+        headRefName: .head.ref, headRefOid: .head.sha, baseRefName: .base.ref}' \
+        >"$tmp/list" || exit 1
+    fi
+    out="$(jq -cs --arg fields "$json" --argjson n "$limit" --arg state "$state" '
+      ($fields | split(",")) as $want
+      | map(select($state != "merged" or .state == "MERGED")) | .[:$n]
+      | map(. as $i | reduce $want[] as $f ({};
+          if $i | has($f) then .[$f] = $i[$f] else error("unsupported field") end))' \
+      "$tmp/list")" || refused
+    emit "$out"
+    ;;
+  "pr comment" | "issue comment")
+    if [[ "$cmd" == "issue comment" ]]; then
+      if [[ "$target" =~ ^https://github\.com/([^/]+/[^/]+)/(issues|pull)/([0-9]+)/?$ ]]; then
+        repo="${BASH_REMATCH[1]}"
+        number="${BASH_REMATCH[3]}"
+      elif [[ "$target" =~ ^[0-9]+$ && -n "$repo" ]]; then
+        number="$target"
+      else
+        refused
+      fi
+    fi
+    if [[ -n "$has_body" && -z "$body_file" ]]; then
+      printf '%s' "$body" >"$tmp/body"
+      body_file="$tmp/body"
+    fi
+    [[ -n "$body_file" ]] || refused
+    api "repos/$repo/issues/$number/comments" -F "body=@$body_file" --jq .html_url || exit 1
+    ;;
+  "pr diff")
+    api "repos/$repo/pulls/$number" -H 'Accept: application/vnd.github.diff' || exit 1
     ;;
   "pr checks")
     [[ -z "$json" || "$json" == "name,bucket" ]] || refused
