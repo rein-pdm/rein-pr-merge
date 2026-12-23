@@ -16,7 +16,7 @@ done
 case "${1:-} ${2:-}" in
   "pr view" | "pr checks" | "pr merge" | "pr update-branch" | "pr close" | \
     "pr list" | "pr comment" | "pr diff" | "repo view" | "repo clone" | \
-    "issue list" | "issue create" | "issue comment" | "api graphql") ;;
+    "issue list" | "issue view" | "issue create" | "issue comment" | "api graphql") ;;
   *) exec "$real" "$@" ;;
 esac
 
@@ -313,14 +313,34 @@ case "$cmd" in
     ;;
   "issue list")
     [[ -n "$repo" && -n "$json" && "$limit" =~ ^[0-9]+$ ]] || refused
+    # The one search answered: an exact phrase in the title.
+    phrase=""
+    if [[ -n "$search" ]]; then
+      [[ "$search" == '"'*'" in:title' ]] || refused
+      phrase="${search#\"}"
+      phrase="${phrase%\" in:title}"
+    fi
     api --paginate "repos/$repo/issues?state=$state&per_page=100" \
       --jq '.[] | select(.pull_request | not) | {number, title, body: (.body // ""), url: .html_url}' \
       >"$tmp/issues" || exit 1
-    out="$(jq -cs --arg fields "$json" --argjson n "$limit" '
+    out="$(jq -cs --arg fields "$json" --argjson n "$limit" --arg phrase "$phrase" '
       ($fields | split(",")) as $want
+      | map(select(.title | ascii_downcase | contains($phrase | ascii_downcase)))
       | .[:$n] | map(. as $i | reduce $want[] as $f ({};
           if $i | has($f) then .[$f] = $i[$f] else error("unsupported field") end))' \
       "$tmp/issues")" || refused
+    emit "$out"
+    ;;
+  "issue view")
+    [[ -n "$repo" && "$target" =~ ^[0-9]+$ && -n "$json" ]] || refused
+    api "repos/$repo/issues/$target" >"$tmp/issue" || exit 1
+    api --paginate "repos/$repo/issues/$target/comments?per_page=100" \
+      --jq '.[] | {body}' >"$tmp/comments" || exit 1
+    out="$(jq -c --arg fields "$json" --slurpfile c "$tmp/comments" '
+      {body: (.body // ""), url: .html_url, title, number, comments: $c} as $i
+      | reduce ($fields | split(","))[] as $f ({};
+          if $i | has($f) then .[$f] = $i[$f] else error("unsupported field") end)' \
+      "$tmp/issue")" || refused
     emit "$out"
     ;;
   "issue create")

@@ -24,6 +24,8 @@ done
 case "$*" in
   *ccr/review_threads*) file=threads ;;
   *pulls/7/comments*) file=comments ;;
+  *issues/9/comments*) file=none ;;
+  *issues/9*) file=issue ;;
   *check-runs*) file=runs ;;
   *statuses*) file=statuses ;;
   *) file=pull ;;
@@ -120,6 +122,10 @@ check "a thread comes with its comments" \
     --jq '.data.repository.pullRequest.reviewThreads.nodes[].comments.nodes[].author.login')" u
 cgh api graphql -f query='query { viewer { login } }' >/dev/null
 check "any other GraphQL query fails" "$?" 1
+
+echo '{"number":9,"title":"T","body":"b","html_url":"u9"}' >"$tmp/issue"
+: >"$tmp/none"
+check "an issue is viewed over REST" "$(cgh issue view 9 --repo o/r --json url --jq .url)" u9
 
 check "a working gh is left alone" "$(FAKE_OK=1 cgh pr view 7 -R o/r)" real
 
