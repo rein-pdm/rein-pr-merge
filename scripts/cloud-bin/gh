@@ -36,8 +36,8 @@ fi
 cmd="$1 $2"
 shift 2
 
-# The one GraphQL query answered here: which review threads are resolved. A
-# query that asks a thread for anything else keeps gh's error.
+# The GraphQL queries answered here: which review threads are resolved, with
+# or without their comments. Any other query keeps gh's error.
 if [[ "$cmd" == "api graphql" ]]; then
   query="" owner="" name="" number="" jqx=""
   while [[ $# -gt 0 ]]; do
@@ -54,18 +54,33 @@ if [[ "$cmd" == "api graphql" ]]; then
         shift
         ;;
       --jq | -q) jqx="${2:-}"; shift ;;
+      --paginate) ;;
       *) refused ;;
     esac
     shift
   done
   flat="$(tr -d '[:space:]' <<<"$query")"
-  [[ "$flat" == *'{reviewThreads(first:100,after:$after){pageInfo{hasNextPageendCursor}nodes{isResolved}}}}}' ]] || refused
+  case "$flat" in
+    *'{reviewThreads(first:100,after:$after){pageInfo{hasNextPageendCursor}nodes{isResolved}}}}}') bodies=false ;;
+    *'{reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPageendCursor}nodes{isResolvedcomments(last:100){nodes{bodycreatedAtauthor{login}}}}}}}}') bodies=true ;;
+    *) refused ;;
+  esac
   [[ -n "$owner" && -n "$name" && "$number" =~ ^[0-9]+$ ]] || refused
   threads="$("$real" api "repos/$owner/$name/pulls/$number/ccr/review_threads")" || exit 1
-  out="$(jq -c 'if type == "array" then {data: {repository: {pullRequest: {reviewThreads:
-    {pageInfo: {hasNextPage: false, endCursor: null},
-     nodes: [.[] | {isResolved: (.resolved == true)}]}}}}}
-    else error("not a list") end' <<<"$threads")" || refused
+  comments='[]'
+  if $bodies; then
+    comments="$("$real" api --paginate "repos/$owner/$name/pulls/$number/comments" --jq '.[] | tojson')" || exit 1
+    comments="$(jq -s . <<<"$comments")" || refused
+  fi
+  # A thread comment that REST does not list makes the answer fail, not shrink.
+  out="$(jq -c --argjson c "$comments" --argjson bodies "$bodies" '
+    ($c | map({key: (.id | tostring), value: {body, createdAt: .created_at,
+      author: {login: .user.login}}}) | from_entries) as $by
+    | if type != "array" then error("not a list") else {data: {repository: {pullRequest: {reviewThreads:
+      {pageInfo: {hasNextPage: false, endCursor: null},
+       nodes: [.[] | {isResolved: (.resolved == true)} + (if $bodies
+         then {comments: {nodes: [.comment_ids[] | $by[tostring] // error("comment missing")]}}
+         else {} end)]}}}}} end' <<<"$threads")" || refused
   if [[ -n "$jqx" ]]; then jq -r "$jqx" <<<"$out"; else printf '%s\n' "$out"; fi
   exit
 fi

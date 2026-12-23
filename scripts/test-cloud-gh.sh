@@ -23,6 +23,7 @@ for ((i = 1; i <= $#; i++)); do
 done
 case "$*" in
   *ccr/review_threads*) file=threads ;;
+  *pulls/7/comments*) file=comments ;;
   *check-runs*) file=runs ;;
   *statuses*) file=statuses ;;
   *) file=pull ;;
@@ -111,6 +112,12 @@ q='query($after: String) { repository(owner: $o, name: $n) { pullRequest(number:
 check "review threads come from the REST route" \
   "$(cgh api graphql -f owner=o -f name=r -F number=7 -F after=null -f query="$q" \
     --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length')" 1
+echo '[{"resolved":false,"comment_ids":[1]}]' >"$tmp/threads"
+echo '[{"id":1,"body":"hi","created_at":"2026-01-01T00:00:00Z","user":{"login":"u"}}]' >"$tmp/comments"
+q2='query($endCursor: String) { repository(owner: $o, name: $n) { pullRequest(number: $p) { reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved comments(last: 100) { nodes { body createdAt author { login } } } } } } } }'
+check "a thread comes with its comments" \
+  "$(cgh api graphql --paginate -f owner=o -f name=r -F number=7 -f query="$q2" \
+    --jq '.data.repository.pullRequest.reviewThreads.nodes[].comments.nodes[].author.login')" u
 cgh api graphql -f query='query { viewer { login } }' >/dev/null
 check "any other GraphQL query fails" "$?" 1
 
