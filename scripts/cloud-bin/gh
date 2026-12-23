@@ -89,7 +89,8 @@ case "$cmd" in
     want() { [[ ",$json," == *",$1,"* ]]; }
     # many <path> <file>: every page of a list, one item a line.
     many() { api --paginate "$1" --jq '.[]' >"$tmp/$2" || exit 1; }
-    : >"$tmp/comments" >"$tmp/reviews" >"$tmp/files" >"$tmp/runs" >"$tmp/statuses"
+    : >"$tmp/commits" >"$tmp/comments" >"$tmp/reviews" >"$tmp/files" >"$tmp/runs" >"$tmp/statuses"
+    ! want commits || many "repos/$repo/pulls/$number/commits?per_page=100" commits
     ! want comments || many "repos/$repo/issues/$number/comments?per_page=100" comments
     if want reviews || want reviewDecision; then
       many "repos/$repo/pulls/$number/reviews?per_page=100" reviews
@@ -103,7 +104,8 @@ case "$cmd" in
     fi
     out="$(jq -c --arg fields "$json" --slurpfile comments "$tmp/comments" \
       --slurpfile reviews "$tmp/reviews" --slurpfile files "$tmp/files" \
-      --slurpfile runs "$tmp/runs" --slurpfile statuses "$tmp/statuses" '
+      --slurpfile runs "$tmp/runs" --slurpfile statuses "$tmp/statuses" \
+      --slurpfile commits "$tmp/commits" '
       def who: {login: (if .type == "Bot" then (.login | rtrimstr("[bot]")) else .login end)};
       def up: if . == null then "" else ascii_upcase end;
       (reduce ($reviews[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED"
@@ -126,6 +128,11 @@ case "$cmd" in
         author: (if .user.type == "Bot"
           then {login: ("app/" + (.user.login | rtrimstr("[bot]"))), is_bot: true}
           else {login: .user.login, is_bot: false} end),
+        commits: [$commits[] | (.commit.message | split("\n")) as $m
+          | {oid: .sha, messageHeadline: $m[0], messageBody: ($m[2:] | join("\n")),
+             authoredDate: .commit.author.date, committedDate: .commit.committer.date,
+             authors: [{login: (.author.login // ""), name: .commit.author.name,
+               email: .commit.author.email}]}],
         comments: [$comments[] | {author: (.user | who), body: (.body // ""),
           createdAt: .created_at, url: .html_url,
           authorAssociation: .author_association, isMinimized: false}],
