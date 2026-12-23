@@ -4,6 +4,8 @@
 # Exits nonzero with no answer when pr-handling is not installed.
 set -euo pipefail
 
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: has-ci.sh <pr-url | owner/repo#N>" >&2

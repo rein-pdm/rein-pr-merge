@@ -4,6 +4,8 @@
 # A PR that is not a URL or owner/repo#N prints nothing and exits 2.
 # Fail closed: no output is ever a yes.
 # Usage: own-pr.sh <pr-url | owner/repo#N>
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: own-pr.sh <pr-url | owner/repo#N>" >&2

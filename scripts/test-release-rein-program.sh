@@ -710,6 +710,10 @@ check "a rust repo with no org membership is skipped" \
   FAKE_ROLE=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
   FAKE_WORKFLOW_BODY="$TAG_WF"
 no_write "a rust repo with no org membership makes no tag and no install"
+check "a rust repo of a declared own owner is released" \
+  'released: v0.1.6' 0 "$PR" FAKE_PKG=missing FAKE_LOGIN=me FAKE_ROLE=missing \
+  REIN_OWN_OWNERS='x,o' FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$TAG_WF"
 check "a workplace rust repo with an admin role is released" \
   'released: v0.1.6' 0 "$PR" FAKE_PKG=missing FAKE_LOGIN=me FAKE_ROLE=admin \
   FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"

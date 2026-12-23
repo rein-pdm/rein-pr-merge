@@ -1,0 +1,362 @@
+#!/usr/bin/env bash
+# gh for Claude Code cloud sessions, which refuse GitHub GraphQL. It runs the
+# real gh first. Only when that answers "GraphQL is not available" does it do
+# the same work over REST, and only for the forms the rein scripts use. Any
+# other form keeps gh's own error, so a caller fails closed.
+set -uo pipefail
+
+self="$(cd "$(dirname "$0")" && pwd)"
+real=""
+IFS=: read -ra parts <<<"$PATH"
+for d in "${parts[@]}"; do
+  # Skip this wrapper and every installed copy of it: two copies that call
+  # each other never end.
+  [[ -x "$d/gh" && ! "$d" -ef "$self" ]] || continue
+  grep -qs '^# gh for Claude Code cloud sessions' "$d/gh" && continue
+  real="$d/gh"
+  break
+done
+[[ -n "$real" ]] || { echo "gh: not found" >&2; exit 127; }
+
+case "${1:-} ${2:-}" in
+  "pr view" | "pr checks" | "pr merge" | "pr update-branch" | "pr close" | \
+    "pr list" | "pr comment" | "pr diff" | "repo view" | "repo clone" | \
+    "issue list" | "issue view" | "issue create" | "issue comment" | "api graphql") ;;
+  *) exec "$real" "$@" ;;
+esac
+
+tmp="$(mktemp -d)" || exit 1
+trap 'rm -rf "$tmp"' EXIT
+rc=0
+"$real" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+refused() {
+  cat "$tmp/out"
+  cat "$tmp/err" >&2
+  exit "$rc"
+}
+if [[ $rc -eq 0 ]] || ! grep -q 'GraphQL is not available' "$tmp/out" "$tmp/err"; then
+  refused
+fi
+
+cmd="$1 $2"
+shift 2
+
+# The GraphQL queries answered here: which review threads are resolved, with
+# or without their comments. Any other query keeps gh's error.
+if [[ "$cmd" == "api graphql" ]]; then
+  query="" owner="" name="" number="" jqx=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -f | -F)
+        case "${2:-}" in
+          query=*) query="${2#query=}" ;;
+          owner=*) owner="${2#owner=}" ;;
+          name=*) name="${2#name=}" ;;
+          number=*) number="${2#number=}" ;;
+          after=null) ;;
+          *) refused ;;
+        esac
+        shift
+        ;;
+      --jq | -q) jqx="${2:-}"; shift ;;
+      --paginate) ;;
+      *) refused ;;
+    esac
+    shift
+  done
+  flat="$(tr -d '[:space:]' <<<"$query")"
+  case "$flat" in
+    *'{reviewThreads(first:100,after:$after){pageInfo{hasNextPageendCursor}nodes{isResolved}}}}}') bodies=false ;;
+    *'{reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPageendCursor}nodes{isResolvedcomments(last:100){nodes{bodycreatedAtauthor{login}}}}}}}}') bodies=true ;;
+    *) refused ;;
+  esac
+  [[ -n "$owner" && -n "$name" && "$number" =~ ^[0-9]+$ ]] || refused
+  threads="$("$real" api "repos/$owner/$name/pulls/$number/ccr/review_threads")" || exit 1
+  comments='[]'
+  if $bodies; then
+    comments="$("$real" api --paginate "repos/$owner/$name/pulls/$number/comments" --jq '.[] | tojson')" || exit 1
+    comments="$(jq -s . <<<"$comments")" || refused
+  fi
+  # A thread comment that REST does not list makes the answer fail, not shrink.
+  out="$(jq -c --argjson c "$comments" --argjson bodies "$bodies" '
+    ($c | map({key: (.id | tostring), value: {body, createdAt: .created_at,
+      author: {login: .user.login}}}) | from_entries) as $by
+    | if type != "array" then error("not a list") else {data: {repository: {pullRequest: {reviewThreads:
+      {pageInfo: {hasNextPage: false, endCursor: null},
+       nodes: [.[] | {isResolved: (.resolved == true)} + (if $bodies
+         then {comments: {nodes: [.comment_ids[] | $by[tostring] // error("comment missing")]}}
+         else {} end)]}}}}} end' <<<"$threads")" || refused
+  if [[ -n "$jqx" ]]; then jq -r "$jqx" <<<"$out"; else printf '%s\n' "$out"; fi
+  exit
+fi
+target="" repo="" json="" jqx="" state=open limit=30 title="" subject=""
+body_file="" sha="" method="" body="" has_body="" head_b="" base_b="" search=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -R | --repo) repo="${2:-}"; shift ;;
+    --json) json="${2:-}"; shift ;;
+    --jq | -q) jqx="${2:-}"; shift ;;
+    --state) state="${2:-}"; shift ;;
+    --limit) limit="${2:-}"; shift ;;
+    --title) title="${2:-}"; shift ;;
+    --subject) subject="${2:-}"; shift ;;
+    --body-file | -F) body_file="${2:-}"; shift ;;
+    --body | -b) body="${2:-}"; has_body=1; shift ;;
+    --head | -H) head_b="${2:-}"; shift ;;
+    --base | -B) base_b="${2:-}"; shift ;;
+    --search | -S) search="${2:-}"; shift ;;
+    --match-head-commit) sha="${2:-}"; shift ;;
+    --squash | --merge | --rebase) method="${1#--}" ;;
+    -*) refused ;;
+    *) [[ -z "$target" ]] || { [[ "$cmd" == "repo clone" ]] || refused; dest="$1"; }
+      [[ -n "$target" ]] || target="$1" ;;
+  esac
+  shift
+done
+
+api() { "$real" api "$@"; }
+# emit <json>: print it, through --jq when one was given.
+emit() {
+  if [[ -n "$jqx" ]]; then
+    jq -r "$jqx" <<<"$1"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
+number=""
+if [[ "$cmd" == pr\ * && "$cmd" != "pr list" ]]; then
+  if [[ "$target" =~ ^https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)/?$ ]]; then
+    repo="${BASH_REMATCH[1]}"
+    number="${BASH_REMATCH[2]}"
+  elif [[ "$target" =~ ^[0-9]+$ && -n "$repo" ]]; then
+    number="$target"
+  else
+    refused
+  fi
+fi
+
+case "$cmd" in
+  "pr view")
+    [[ -n "$json" ]] || refused
+    pull="$(api "repos/$repo/pulls/$number")" || exit 1
+    want() { [[ ",$json," == *",$1,"* ]]; }
+    # many <path> <file>: every page of a list, one item a line.
+    many() { api --paginate "$1" --jq '.[]' >"$tmp/$2" || exit 1; }
+    : >"$tmp/commits" >"$tmp/comments" >"$tmp/reviews" >"$tmp/files" >"$tmp/runs" >"$tmp/statuses"
+    ! want commits || many "repos/$repo/pulls/$number/commits?per_page=100" commits
+    ! want comments || many "repos/$repo/issues/$number/comments?per_page=100" comments
+    if want reviews || want reviewDecision; then
+      many "repos/$repo/pulls/$number/reviews?per_page=100" reviews
+    fi
+    ! want files || many "repos/$repo/pulls/$number/files?per_page=100" files
+    if want statusCheckRollup; then
+      head="$(jq -r .head.sha <<<"$pull")"
+      api --paginate "repos/$repo/commits/$head/check-runs?per_page=100" \
+        --jq '.check_runs[]' >"$tmp/runs" || exit 1
+      many "repos/$repo/commits/$head/statuses?per_page=100" statuses
+    fi
+    out="$(jq -c --arg fields "$json" --slurpfile comments "$tmp/comments" \
+      --slurpfile reviews "$tmp/reviews" --slurpfile files "$tmp/files" \
+      --slurpfile runs "$tmp/runs" --slurpfile statuses "$tmp/statuses" \
+      --slurpfile commits "$tmp/commits" '
+      def who: {login: (if .type == "Bot" then (.login | rtrimstr("[bot]")) else .login end)};
+      def up: if . == null then "" else ascii_upcase end;
+      (reduce ($reviews[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED"
+        or .state == "DISMISSED")) as $r ({}; .[$r.user.login] = $r.state) | [.[]]) as $verdicts
+      | {
+        number, title,
+        url: .html_url,
+        body: (.body // ""),
+        state: (if .merged then "MERGED" else (.state | ascii_upcase) end),
+        isDraft: .draft,
+        headRefOid: .head.sha,
+        headRefName: .head.ref,
+        baseRefOid: .base.sha,
+        baseRefName: .base.ref,
+        mergeStateStatus: ((.mergeable_state // "unknown") | ascii_upcase),
+        mergeCommit: (if .merged then {oid: .merge_commit_sha} else null end),
+        mergedAt: .merged_at,
+        mergedBy: (if .merged_by then (.merged_by | who) else null end),
+        labels: [(.labels // [])[] | {name, color, description}],
+        headRepository: (if .head.repo then {name: .head.repo.name} else null end),
+        headRepositoryOwner: (if .head.repo then {login: .head.repo.owner.login} else null end),
+        isCrossRepository: (.head.repo.full_name != .base.repo.full_name),
+        author: (if .user.type == "Bot"
+          then {login: ("app/" + (.user.login | rtrimstr("[bot]"))), is_bot: true}
+          else {login: .user.login, is_bot: false} end),
+        commits: [$commits[] | (.commit.message | split("\n")) as $m
+          | {oid: .sha, messageHeadline: $m[0], messageBody: ($m[2:] | join("\n")),
+             authoredDate: .commit.author.date, committedDate: .commit.committer.date,
+             authors: [{login: (.author.login // ""), name: .commit.author.name,
+               email: .commit.author.email}]}],
+        comments: [$comments[] | {author: (.user | who), body: (.body // ""),
+          createdAt: .created_at, url: .html_url,
+          authorAssociation: .author_association, isMinimized: false}],
+        reviews: [$reviews[] | {author: (.user | who), body: (.body // ""), state,
+          submittedAt: .submitted_at, commit: {oid: .commit_id},
+          authorAssociation: .author_association}],
+        reviewDecision: (if any($verdicts[]; . == "CHANGES_REQUESTED") then "CHANGES_REQUESTED"
+          elif any($verdicts[]; . == "APPROVED") then "APPROVED" else "" end),
+        files: [$files[] | {path: .filename, additions, deletions}],
+        statusCheckRollup: (
+          [$runs | group_by([.app.slug, .name])[] | max_by(.id)
+            | {__typename: "CheckRun", name, status: (.status | up),
+               conclusion: (.conclusion | up), detailsUrl: .details_url,
+               startedAt: .started_at, completedAt: .completed_at}]
+          + [$statuses | group_by(.context)[] | max_by(.id)
+            | {__typename: "StatusContext", context, state: (.state | up),
+               targetUrl: .target_url}])
+      } as $all
+      | ($fields | split(",")) as $want
+      | if all($want[]; . as $f | $all | has($f))
+        then reduce $want[] as $f ({}; .[$f] = $all[$f])
+        else error("unsupported field") end' <<<"$pull")" || refused
+    emit "$out"
+    ;;
+  "pr list")
+    [[ -n "$repo" && -n "$json" && "$limit" =~ ^[0-9]+$ ]] || refused
+    case "$state" in open | closed | merged | all) ;; *) refused ;; esac
+    if [[ -n "$search" ]]; then
+      [[ -z "$head_b$base_b" ]] || refused
+      q="repo:$repo is:pr $search"
+      case "$state" in open | closed) q+=" is:$state" ;; merged) q+=" is:merged" ;; esac
+      api --paginate -X GET search/issues -f "q=$q" -F per_page=100 \
+        --jq '.items[] | {number, title, body: (.body // ""), url: .html_url,
+          state: (if .pull_request.merged_at then "MERGED" else (.state | ascii_upcase) end),
+          closedAt: .closed_at, mergedAt: .pull_request.merged_at}' >"$tmp/list" || exit 1
+    else
+      rest="$state"
+      [[ "$state" != merged ]] || rest=closed
+      path="repos/$repo/pulls?state=$rest&per_page=100"
+      [[ -z "$base_b" ]] || path+="&base=$(jq -rn --arg v "$base_b" '$v|@uri')"
+      [[ -z "$head_b" ]] || path+="&head=$(jq -rn --arg v "${repo%%/*}:$head_b" '$v|@uri')"
+      api --paginate "$path" --jq '.[] | {number, title, body: (.body // ""), url: .html_url,
+        state: (if .merged_at then "MERGED" else (.state | ascii_upcase) end),
+        closedAt: .closed_at, mergedAt: .merged_at, isDraft: .draft,
+        headRefName: .head.ref, headRefOid: .head.sha, baseRefName: .base.ref}' \
+        >"$tmp/list" || exit 1
+    fi
+    out="$(jq -cs --arg fields "$json" --argjson n "$limit" --arg state "$state" '
+      ($fields | split(",")) as $want
+      | map(select($state != "merged" or .state == "MERGED")) | .[:$n]
+      | map(. as $i | reduce $want[] as $f ({};
+          if $i | has($f) then .[$f] = $i[$f] else error("unsupported field") end))' \
+      "$tmp/list")" || refused
+    emit "$out"
+    ;;
+  "pr comment" | "issue comment")
+    if [[ "$cmd" == "issue comment" ]]; then
+      if [[ "$target" =~ ^https://github\.com/([^/]+/[^/]+)/(issues|pull)/([0-9]+)/?$ ]]; then
+        repo="${BASH_REMATCH[1]}"
+        number="${BASH_REMATCH[3]}"
+      elif [[ "$target" =~ ^[0-9]+$ && -n "$repo" ]]; then
+        number="$target"
+      else
+        refused
+      fi
+    fi
+    if [[ -n "$has_body" && -z "$body_file" ]]; then
+      printf '%s' "$body" >"$tmp/body"
+      body_file="$tmp/body"
+    fi
+    [[ -n "$body_file" ]] || refused
+    api "repos/$repo/issues/$number/comments" -F "body=@$body_file" --jq .html_url || exit 1
+    ;;
+  "pr diff")
+    api "repos/$repo/pulls/$number" -H 'Accept: application/vnd.github.diff' || exit 1
+    ;;
+  "pr checks")
+    [[ -z "$json" || "$json" == "name,bucket" ]] || refused
+    head="$(api "repos/$repo/pulls/$number" --jq .head.sha)" || exit 1
+    api --paginate "repos/$repo/commits/$head/check-runs?per_page=100" \
+      --jq '.check_runs[]' >"$tmp/runs" || exit 1
+    api --paginate "repos/$repo/commits/$head/statuses?per_page=100" \
+      --jq '.[]' >"$tmp/statuses" || exit 1
+    # The newest run of a name wins, as does the newest status of a context.
+    out="$(jq -cn --slurpfile runs "$tmp/runs" --slurpfile statuses "$tmp/statuses" '
+      def bucket: {success: "pass", skipped: "skipping", neutral: "skipping",
+        cancelled: "cancel", failure: "fail", error: "fail", timed_out: "fail",
+        action_required: "fail"}[. // ""] // "pending";
+      ([$runs | group_by([.app.slug, .name])[] | max_by(.id)
+        | {name, bucket: (if .status == "completed" then (.conclusion | bucket) else "pending" end)}]
+      + [$statuses | group_by(.context)[] | max_by(.id)
+        | {name: .context, bucket: (.state | bucket)}])')" || exit 1
+    if [[ "$out" == "[]" ]]; then
+      echo "no checks reported on PR $repo#$number" >&2
+      exit 1
+    fi
+    if [[ -n "$json" ]]; then
+      emit "$out"
+    else
+      jq -r '.[] | "\(.name)\t\(.bucket)"' <<<"$out"
+    fi
+    if jq -e 'any(.[]; .bucket == "fail" or .bucket == "cancel")' <<<"$out" >/dev/null; then
+      exit 1
+    fi
+    jq -e 'all(.[]; .bucket != "pending")' <<<"$out" >/dev/null || exit 8
+    ;;
+  "pr merge")
+    # An unpinned merge is never made here.
+    [[ -n "$method" && -n "$sha" ]] || refused
+    args=(-X PUT "repos/$repo/pulls/$number/merge" -f "merge_method=$method" -f "sha=$sha")
+    [[ -z "$subject" ]] || args+=(-f "commit_title=$subject")
+    [[ -z "$body_file" ]] || args+=(-F "commit_message=@$body_file")
+    api "${args[@]}" >/dev/null || exit 1
+    ;;
+  "pr update-branch")
+    api -X PUT "repos/$repo/pulls/$number/update-branch" >/dev/null || exit 1
+    ;;
+  "pr close")
+    api -X PATCH "repos/$repo/pulls/$number" -f state=closed >/dev/null || exit 1
+    ;;
+  "repo view")
+    [[ "$json" == defaultBranchRef && -n "$target" ]] || refused
+    name="$(api "repos/$target" --jq .default_branch)" || exit 1
+    emit "$(jq -cn --arg n "$name" '{defaultBranchRef: {name: $n}}')"
+    ;;
+  "repo clone")
+    [[ -n "$target" && -n "${dest:-}" ]] || refused
+    git clone -q "https://github.com/$target.git" "$dest" || exit 1
+    ;;
+  "issue list")
+    [[ -n "$repo" && -n "$json" && "$limit" =~ ^[0-9]+$ ]] || refused
+    # The one search answered: an exact phrase in the title.
+    phrase=""
+    if [[ -n "$search" ]]; then
+      [[ "$search" == '"'*'" in:title' ]] || refused
+      phrase="${search#\"}"
+      phrase="${phrase%\" in:title}"
+    fi
+    api --paginate "repos/$repo/issues?state=$state&per_page=100" \
+      --jq '.[] | select(.pull_request | not) | {number, title, body: (.body // ""), url: .html_url}' \
+      >"$tmp/issues" || exit 1
+    out="$(jq -cs --arg fields "$json" --argjson n "$limit" --arg phrase "$phrase" '
+      ($fields | split(",")) as $want
+      | map(select(.title | ascii_downcase | contains($phrase | ascii_downcase)))
+      | .[:$n] | map(. as $i | reduce $want[] as $f ({};
+          if $i | has($f) then .[$f] = $i[$f] else error("unsupported field") end))' \
+      "$tmp/issues")" || refused
+    emit "$out"
+    ;;
+  "issue view")
+    [[ -n "$repo" && "$target" =~ ^[0-9]+$ && -n "$json" ]] || refused
+    api "repos/$repo/issues/$target" >"$tmp/issue" || exit 1
+    api --paginate "repos/$repo/issues/$target/comments?per_page=100" \
+      --jq '.[] | {body}' >"$tmp/comments" || exit 1
+    out="$(jq -c --arg fields "$json" --slurpfile c "$tmp/comments" '
+      {body: (.body // ""), url: .html_url, title, number, comments: $c} as $i
+      | reduce ($fields | split(","))[] as $f ({};
+          if $i | has($f) then .[$f] = $i[$f] else error("unsupported field") end)' \
+      "$tmp/issue")" || refused
+    emit "$out"
+    ;;
+  "issue create")
+    if [[ -n "$has_body" && -z "$body_file" ]]; then
+      printf '%s' "$body" >"$tmp/body"
+      body_file="$tmp/body"
+    fi
+    [[ -n "$repo" && -n "$title" && -n "$body_file" ]] || refused
+    api "repos/$repo/issues" -f "title=$title" -F "body=@$body_file" --jq .html_url || exit 1
+    ;;
+esac

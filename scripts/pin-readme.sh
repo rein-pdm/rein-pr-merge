@@ -27,6 +27,8 @@
 # branch with a closed or merged PR is not reused.
 set -Eeuo pipefail
 
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 errs="$(mktemp)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$errs" "$tmp"' EXIT

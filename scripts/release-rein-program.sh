@@ -41,6 +41,8 @@
 # commit (made by a tag workflow or an earlier run).
 set -euo pipefail
 
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 errs="$(mktemp)"
 cand=""
 trap 'rm -f "$errs"; [[ -z "$cand" ]] || rm -rf "$cand"' EXIT
@@ -375,7 +377,10 @@ if [[ -z "$kind" ]]; then
     echo "failed: read login: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
-  if [[ "$owner" != "$login" ]]; then
+  # REIN_OWN_OWNERS holds the owners the user declares as theirs, split by
+  # spaces or commas, for where the org role cannot be read.
+  if [[ "${owner,,}" != "${login,,}" ]] &&
+    ! tr ', ' '\n\n' <<<"${REIN_OWN_OWNERS-}" | grep -qixF "$owner"; then
     if ! role="$(gh api "user/memberships/orgs/$owner" --jq .role \
       2>"$errs")"; then
       if ! grep -Eq 'HTTP (403|404)' "$errs"; then

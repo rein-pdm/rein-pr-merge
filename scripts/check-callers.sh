@@ -7,6 +7,8 @@
 # check, so a caller check never fails a release.
 set -uo pipefail
 
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 if [[ $# -ne 2 || -z "$1" || -z "$2" ]]; then
   echo "usage: check-callers.sh <program-name> <version>" >&2
   exit 2

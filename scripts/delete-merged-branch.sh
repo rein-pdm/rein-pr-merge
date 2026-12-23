@@ -10,6 +10,8 @@
 # Only a branch in the PR's own repo is deleted: a fork head is skipped.
 set -euo pipefail
 
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 trap 'echo "failed: error at line $LINENO"; exit 1' ERR
 
 dir="$(cd "$(dirname "$0")" && pwd)"

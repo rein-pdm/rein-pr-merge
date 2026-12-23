@@ -4,6 +4,8 @@
 # verify-release.sh does not run for it. Exits 2 when the link is not a GitHub
 # pull request link, and 1 when GitHub cannot be read.
 # Usage: has-cargo.sh <pr-url | owner/repo#N>
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: has-cargo.sh <pr-url | owner/repo#N>" >&2

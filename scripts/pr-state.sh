@@ -4,6 +4,8 @@
 # its message. Exits 0 for every state once the link is valid.
 set -uo pipefail
 
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: pr-state.sh <pr-url | owner/repo#N>" >&2

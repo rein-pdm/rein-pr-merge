@@ -3,6 +3,8 @@
 # with 🤖 and links the issue, else `absent`. A link to issue 70 does not
 # count for issue 7. A bad PR ref or issue link exits 2. An API error exits 1.
 # Usage: link-comment.sh <pr-url | owner/repo#N> <issue-url>
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: link-comment.sh <pr-url | owner/repo#N> <issue-url>" >&2
