@@ -127,6 +127,10 @@ echo '{"number":9,"title":"T","body":"b","html_url":"u9"}' >"$tmp/issue"
 : >"$tmp/none"
 check "an issue is viewed over REST" "$(cgh issue view 9 --repo o/r --json url --jq .url)" u9
 
+mkdir "$tmp/copy" && cp "$dir/cloud-bin/gh" "$tmp/copy/gh"
+check "a second copy of the wrapper is skipped" \
+  "$(PATH="$dir/cloud-bin:$tmp/copy:$tmp:$PATH" FAKE_OK=1 timeout 20 gh pr view 7 -R o/r)" real
+
 check "a working gh is left alone" "$(FAKE_OK=1 cgh pr view 7 -R o/r)" real
 
 [[ $failed -eq 0 ]] && echo "all cloud gh checks passed"
