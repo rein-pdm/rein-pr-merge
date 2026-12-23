@@ -1,9 +1,10 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Offline checks of the base-first path of scripts/bump-at-merge.sh: when the base
 # is ahead or diverged and changed package.json or the README, the base comes in
 # before the bump. A stub gh answers by API path from FAKE_* files and logs its
 # calls; the bodies of the merge, tree and commit calls are kept for the checks.
 cd "$(dirname "$0")/.." || exit 1
+unset CLAUDE_CODE_REMOTE
 fail=0
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
@@ -120,12 +121,12 @@ else
   bad "e base moved" "$out patches=$(patches)"
 fi
 
-# f. the repo has CI: none, and no write call.
+# f. the repo has CI: bumped_wait, the bump commit goes on the head, no merge.
 out=$(FAKE_CI=true run "$tmp/ahead.json")
-if grep -q '"result":"none"' <<<"$out" && ! grep -qE 'git/(trees|commits|refs)|merges|PATCH' "$tmp/log"; then
-  ok "f has-ci true: none, no write call"
+if grep -q '"result":"bumped_wait"' <<<"$out" && [ "$(patches)" = 1 ] && [ "$(merges)" = 0 ] && parents_are "$SHA" "$BASE"; then
+  ok "f has-ci true: bumped_wait, base first, one head PATCH, no merge"
 else
-  bad "f has-ci true" "$out log=$(cat "$tmp/log")"
+  bad "f has-ci true" "$out patches=$(patches) merges=$(merges) log=$(cat "$tmp/log")"
 fi
 
 # g. the compare list is capped at 300 files: it counts as touched.

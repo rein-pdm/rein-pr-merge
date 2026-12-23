@@ -79,19 +79,23 @@ sync_after_refusal() {
   exit 1
 }
 
-# One merge call. A transient 401 or 5xx gets one more try after 2 seconds.
+# Errors worth another try: a 401 or 5xx, and the GraphQL glitches GitHub
+# reports on a merge (a query timeout, a base that moved under the merge).
+transient='HTTP (401|5[0-9]{2})|GraphQL: Something went wrong|GraphQL: Base branch was modified'
+# One merge call. A transient error gets up to 3 tries, 2 then 4 seconds apart.
+# The head pin (--match-head-commit) stays on every try, so the gate holds.
 # Any other failure stops at once: it is GitHub's answer, not a glitch.
 merge_pr() {
   local out try retried=0
-  for try in 1 2; do
+  for try in 1 2 3; do
     if out="$(gh pr merge "$@" 2>&1)"; then
       return 0
     fi
-    if [[ $try -eq 2 ]] || ! grep -Eq 'HTTP (401|5[0-9]{2})' <<<"$out"; then
+    if [[ $try -eq 3 ]] || ! grep -Eq "$transient" <<<"$out"; then
       break
     fi
     retried=1
-    sleep 2
+    sleep $((2 * try))
   done
   # After a retry, the last answer can be a refusal (405 "already merged")
   # although an earlier attempt merged the PR.

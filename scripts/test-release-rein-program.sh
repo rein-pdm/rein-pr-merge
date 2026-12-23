@@ -22,6 +22,7 @@ case "$*" in
   *" --jq .default_branch") echo "$FAKE_DEFAULT" ;;
   *"/commits/v"*" --jq .sha")
     [ "$FAKE_TAG" = here ] && { echo "$FAKE_SHA"; exit 0; }
+    [ "$FAKE_CREATE" = raced ] && { echo "$FAKE_SHA"; exit 0; }
     [ "$FAKE_TAG" = exists ] && { echo 1c83bed0000000000000000000000000000000a; exit 0; }
     [ "$FAKE_TAG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: No commit found for SHA: v (HTTP 422)" >&2; exit 1 ;;
@@ -69,7 +70,7 @@ case "$*" in
     [ "$FAKE_TAG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   *"/git/refs "*)
-    [ "$FAKE_CREATE" = fail ] && { echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; }
+    case "$FAKE_CREATE" in fail|raced) echo "gh: Reference already exists (HTTP 422)" >&2; exit 1 ;; esac
     echo '{}' ;;
   *"/contents/"*"/Cargo.toml?ref="*)
     p=$(echo "$*" | sed 's#.*/contents/##; s#/Cargo.toml?ref=.*##')
@@ -132,7 +133,11 @@ if [ "$FAKE_INSTALL" = settle ]; then echo "${ver#v}" >"$LOG.pending"; rm -f "$L
 # The install writes the manifest pin of the program, unless FAKE_PIN=stale leaves it.
 # The spec is name@github:..., and the pin keeps only the github: part, as pnpm does.
 pname=$(printf '%s' "$FAKE_PKG" | sed 's/.*"name":"\([^"]*\)".*/\1/')
-[ "$FAKE_PIN" = stale ] || printf '{"dependencies":{"%s":"%s"}}\n' "$pname" "github:${3#*github:}" >"$REIN_PROGRAMS_DIR/../package.json"
+# FAKE_PIN=git writes the git+https://github.com/o/r.git#tag form instead.
+spec=${3#*github:}
+pin="github:$spec"
+[ "$FAKE_PIN" = git ] && pin="git+https://github.com/${spec%%#*}.git#${spec##*#}"
+[ "$FAKE_PIN" = stale ] || printf '{"dependencies":{"%s":"%s"}}\n' "$pname" "$pin" >"$REIN_PROGRAMS_DIR/../package.json"
 echo "installed"
 STUB
 # The stub cargo lists its last install as "<crate> <tag>:", as cargo does.
@@ -446,6 +451,9 @@ programs="$tmp/pin/node_modules" check "an install that leaves the manifest pin 
 lacks "a stale manifest pin prints no installed line" 'installed: '
 lacks "a stale manifest pin prints no released line" 'released: '
 installs "a stale manifest pin runs the install once" 1
+# pnpm may write the pin as git+https://github.com/o/r.git#tag: it still names the tag.
+check "a git+https manifest pin that names the tag is released" 'released: v0.15.0' 0 "$PR" \
+  FAKE_PIN=git FAKE_INSTALLED=0.7.0
 
 check "a regex-style list tag pattern is released" 'released: v0.1.6' 0 "$PR" \
   FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
@@ -755,6 +763,12 @@ programs="$tmp/callers" check "a caller that passes the candidate check lets the
   'released: v0.15.0' 0 "$PR"
 logged "a caller that passes the candidate check gets its tag" \
   "-f ref=refs/tags/v0.15.0 -f sha=$SHA"
+# A tag a workflow made first does not skip the caller check or fail the release.
+programs="$tmp/callers" check "a caller broken by an already tagged release blocks the install" \
+  'it is not installed' 1 "$PR" FAKE_TAG=here FAKE_CANDIDATE_CHECK=error
+installs "a blocked already tagged release runs no install" 0
+programs="$tmp/callers" check "a tag made during the caller check still releases" \
+  'released: v0.15.0' 0 "$PR" FAKE_CREATE=raced
 programs=
 check "a failed candidate clone blocks the tag" 'failed: clone o/r for the candidate' 1 \
   "$PR" FAKE_CLONE=fail
