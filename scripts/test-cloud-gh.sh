@@ -131,6 +131,9 @@ mkdir "$tmp/copy" && cp "$dir/cloud-bin/gh" "$tmp/copy/gh"
 check "a second copy of the wrapper is skipped" \
   "$(PATH="$dir/cloud-bin:$tmp/copy:$tmp:$PATH" FAKE_OK=1 timeout 20 gh pr view 7 -R o/r)" real
 
+check "an open pull request has no merge time or labels" \
+  "$(cgh pr view 7 -R o/r --json mergedAt,mergedBy,labels --jq '"\(.mergedAt)/\(.mergedBy)/\(.labels | length)"')" null/null/0
+
 check "a working gh is left alone" "$(FAKE_OK=1 cgh pr view 7 -R o/r)" real
 
 [[ $failed -eq 0 ]] && echo "all cloud gh checks passed"
