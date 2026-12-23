@@ -4,6 +4,7 @@
 # before the bump. A stub gh answers by API path from FAKE_* files and logs its
 # calls; the bodies of the merge, tree and commit calls are kept for the checks.
 cd "$(dirname "$0")/.." || exit 1
+unset CLAUDE_CODE_REMOTE
 fail=0
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
