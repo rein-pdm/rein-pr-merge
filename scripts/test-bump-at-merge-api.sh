@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Offline checks of the base-first path of scripts/bump-at-merge.sh: when the base
 # is ahead or diverged and changed package.json or the README, the base comes in
 # before the bump. A stub gh answers by API path from FAKE_* files and logs its
