@@ -6,6 +6,8 @@
 # exits 1. A usage error prints nothing on stdout and exits 2.
 set -euo pipefail
 
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 usage="usage: retarget-pr.sh <pr-url | owner/repo#N> <base>"
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! url="$("$dir/pr-url.sh" "${1:-}")"; then

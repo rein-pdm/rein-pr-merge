@@ -6,6 +6,8 @@
 # nothing and exits 2. Fail closed: no other output is ever a yes.
 # Usage: trusted-author.sh <pr-url | owner/repo#N>
 set -euo pipefail
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: trusted-author.sh <pr-url | owner/repo#N>" >&2

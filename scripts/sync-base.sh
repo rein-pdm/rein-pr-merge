@@ -17,6 +17,8 @@
 # Exits 1 with no output when pr-handling is not installed; 2 on bad usage.
 set -uo pipefail
 
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 pr_handling="$(readlink -f "${REIN_PR_HANDLING_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-handling}" 2>/dev/null || printf %s "${REIN_PR_HANDLING_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-handling}")"
 pr_sync="${REIN_PR_SYNC_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-sync}"
 if [[ ! -f "$pr_handling/scripts/update-branch.sh" ]]; then

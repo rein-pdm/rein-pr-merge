@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Offline checks of scripts/cloud-bin/gh with a fake gh that refuses GraphQL
+# and serves REST replies from $tmp/reply.
+set -uo pipefail
+
+dir="$(cd "$(dirname "$0")" && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+export FAKE_DIR="$tmp"
+failed=0
+
+cat >"$FAKE_DIR/gh" <<'FAKE'
+#!/usr/bin/env bash
+if [[ "$1" != api ]]; then
+  [[ -z "${FAKE_OK:-}" ]] || { echo real; exit 0; }
+  echo "HTTP 403: GitHub GraphQL is not available from Claude Code sessions" >&2
+  exit 1
+fi
+echo "$*" >>"$FAKE_DIR/log"
+jqx="."
+for ((i = 1; i <= $#; i++)); do
+  [[ "${!i}" != --jq ]] || { j=$((i + 1)); jqx="${!j}"; }
+done
+case "$*" in
+  *check-runs*) file=runs ;;
+  *statuses*) file=statuses ;;
+  *) file=pull ;;
+esac
+[[ -f "$FAKE_DIR/$file" ]] || { echo "HTTP 403" >&2; exit 1; }
+jq -r "$jqx" "$FAKE_DIR/$file"
+FAKE
+chmod +x "$tmp/gh"
+
+cgh() { PATH="$dir/cloud-bin:$tmp:$PATH" gh "$@" 2>"$tmp/err"; }
+check() {
+  if [[ "$2" == "$3" ]]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: got '$2', want '$3'"
+    failed=1
+  fi
+}
+
+pull() {
+  jq -n --argjson merged "$1" '{number: 7, title: "t", merged: $merged, state: "open",
+    mergeable_state: "behind", head: {sha: "abc", ref: "f", repo: {full_name: "o/r",
+    name: "r", owner: {login: "o"}}}, base: {ref: "main", repo: {full_name: "o/r"}},
+    user: {type: "Bot", login: "x[bot]"}}' >"$tmp/pull"
+}
+runs() {
+  printf '%s\n' "{\"check_runs\":[{\"id\":1,\"name\":\"a\",\"app\":{\"slug\":\"s\"},\"status\":\"$1\",\"conclusion\":$2}]}" >"$tmp/runs"
+}
+url=https://github.com/o/r/pull/7
+
+pull false
+check "view reads the head" "$(cgh pr view 7 -R o/r --json headRefOid --jq .headRefOid)" abc
+check "view upper-cases the merge state" "$(cgh pr view "$url" --json mergeStateStatus --jq .mergeStateStatus)" BEHIND
+check "view names a bot as gh does" "$(cgh pr view "$url" --json author --jq .author.login)" app/x
+pull true
+check "a merged PR reads MERGED" "$(cgh pr view "$url" --json state --jq .state)" MERGED
+cgh pr view "$url" --json reviews >/dev/null
+check "an unknown field fails" "$?" 1
+
+echo '[]' >"$tmp/statuses"
+runs completed '"success"'
+cgh pr checks "$url" >/dev/null
+check "a green head passes" "$?" 0
+runs completed '"failure"'
+cgh pr checks "$url" >/dev/null
+check "a red head fails" "$?" 1
+runs queued null
+cgh pr checks "$url" >/dev/null
+check "a pending head exits 8" "$?" 8
+runs completed '"success"'
+echo '[{"id":2,"context":"ci","state":"failure"}]' >"$tmp/statuses"
+cgh pr checks "$url" >/dev/null
+check "a red commit status fails" "$?" 1
+rm "$tmp/statuses"
+cgh pr checks "$url" >/dev/null
+check "unreadable statuses fail" "$?" 1
+echo '[]' >"$tmp/statuses"
+echo '{"check_runs":[]}' >"$tmp/runs"
+cgh pr checks "$url" >/dev/null
+check "no checks is not green" "$?" 1
+
+: >"$tmp/log"
+cgh pr merge "$url" --squash >/dev/null
+check "a merge with no head pin fails" "$?" 1
+cgh pr merge "$url" --squash --admin --match-head-commit abc >/dev/null
+check "a merge with an unknown flag fails" "$?" 1
+check "neither made a call" "$(cat "$tmp/log")" ""
+echo '{}' >"$tmp/pull"
+cgh pr merge "$url" --squash --subject s --match-head-commit abc >/dev/null
+check "a pinned merge goes over REST" "$(cat "$tmp/log")" \
+  "api -X PUT repos/o/r/pulls/7/merge -f merge_method=squash -f sha=abc -f commit_title=s"
+
+check "a working gh is left alone" "$(FAKE_OK=1 cgh pr view 7 -R o/r)" real
+
+[[ $failed -eq 0 ]] && echo "all cloud gh checks passed"
+exit $failed

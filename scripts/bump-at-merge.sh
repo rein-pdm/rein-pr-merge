@@ -27,6 +27,8 @@
 # PATCH; the head then stays behind the newer base, and merge-gated and GitHub decide.
 set -uo pipefail
 
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 usage() {
   echo "usage: bump-at-merge.sh --rule <head-version> <base-version> | <pr-url | owner/repo#N> <checked-sha>" >&2
   exit 2

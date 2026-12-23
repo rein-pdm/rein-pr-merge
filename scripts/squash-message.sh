@@ -11,6 +11,8 @@
 # A usage error prints nothing on stdout and exits 2.
 set -euo pipefail
 
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: squash-message.sh <pr-url | owner/repo#N>" >&2

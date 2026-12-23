@@ -39,6 +39,8 @@
 # before the tag is made; a failing caller fails the release (failed: tag blocked).
 set -euo pipefail
 
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 errs="$(mktemp)"
 cand=""
 trap 'rm -f "$errs"; [[ -z "$cand" ]] || rm -rf "$cand"' EXIT

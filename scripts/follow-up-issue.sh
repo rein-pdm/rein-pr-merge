@@ -5,6 +5,8 @@
 # its trailing spaces and carriage returns are cut, so #1 never matches #12.
 # A bad ref exits 2. An API error exits 1.
 # Usage: follow-up-issue.sh <pr-url | owner/repo#N>
+# Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || PATH="$(cd "$(dirname "$0")" && pwd)/cloud-bin:$PATH"
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! url="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: follow-up-issue.sh <pr-url | owner/repo#N>" >&2
