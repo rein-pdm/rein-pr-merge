@@ -37,6 +37,8 @@
 # Needs node, which rein itself needs, to read package.json and Cargo.toml.
 # A Rein program's installed callers must pass rein check on the new version
 # before the tag is made; a failing caller fails the release (failed: tag blocked).
+# The same check runs before an install when the tag is already at this merge
+# commit (made by a tag workflow or an earlier run).
 set -euo pipefail
 
 # Cloud sessions refuse GraphQL: scripts/cloud-bin/gh does that work over REST.
@@ -594,7 +596,8 @@ fi
 # the tag. The candidate is the merge commit. A temp XDG_CONFIG_HOME, which rein
 # reads before HOME, links the installed programs and this one at the candidate,
 # so the real install does not change.
-if [[ "$kind" == rein && -z "$tagged_before" ]]; then
+if [[ "$kind" == rein ]] &&
+  { [[ -z "$tagged_before" ]] || is_newer "$version" "$(installed_version)"; }; then
   cand="$(mktemp -d)"
   if ! gh repo clone "$repo" "$cand/src" >/dev/null 2>"$errs"; then
     echo "failed: clone $repo for the candidate: $(tr '\n' ' ' <"$errs")"
@@ -642,7 +645,9 @@ if [[ "$kind" == rein && -z "$tagged_before" ]]; then
     fi
   done <<<"$rels"
   if [[ "$broken" -gt 0 ]]; then
-    echo "failed: tag blocked: $pkg_name $version breaks $broken caller(s); the tag is not made"
+    state="the tag is not made"
+    [[ -z "$tagged_before" ]] || state="it is not installed"
+    echo "failed: tag blocked: $pkg_name $version breaks $broken caller(s); $state"
     exit 1
   fi
 fi
@@ -650,10 +655,15 @@ fi
 if [[ -z "$tagged_before" ]]; then
   if ! gh api "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" \
     >/dev/null 2>"$errs"; then
-    echo "failed: create tag $tag: $(tr '\n' ' ' <"$errs")"
-    exit 1
+    # A tag workflow can make the tag while the callers are checked.
+    create_err="$(tr '\n' ' ' <"$errs")"
+    if [[ "$(gh api "repos/$repo/commits/$tag" --jq .sha 2>/dev/null)" != "$sha" ]]; then
+      echo "failed: create tag $tag: $create_err"
+      exit 1
+    fi
+  else
+    echo "tagged: $tag on $sha"
   fi
-  echo "tagged: $tag on $sha"
 fi
 
 # release.yml publishes the artifacts of a tag-only release: no install here.
