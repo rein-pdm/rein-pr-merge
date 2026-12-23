@@ -344,6 +344,10 @@ case "$cmd" in
     emit "$out"
     ;;
   "issue create")
+    if [[ -n "$has_body" && -z "$body_file" ]]; then
+      printf '%s' "$body" >"$tmp/body"
+      body_file="$tmp/body"
+    fi
     [[ -n "$repo" && -n "$title" && -n "$body_file" ]] || refused
     api "repos/$repo/issues" -f "title=$title" -F "body=@$body_file" --jq .html_url || exit 1
     ;;
