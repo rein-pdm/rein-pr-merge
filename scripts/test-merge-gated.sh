@@ -8,7 +8,11 @@ fail=0
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/scripts"
-cp scripts/merge-gated.sh scripts/pr-url.sh scripts/merger-identity.sh "$tmp/scripts/"
+cp scripts/merge-gated.sh scripts/pr-url.sh scripts/merger-identity.sh \
+  scripts/fideslayer-gate.sh "$tmp/scripts/"
+# A fake fideslayer CLI that answers with $FIDES. No run reaches a real one.
+printf '#!/bin/sh\ncat >"$FAKE_DIR/event"\nprintf %%s "$FIDES"\nexit "${FIDES_RC:-0}"\n' >"$tmp/bin/fideslayer"
+chmod +x "$tmp/bin/fideslayer"
 printf '#!/bin/sh\necho "${HAS_CI:-false}"\n' >"$tmp/scripts/has-ci.sh"
 printf 'feat: x (#7)\n\nbody\n\nCo-Authored-By: Ann <ann@example.com>\n' >"$tmp/squash"
 printf '#!/bin/sh\ncat "$FAKE_DIR/squash"\n' >"$tmp/scripts/squash-message.sh"
@@ -82,7 +86,7 @@ run() { # run MODE [VAR=value ...]: one merge attempt, its output in out
   rm -f "$tmp/sleeps" "$tmp/calls" "$tmp/args" "$tmp/views" "$tmp/puts" "$tmp/synced" "$tmp/subject" "$tmp/body"
   rm -rf "$tmp/t" && mkdir "$tmp/t"
   out=$(env -u CLAUDE_SESSION_ID -u PR_MERGE_SESSION PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" \
-    SHA=$SHA NEW=$NEW MODE="$mode" TMPDIR="$tmp/t" "$@" \
+    SHA=$SHA NEW=$NEW MODE="$mode" TMPDIR="$tmp/t" FIDESLAYER_BIN="$tmp/none" "$@" \
     bash "$tmp/scripts/merge-gated.sh" "$PR" "$SHA" $method 2>&1)
 }
 no_temp() { # no_temp NAME: the script left no temp file behind
@@ -185,6 +189,20 @@ run none HAS_CI=true CHECKS_RC=1 MARKER_AT=2026-12-05T10:00:00Z \
 check "a red check other than validation is refused even with the marker" "refused: a check on $SHA" 0
 run none HAS_CI=true CHECKS_RC=0 CHECKS_JSON='[{"name":"validation","bucket":"pass"}]'
 check "all checks green merges without any marker" merged 1
+# FidesLayer: a deny stops before any merge call.
+FL="FIDESLAYER_BIN=$tmp/bin/fideslayer"
+run none $FL FIDES='{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"not approved"}}'
+check "a FidesLayer block is refused before any merge" "refused: not approved" 0
+case $(cat "$tmp/event") in
+  *"gh pr merge 7 -R o/r --match-head-commit $SHA"*) echo "ok   FidesLayer is asked about the pinned commit" ;;
+  *) echo "FAIL the FidesLayer event: $(cat "$tmp/event")"; fail=1 ;;
+esac
+run none $FL FIDES=
+check "a FidesLayer approval merges" merged 1
+run none $FL FIDES='{"systemMessage":"could not check"}'
+check "a FidesLayer warning merges" merged 1
+run none $FL FIDES= FIDES_RC=2
+check "a failed FidesLayer check is refused" "refused: the FidesLayer merge check failed" 0
 # Merger identity: a squash commit ends with the five Merged-By trailers.
 ID='PR_MERGE_AGENT=pi-1 PR_MERGE_MODEL=qwen-2 PR_MERGE_SESSION=sess-9'
 run none $ID

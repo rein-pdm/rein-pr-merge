@@ -169,6 +169,12 @@ if [[ "$has" == true ]] && ! gh pr checks "$url" >/dev/null 2>&1; then
   fi
 fi
 
+# FidesLayer: the agent's merge hook cannot see the gh pr merge below.
+if ! why="$("$dir/fideslayer-gate.sh" "$repo" "$number" "$sha")"; then
+  echo "refused: $why"
+  exit 1
+fi
+
 body="$(mktemp)"
 msg="$(mktemp)"
 trap 'rm -f "$body" "$msg"' EXIT
