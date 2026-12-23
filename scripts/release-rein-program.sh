@@ -259,6 +259,10 @@ manifest_pin() {
   ' "$1" "$pkg_name"
 }
 
+# An agent shell may not export ~/.cargo/bin: add it, so rein install, the
+# caller check and check-callers.sh all find the same rein.
+command -v rein >/dev/null || PATH="$PATH:$HOME/.cargo/bin"
+
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
   echo "usage: release-rein-program.sh <pr-url | owner/repo#N>" >&2
@@ -528,6 +532,8 @@ fi
 tag="v$version"
 
 if [[ "$kind" == rein ]]; then
+  # Checked before the tag: a tag with no install is a half release.
+  command -v rein >/dev/null || { echo "failed: rein not found"; exit 1; }
   # The package name, not the repo name, is the name callers import.
   install=(rein install -g "$pkg_name@github:$repo#$tag")
   retry=("${install[@]}")
