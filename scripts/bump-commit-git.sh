@@ -19,7 +19,8 @@ git_show() { bg show "$1"; }
 git_merge_tree() {
   local out
   if ! out="$(git -C "$gitdir" merge-tree --write-tree "$sha" "$base_tip" 2>"$tmp/err")"; then
-    grep -m1 CONFLICT <<<"$out" >>"$tmp/err"
+    # Conflicts are listed on stdout; any other failure is on stderr.
+    grep -m1 CONFLICT <<<"$out" >"$tmp/err"
     return 1
   fi
   head -n1 <<<"$out"
@@ -44,7 +45,9 @@ git_bump_commit() {
   commit="$(bg commit-tree "$tree" "${parents[@]}" -m "$message")" || return 1
 }
 
-# A push without force: a head that moved is refused.
+# The lease makes the push a compare-and-swap on the checked head, so a head
+# that was deleted or moved is refused. commit has sha as its first parent, so
+# the push never drops a commit.
 git_push_head() {
-  bg push -q "https://github.com/$owner/$repo.git" "$commit:refs/heads/$head_ref"
+  bg push -q --force-with-lease="refs/heads/$head_ref:$sha" "https://github.com/$owner/$repo.git" "$commit:refs/heads/$head_ref"
 }

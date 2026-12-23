@@ -23,6 +23,7 @@
 #   base conflicts with the head; do not merge.
 # In a Claude Code cloud session (CLAUDE_CODE_REMOTE=true) the GitHub API takes no
 # git data writes, so git makes the same commit and pushes it (bump-commit-git.sh).
+# The PR reads there need a gh that answers over REST (rein-pr-handling installs one).
 # The base tip is read once and used for the whole run. The head moves only by a
 # PATCH without force, so a branch that moved is refused. Exits 2 on bad usage.
 # Known limit (not fixed): the base can move after its last check and before the
@@ -166,7 +167,7 @@ if [[ "$merge" == yes ]]; then
   if [[ "$(jq -r .status <<<"$cmp")" == diverged && "$cloud" == yes ]]; then
     x="$sha"
     if ! mtree="$(git_merge_tree)"; then
-      say blocked "the base conflicts with the branch: $(head -n1 "$tmp/err")"
+      say blocked "cannot merge the base into the branch: $(head -n1 "$tmp/err")"
       exit 0
     fi
   elif [[ "$(jq -r .status <<<"$cmp")" == diverged ]]; then

@@ -68,4 +68,21 @@ printf '#!/bin/sh\nexit 1\n' >"$tmp/remote.git/hooks/pre-receive"
 chmod +x "$tmp/remote.git/hooks/pre-receive"
 out="$(run)"
 check "a refused push is blocked" blocked "$(jq -r .result <<<"$out")"
+# The head moves after the last PR read: the stub moves it as git pushes.
+for move in delete rewind; do
+  setup b.txt
+  before="$(remote rev-parse feat~1)"
+  if [[ "$move" == delete ]]; then act="update-ref -d refs/heads/feat"; else act="update-ref refs/heads/feat $before"; fi
+  cat >"$tmp/bin/git" <<EOF2
+#!/usr/bin/env bash
+[[ " \$* " != *" push "* ]] || $(command -v git) -C "$tmp/remote.git" $act
+exec $(command -v git) "\$@"
+EOF2
+  chmod +x "$tmp/bin/git"
+  out="$(run)"
+  rm "$tmp/bin/git"
+  check "a $move just before the push is blocked" blocked "$(jq -r .result <<<"$out")"
+  now="$(remote rev-parse -q --verify refs/heads/feat || echo gone)"
+  if [[ "$move" == delete ]]; then check "a deleted head stays deleted" gone "$now"; else check "a rewound head stays rewound" "$before" "$now"; fi
+done
 exit $fail
