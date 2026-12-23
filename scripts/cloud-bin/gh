@@ -16,7 +16,7 @@ done
 case "${1:-} ${2:-}" in
   "pr view" | "pr checks" | "pr merge" | "pr update-branch" | "pr close" | \
     "pr list" | "pr comment" | "pr diff" | "repo view" | "repo clone" | \
-    "issue list" | "issue create" | "issue comment") ;;
+    "issue list" | "issue create" | "issue comment" | "api graphql") ;;
   *) exec "$real" "$@" ;;
 esac
 
@@ -35,6 +35,40 @@ fi
 
 cmd="$1 $2"
 shift 2
+
+# The one GraphQL query answered here: which review threads are resolved. A
+# query that asks a thread for anything else keeps gh's error.
+if [[ "$cmd" == "api graphql" ]]; then
+  query="" owner="" name="" number="" jqx=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -f | -F)
+        case "${2:-}" in
+          query=*) query="${2#query=}" ;;
+          owner=*) owner="${2#owner=}" ;;
+          name=*) name="${2#name=}" ;;
+          number=*) number="${2#number=}" ;;
+          after=null) ;;
+          *) refused ;;
+        esac
+        shift
+        ;;
+      --jq | -q) jqx="${2:-}"; shift ;;
+      *) refused ;;
+    esac
+    shift
+  done
+  flat="$(tr -d '[:space:]' <<<"$query")"
+  [[ "$flat" == *'{reviewThreads(first:100,after:$after){pageInfo{hasNextPageendCursor}nodes{isResolved}}}}}' ]] || refused
+  [[ -n "$owner" && -n "$name" && "$number" =~ ^[0-9]+$ ]] || refused
+  threads="$("$real" api "repos/$owner/$name/pulls/$number/ccr/review_threads")" || exit 1
+  out="$(jq -c 'if type == "array" then {data: {repository: {pullRequest: {reviewThreads:
+    {pageInfo: {hasNextPage: false, endCursor: null},
+     nodes: [.[] | {isResolved: (.resolved == true)}]}}}}}
+    else error("not a list") end' <<<"$threads")" || refused
+  if [[ -n "$jqx" ]]; then jq -r "$jqx" <<<"$out"; else printf '%s\n' "$out"; fi
+  exit
+fi
 target="" repo="" json="" jqx="" state=open limit=30 title="" subject=""
 body_file="" sha="" method="" body="" has_body="" head_b="" base_b="" search=""
 while [[ $# -gt 0 ]]; do

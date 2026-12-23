@@ -22,6 +22,7 @@ for ((i = 1; i <= $#; i++)); do
   [[ "${!i}" != --jq ]] || { j=$((i + 1)); jqx="${!j}"; }
 done
 case "$*" in
+  *ccr/review_threads*) file=threads ;;
   *check-runs*) file=runs ;;
   *statuses*) file=statuses ;;
   *) file=pull ;;
@@ -104,6 +105,14 @@ check "a comment with no body fails" "$?" 1
 cgh pr list -R o/r --json number --search x --head f >/dev/null
 check "a search with a head filter fails" "$?" 1
 check "neither wrote anything" "$(cat "$tmp/log")" ""
+
+echo '[{"resolved":false},{"resolved":true}]' >"$tmp/threads"
+q='query($after: String) { repository(owner: $o, name: $n) { pullRequest(number: $p) { reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { isResolved } } } } }'
+check "review threads come from the REST route" \
+  "$(cgh api graphql -f owner=o -f name=r -F number=7 -F after=null -f query="$q" \
+    --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length')" 1
+cgh api graphql -f query='query { viewer { login } }' >/dev/null
+check "any other GraphQL query fails" "$?" 1
 
 check "a working gh is left alone" "$(FAKE_OK=1 cgh pr view 7 -R o/r)" real
 
