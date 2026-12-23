@@ -20,7 +20,7 @@ git_merge_tree() {
   local out
   if ! out="$(git -C "$gitdir" merge-tree --write-tree "$sha" "$base_tip" 2>"$tmp/err")"; then
     # Conflicts are listed on stdout; any other failure is on stderr.
-    grep -m1 CONFLICT <<<"$out" >"$tmp/err"
+    grep -m1 CONFLICT <<<"$out" >>"$tmp/err"
     return 1
   fi
   head -n1 <<<"$out"
