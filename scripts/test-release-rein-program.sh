@@ -22,6 +22,7 @@ case "$*" in
   *" --jq .default_branch") echo "$FAKE_DEFAULT" ;;
   *"/commits/v"*" --jq .sha")
     [ "$FAKE_TAG" = here ] && { echo "$FAKE_SHA"; exit 0; }
+    [ "$FAKE_CREATE" = raced ] && { echo "$FAKE_SHA"; exit 0; }
     [ "$FAKE_TAG" = exists ] && { echo 1c83bed0000000000000000000000000000000a; exit 0; }
     [ "$FAKE_TAG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: No commit found for SHA: v (HTTP 422)" >&2; exit 1 ;;
@@ -69,7 +70,7 @@ case "$*" in
     [ "$FAKE_TAG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   *"/git/refs "*)
-    [ "$FAKE_CREATE" = fail ] && { echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; }
+    case "$FAKE_CREATE" in fail|raced) echo "gh: Reference already exists (HTTP 422)" >&2; exit 1 ;; esac
     echo '{}' ;;
   *"/contents/"*"/Cargo.toml?ref="*)
     p=$(echo "$*" | sed 's#.*/contents/##; s#/Cargo.toml?ref=.*##')
@@ -762,6 +763,12 @@ programs="$tmp/callers" check "a caller that passes the candidate check lets the
   'released: v0.15.0' 0 "$PR"
 logged "a caller that passes the candidate check gets its tag" \
   "-f ref=refs/tags/v0.15.0 -f sha=$SHA"
+# A tag a workflow made first does not skip the caller check or fail the release.
+programs="$tmp/callers" check "a caller broken by an already tagged release blocks the install" \
+  'it is not installed' 1 "$PR" FAKE_TAG=here FAKE_CANDIDATE_CHECK=error
+installs "a blocked already tagged release runs no install" 0
+programs="$tmp/callers" check "a tag made during the caller check still releases" \
+  'released: v0.15.0' 0 "$PR" FAKE_CREATE=raced
 programs=
 check "a failed candidate clone blocks the tag" 'failed: clone o/r for the candidate' 1 \
   "$PR" FAKE_CLONE=fail

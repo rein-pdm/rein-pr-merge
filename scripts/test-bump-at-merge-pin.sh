@@ -4,6 +4,7 @@
 # leaves the commit to package.json alone. A stub gh answers from FAKE_* variables
 # and logs its calls; the bump tree and commit bodies are kept for the checks.
 cd "$(dirname "$0")/.." || exit 1
+unset CLAUDE_CODE_REMOTE
 fail=0
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
