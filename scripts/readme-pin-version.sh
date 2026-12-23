@@ -1,6 +1,7 @@
 #!/bin/sh
 # Move the install pin of one repo in a README to a version. Both install forms
 # match, and the repo part matches in any case: `rein install -g github:<owner>/<repo>#v...`
+# (quoted or not)
 # and `rein install -g "<name>@git+https://github.com/<owner>/<repo>(.git)#v..."`.
 # Usage: readme-pin-version.sh <owner/repo> <X.Y.Z> <README file>
 # Rewrites the file in place when a pin of the repo names another version. Prints
@@ -19,7 +20,7 @@ node -e '
   const tag = "v" + ver;
   const ref = "v[0-9][0-9A-Za-z+-]*(?:\\.[0-9A-Za-z+-]+)*";
   const forms = [
-    new RegExp(esc("rein install -g github:") + word(repo) + "#(" + ref + ")", "g"),
+    new RegExp(esc("rein install -g ") + "\"?github:" + word(repo) + "#(" + ref + ")", "g"),
     new RegExp(esc("rein install -g \"") + "[^\"@\\s]+@git\\+https://github\\.com/" + word(repo) + "(?:\\.git)?#(" + ref + ")(?=[\"\\s]|$)", "g"),
   ];
   let found = 0;

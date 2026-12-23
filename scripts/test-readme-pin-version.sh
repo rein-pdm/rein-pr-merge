@@ -12,6 +12,7 @@ check() { # <name> <want> <file content> <owner/repo> <version>
   if [ "$got" = "$want" ]; then echo "ok   $name"; else echo "FAIL $name: want $want, got $got"; fail=1; fi
 }
 check "the github form moves" changed 'rein install -g github:o/r#v0.1.0' o/r 0.2.0
+check "the quoted github form moves" changed 'rein install -g "github:o/r#v0.1.0"' o/r 0.2.0
 check "the git+https form moves" changed 'rein install -g "pr-handling@git+https://github.com/o/r.git#v0.70.52"' o/r 0.70.54
 check "the git+https form without .git moves" changed 'rein install -g "x@git+https://github.com/o/r#v0.1.0"' o/r 0.2.0
 check "the repo part matches in any case" changed 'rein install -g "x@git+https://github.com/O/R.git#v0.1.0"' o/r 0.2.0
