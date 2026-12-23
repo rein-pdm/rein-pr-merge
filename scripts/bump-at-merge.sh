@@ -20,7 +20,8 @@
 #   bumped_wait: the same bump in a repo with CI; the new head must pass its checks
 #     before it merges, so the caller merges nothing now.
 #   blocked: the PR is not open, the head moved, the base moved, a read or the commit failed, or the
-#   base conflicts with the head; do not merge.
+#   base conflicts with the head; do not merge. Its reason ends with a run code
+#   (CLAUDE_CODE_SESSION_ID, else time-pid).
 # In a Claude Code cloud session (CLAUDE_CODE_REMOTE=true) the GitHub API takes no
 # git data writes, so git makes the same commit and pushes it (bump-commit-git.sh).
 # The PR reads there need a gh that answers over REST (rein-pr-handling installs one).
@@ -35,7 +36,12 @@ usage() {
   exit 2
 }
 ver_re='^[0-9]+\.[0-9]+\.[0-9]+$'
-say() { jq -cn --arg r "$1" --arg w "$2" '{result: $r, reason: $w}'; }
+run_code="${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
+say() {
+  local why="$2"
+  [[ "$1" != blocked ]] || why="$why (run $run_code)"
+  jq -cn --arg r "$1" --arg w "$why" '{result: $r, reason: $w}'
+}
 
 # Prints none or bump <X.Y.Z>; returns 1 when a version is not plain X.Y.Z.
 rule() {
@@ -68,6 +74,16 @@ tmpref=""
 trap 'rm -rf "$tmp"; [[ -z "$tmpref" ]] || gh api -X DELETE "repos/$owner/$repo/git/refs/heads/$tmpref" >/dev/null 2>&1' EXIT
 # Print a blocked answer, with the first line of the error, and stop.
 fail() { say blocked "$1: $(head -n1 "$tmp/err" 2>/dev/null)"; exit 0; }
+# The same for a git step of the cloud path: $1 what happened, $2 what to do.
+# git names the remote on its first line, so take the lines that name the cause.
+git_fail() {
+  local why
+  why="$({ grep -m1 '^ ! \[' "$tmp/err"; grep -m2 -E '^(remote|error|fatal):|^CONFLICT' "$tmp/err"; } | tr -s '[:space:]' ' ')"
+  [[ -n "$why" ]] || why="$(head -n1 "$tmp/err" 2>/dev/null)"
+  why="${why% }"
+  say blocked "$1, so nothing was merged. $2. git said: ${why# }"
+  exit 0
+}
 
 if ! pr="$(gh pr view "$url" --json state,baseRefName,headRefName,headRefOid,isCrossRepository 2>"$tmp/err")"; then
   fail "gh pr view failed"
@@ -160,15 +176,14 @@ cloud=no
 mtree=""
 if [[ "$cloud" == yes ]]; then
   . "$(dirname "$0")/bump-commit-git.sh"
-  git_fetch_pair || fail "cannot fetch the head and the base"
+  git_fetch_pair || git_fail "git could not fetch the branch and its base" "Check the network and the access to the repo, then run the merge again"
 fi
 if [[ "$merge" == yes ]]; then
   x="$base_tip"
   if [[ "$(jq -r .status <<<"$cmp")" == diverged && "$cloud" == yes ]]; then
     x="$sha"
     if ! mtree="$(git_merge_tree)"; then
-      say blocked "cannot merge the base into the branch: $(head -n1 "$tmp/err")"
-      exit 0
+      git_fail "git could not merge the base into the branch" "Merge the base into the branch, fix any conflict, push, then run the merge again"
     fi
   elif [[ "$(jq -r .status <<<"$cmp")" == diverged ]]; then
     # The merge runs in a temp ref, so the head moves only at the bump commit.
@@ -190,7 +205,8 @@ if [[ "$x" != "$sha" ]]; then
   x_json="$(read_file "$x")" || fail "cannot read package.json at the merge"
 fi
 if [[ -n "$mtree" ]]; then
-  git_show "$mtree:package.json" >"$tmp/x.json" || fail "cannot read package.json at the merge"
+  git_show "$mtree:package.json" >"$tmp/x.json" ||
+    git_fail "git could not read package.json of the merged branch" "Check that the branch keeps package.json, then run the merge again"
 else
   jq -r .content <<<"$x_json" | base64 -d >"$tmp/x.json" 2>"$tmp/err" || fail "cannot decode package.json"
 fi
@@ -215,7 +231,8 @@ pin=none
 if readme_json="$(gh api "repos/$owner/$repo/readme?ref=$x" 2>"$tmp/err")"; then
   rpath="$(jq -r .path <<<"$readme_json")"
   if [[ -n "$mtree" ]]; then
-    git_show "$mtree:$rpath" >"$tmp/readme.md" || fail "cannot read the README at the merge"
+    git_show "$mtree:$rpath" >"$tmp/readme.md" ||
+      git_fail "git could not read the README of the merged branch" "Check that the branch keeps the README, then run the merge again"
   else
     jq -r .content <<<"$readme_json" | base64 -d >"$tmp/readme.md" 2>"$tmp/err" ||
       fail "cannot decode the README"
@@ -239,7 +256,7 @@ message="chore: bump version at merge ($new_ver)"
 # One commit on top of the checked head holds both files; with the merge it also
 # has the base tip as a second parent.
 if [[ "$cloud" == yes ]]; then
-  git_bump_commit || fail "the bump commit failed"
+  git_bump_commit || git_fail "git could not make the version bump commit" "Fix what git reports, then run the merge again"
 else
   base_tree="$(gh api "repos/$owner/$repo/git/commits/$x" --jq .tree.sha 2>"$tmp/err")" ||
     fail "cannot read the tree to bump"
@@ -272,7 +289,7 @@ if [[ "$(jq -r .headRefOid <<<"$now")" != "$sha" ]]; then
   exit 0
 fi
 if [[ "$cloud" == yes ]]; then
-  git_push_head || fail "the branch did not take the bump commit"
+  git_push_head || git_fail "the branch did not take the bump commit" "Check that the branch did not move and that no rule or hook refuses the push, then run the merge again"
 elif ! gh api -X PATCH "repos/$owner/$repo/git/refs/heads/$head_ref" -f sha="$commit" -F force=false >/dev/null 2>"$tmp/err"; then
   fail "the branch did not take the bump commit"
 fi
