@@ -14,8 +14,9 @@
 # {"result": "bumped" | "bumped_wait", "sha": ..., "reason": "-"}:
 #   none: the head has no package.json, or the rule says none.
 #   bumped: the version line of the bumped tree got the new version; sha is its commit.
-#     A commit based on the checked head changes only that version line and the README
-#     pin line. A merge-mode bump, with two parents, fails that check: merge-record.sh
+#     A commit based on the checked head changes only that version line, the README
+#     pin line and, in a repo with a .changeset/ directory, adds an empty changeset.
+#     A merge-mode bump, with two parents, fails that check: merge-record.sh
 #     then names it unreviewed. merge-record.sh checks the files by content.
 #   bumped_wait: the same bump in a repo with CI; the new head must pass its checks
 #     before it merges, so the caller merges nothing now.
@@ -252,6 +253,15 @@ if [[ "$merge" == yes ]]; then
   fi
 fi
 
+# changeset-check needs a .changeset/*.md in a commit that changes source, so a repo
+# with a .changeset/ directory gets an empty changeset (the file `changeset add --empty` writes).
+cs=no
+if gh api "repos/$owner/$repo/contents/.changeset?ref=$x" >/dev/null 2>"$tmp/err"; then
+  cs=yes
+elif ! grep -q 'HTTP 404' "$tmp/err"; then
+  fail "cannot read the .changeset directory"
+fi
+cs_path=".changeset/bump-${new_ver//./-}.md"
 message="chore: bump version at merge ($new_ver)"
 # One commit on top of the checked head holds both files; with the merge it also
 # has the base tip as a second parent.
@@ -260,12 +270,15 @@ if [[ "$cloud" == yes ]]; then
 else
   base_tree="$(gh api "repos/$owner/$repo/git/commits/$x" --jq .tree.sha 2>"$tmp/err")" ||
     fail "cannot read the tree to bump"
+  tree_json="$(jq -n --arg base "$base_tree" --rawfile pkg "$tmp/x.json" \
+  '{base_tree: $base, tree: [{path: "package.json", mode: "100644", type: "blob", content: $pkg}]}')"
   if [[ "$pin" == changed ]]; then
-    tree_json="$(jq -n --arg base "$base_tree" --arg rp "$rpath" --rawfile pkg "$tmp/x.json" --rawfile rd "$tmp/readme.md" \
-    '{base_tree: $base, tree: [{path: "package.json", mode: "100644", type: "blob", content: $pkg}, {path: $rp, mode: "100644", type: "blob", content: $rd}]}')"
-  else
-    tree_json="$(jq -n --arg base "$base_tree" --rawfile pkg "$tmp/x.json" \
-    '{base_tree: $base, tree: [{path: "package.json", mode: "100644", type: "blob", content: $pkg}]}')"
+    tree_json="$(jq --arg rp "$rpath" --rawfile rd "$tmp/readme.md" \
+    '.tree += [{path: $rp, mode: "100644", type: "blob", content: $rd}]' <<<"$tree_json")"
+  fi
+  if [[ "$cs" == yes ]]; then
+    tree_json="$(jq --arg p "$cs_path" \
+    '.tree += [{path: $p, mode: "100644", type: "blob", content: "---\n---\n"}]' <<<"$tree_json")"
   fi
   if ! tree="$(gh api -X POST "repos/$owner/$repo/git/trees" --input - <<<"$tree_json" --jq .sha 2>"$tmp/err")" || [[ -z "$tree" ]]; then
     fail "the bump tree failed"

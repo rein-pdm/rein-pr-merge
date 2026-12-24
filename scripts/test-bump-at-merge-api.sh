@@ -43,6 +43,12 @@ case "$*" in
   "api -X POST repos/o/r/git/commits --input - --jq .sha") cat >"$LOG.commit"; echo commit1 ;;
   "api -X PATCH repos/o/r/git/refs/heads/feat "*) echo '{}' ;;
   "api repos/o/r/commits/commit1 --jq .parents[].sha") jq -r '.parents[]' "$LOG.commit" ;;
+  "api repos/o/r/contents/.changeset?ref="*)
+    case "$FAKE_CHANGESET" in
+      yes) echo '[{"name":"README.md"}]' ;;
+      error) echo "HTTP 500: boom" >&2; exit 1 ;;
+      *) echo "HTTP 404: Not Found" >&2; exit 1 ;;
+    esac ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -61,7 +67,7 @@ run() { # <compare file> ; prints the bump answer, the calls are in $tmp/log
   : >"$tmp/log"; rm -f "$tmp/log."*
   env PATH="$tmp/bin:$PATH" LOG="$tmp/log" SHA="$SHA" BASE="$BASE" BASE2="$BASE2" MERGED="$MERGED" \
     FAKE_STATE="${FAKE_STATE:-OPEN}" FAKE_LATE_STATE="${FAKE_LATE_STATE:-}" \
-    FAKE_CMP="$1" FAKE_HEAD_PKG="$tmp/head.json" FAKE_BASE_PKG="$tmp/base.json" \
+    FAKE_CMP="$1" FAKE_HEAD_PKG="$tmp/head.json" FAKE_BASE_PKG="$tmp/base.json" FAKE_CHANGESET="${FAKE_CHANGESET:-no}" \
     FAKE_MERGE="${FAKE_MERGE:-ok}" FAKE_MOVE="${FAKE_MOVE:-}" FAKE_CI="${FAKE_CI:-false}" REIN_PR_HANDLING_DIR="$tmp/pr" \
     bash scripts/bump-at-merge.sh https://github.com/o/r/pull/7 "$SHA" 2>/dev/null
 }
@@ -152,5 +158,31 @@ if grep -q '"result":"blocked"' <<<"$out" && grep -q 'the PR is merged' <<<"$out
   ok "i PR merged before the PATCH: blocked, no head PATCH"
 else
   bad "i PR merged before the PATCH" "$out patches=$(patches) pr_reads=$(cat "$tmp/log.pr" 2>/dev/null)"
+fi
+
+# j. the repo has a .changeset/ directory: the bump commit adds the empty changeset next to package.json.
+out=$(FAKE_CHANGESET=yes run "$tmp/behind.json")
+if grep -q '"result":"bumped"' <<<"$out" && [ "$(patches)" = 1 ] &&
+  jq -e '.tree[] | select(.path == ".changeset/bump-0-70-54.md" and .content == "---\n---\n")' "$tmp/log.tree" >/dev/null &&
+  jq -e '.tree[] | select(.path == "package.json")' "$tmp/log.tree" >/dev/null; then
+  ok "j .changeset present: the bump commit adds an empty changeset with package.json"
+else
+  bad "j .changeset present" "$out tree=$(cat "$tmp/log.tree" 2>/dev/null)"
+fi
+
+# k. no .changeset/ directory: the bump commit holds package.json only.
+out=$(run "$tmp/behind.json")
+if grep -q '"result":"bumped"' <<<"$out" && ! grep -q changeset "$tmp/log.tree"; then
+  ok "k no .changeset directory: no changeset in the bump commit"
+else
+  bad "k no .changeset directory" "$out tree=$(cat "$tmp/log.tree" 2>/dev/null)"
+fi
+
+# l. the .changeset directory cannot be read (not a 404): blocked, no tree or PATCH.
+out=$(FAKE_CHANGESET=error run "$tmp/behind.json")
+if grep -q '"result":"blocked"' <<<"$out" && [ "$(patches)" = 0 ] && ! grep -q 'git/trees' "$tmp/log"; then
+  ok "l .changeset read fails: blocked, no tree, no head PATCH"
+else
+  bad "l .changeset read fails" "$out log=$(cat "$tmp/log")"
 fi
 exit $fail

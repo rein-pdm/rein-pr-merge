@@ -27,6 +27,7 @@ case "$*" in
   "api -X POST repos/o/r/git/commits --input - --jq .sha") cat >"$LOG.commit"; echo commit1 ;;
   "api -X PATCH repos/o/r/git/refs/heads/feat "*) echo '{}' ;;
   "api repos/o/r/commits/commit1 --jq .parents[].sha") echo "$SHA" ;;
+  "api repos/o/r/contents/.changeset?ref=$SHA") echo "HTTP 404: Not Found" >&2; exit 1 ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
