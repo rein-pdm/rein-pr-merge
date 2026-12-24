@@ -1,6 +1,7 @@
 import { mergeCommit } from "./merge_commit";
 import { jira } from "./track_points/jira";
 import { project } from "./track_points/project";
+import { ownerRead } from "./track_points/owner_read";
 
 interface Input {
   /** The link of the pull request to merge. */
@@ -28,9 +29,10 @@ interface Owner {
    * neither 🤖 nor 🧭, and that says to merge without tracking the open
    * points? It must be posted after the latest review. */
   merge_untracked: boolean;
-  /** Is a critical review point open: not fixed at the head, not answered
-   * with a disagree reply, not capped by the review loop, and its thread not
-   * resolved? */
+  /** Is a critical review point open: its thread not resolved, and not
+   * closed by an owner reply that says it is fixed at the head, disagrees,
+   * or caps it with a follow-up issue when it is not a security or data-loss
+   * fault? */
   critical_open: boolean;
 }
 
@@ -40,21 +42,13 @@ interface Owner {
  * other pull request takes its tracker from its repository: a Jira project,
  * GitHub issues, or none. The owner is never asked where to track the points.
  * The trackers take only points that are not critical, so an open critical
- * point stops the merge here, before any tracker branch.
+ * point stops the merge here, before any tracker branch. A Critical point
+ * capped by the review loop is already in its follow-up issue.
  */
 export default async function trackPoints({ pr }: Input) {
   /** The owner's comments on the pull request, any draft ask, and any open
    * critical review point. */
-  const owner: Owner = await request(`Read the comments, reviews and head of
-    ${pr}: gh pr view ${pr} --json comments,reviews,headRefOid,commits. The
-    owner is gh api user --jq .login. An owner comment has that author, a body
-    that starts with neither 🤖 nor 🧭, names the full head sha, and is posted
-    after the latest review. ready_asked: a draft with a 🤖 Asked owner to mark
-    it ready comment at its head sha. critical_open: from gh api graphql
-    reviewThreads(first: 100) isResolved and comments body. A critical point is
-    a thread whose first body has (Critical). It is open when isResolved is
-    false, no reply says Fixed in the headRefOid or disagrees, and, unless it
-    is a security or data-loss fault, no reply starts "🤖 Review loop cap".`);
+  const owner: Owner = await request(ownerRead(pr=pr));
 
   if (owner.critical_open) {
     return `Do not merge ${pr}. Post no tracker comment. Release your claim on
