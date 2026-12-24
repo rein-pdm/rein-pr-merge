@@ -259,7 +259,8 @@ cs=no
 if gh api "repos/$owner/$repo/contents/.changeset?ref=$x" >/dev/null 2>"$tmp/err"; then
   cs=yes
 elif ! grep -q 'HTTP 404' "$tmp/err"; then
-  fail "cannot read the .changeset directory"
+  say blocked "cannot read the .changeset directory, so nothing was merged. Check that the token can read the repo, then run the merge again. gh said: $(head -n1 "$tmp/err")"
+  exit 0
 fi
 cs_path=".changeset/bump-${new_ver//./-}.md"
 message="chore: bump version at merge ($new_ver)"
