@@ -29,7 +29,8 @@ interface Owner {
    * points? It must be posted after the latest review. */
   merge_untracked: boolean;
   /** Is a critical review point open: not fixed at the head, not answered
-   * with a disagree reply, and its thread not resolved? */
+   * with a disagree reply, not capped by the review loop, and its thread not
+   * resolved? */
   critical_open: boolean;
 }
 
@@ -52,7 +53,8 @@ export default async function trackPoints({ pr }: Input) {
     it ready comment at its head sha. critical_open: from gh api graphql
     reviewThreads(first: 100) isResolved and comments body. A critical point is
     a thread whose first body has (Critical). It is open when isResolved is
-    false, no reply says Fixed in the headRefOid, and no reply disagrees.`);
+    false, no reply says Fixed in the headRefOid or disagrees, and, unless it
+    is a security or data-loss fault, no reply starts "🤖 Review loop cap".`);
 
   if (owner.critical_open) {
     return `Do not merge ${pr}. Post no tracker comment. Release your claim on
