@@ -31,8 +31,7 @@ interface Owner {
   merge_untracked: boolean;
   /** Is a critical review point open: its thread not resolved, and not
    * closed by an owner reply that says it is fixed at the head, disagrees,
-   * or caps it with a follow-up issue when it is not a security or data-loss
-   * fault? */
+   * or is the pr-comments cap reply with an open follow-up issue? */
   critical_open: boolean;
 }
 

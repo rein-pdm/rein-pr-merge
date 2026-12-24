@@ -5,10 +5,10 @@ interface Input {
 
 /**
  * The brief that reads the owner's comments, any draft ask and any open
- * critical point. A Critical thread that pr-comments capped after five review
- * rounds is tracked in a follow-up issue, so it does not stop the merge,
- * unless it is a security or data-loss fault: a fault that exposes a secret,
- * breaks auth or permissions, allows injection, or can lose or corrupt data.
+ * critical point. pr-comments owns the review loop cap: it caps a Critical
+ * point only when it is not a security or data-loss fault, tracks it in a
+ * follow-up issue and replies on its thread. That reply closes the thread
+ * here, so the cap rule and its reply text stay in pr-comments alone.
  */
 export default function ownerRead({ pr }: Input) {
   return `Read the comments, reviews and head of
@@ -17,12 +17,11 @@ export default function ownerRead({ pr }: Input) {
     that starts with neither 🤖 nor 🧭, names the full head sha, and is posted
     after the latest review. ready_asked: a draft with a 🤖 Asked owner to mark
     it ready comment at its head sha. critical_open: from gh api graphql
-    reviewThreads(first: 100) isResolved and comments body and author login. A
-    critical point is a thread whose first body has (Critical). It is open
-    when isResolved is false, unless a reply by the owner closes it, with no
-    comment after that reply: a reply that says Fixed in the headRefOid, a
-    reply that disagrees, or a reply that starts "🤖 Review loop cap reached
-    (5 rounds)" and links its follow-up issue, when the point is not a
-    security or data-loss fault: a fault that exposes a secret, breaks auth
-    or permissions, allows injection, or can lose or corrupt data.`;
+    reviewThreads, paged while hasNextPage, each thread's isResolved and the
+    body and author login of its comments. A critical point is a thread whose
+    first body has (Critical). It is open when isResolved is false, unless a
+    reply by the owner closes it, with no comment after that reply: a reply
+    that says Fixed in the headRefOid, a reply that disagrees, or the reply
+    that pr-comments posts when it caps the review loop, when it links a
+    follow-up issue that gh issue view shows open.`;
 }
