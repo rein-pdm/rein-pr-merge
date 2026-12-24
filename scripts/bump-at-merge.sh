@@ -18,6 +18,7 @@
 #     pin line and, in a repo with a .changeset/ directory, adds an empty changeset.
 #     A merge-mode bump, with two parents, fails that check: merge-record.sh
 #     then names it unreviewed. merge-record.sh checks the files by content.
+#     shortcut: merge-record.sh does not know the changeset, so a bump in a .changeset/ repo may be named unreviewed, upgrade when merge-record.sh allows an empty changeset.
 #   bumped_wait: the same bump in a repo with CI; the new head must pass its checks
 #     before it merges, so the caller merges nothing now.
 #   blocked: the PR is not open, the head moved, the base moved, a read or the commit failed, or the
