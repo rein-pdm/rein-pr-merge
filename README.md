@@ -7,7 +7,8 @@ It is the merge part of [rein-pr-handling](https://github.com/tupe12334/rein-pr-
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-pr-merge#v0.31.27
+rein install -g github:tupe12334/rein-pr-merge#v0.31.28
+rein install -g github:tupe12334/rein-pr-claim#v0.1.1
 ```
 
 ## Use
@@ -76,7 +77,7 @@ After a merge into `develop` of a deployed service, the after-merge program hand
 
 ## Requirements
 
-The agent needs the GitHub CLI (`gh`), logged in, and the Atlassian tools for a Jira-linked pull request, or for a repository that works in Jira (the tracker and ticket steps). The `code-freeze` program is a peer dependency (`rein install -g github:tupe12334/rein-code-freeze#v0.1.0`). The `issue-creation` program is a peer dependency too: it creates or reuses every follow-up issue and ticket. `scripts/has-ci.sh` decides whether the repository runs CI. `scripts/own-pr.sh` decides whether the PR author is the account the agent acts as. It takes a PR URL or `owner/repo#N`, like the other scripts. It fails closed: an API error prints `false`, and a PR it cannot parse prints nothing and exits 2.
+The agent needs the GitHub CLI (`gh`), logged in, and the Atlassian tools for a Jira-linked pull request, or for a repository that works in Jira (the tracker and ticket steps). The `pr-claim` program is a peer dependency: its `scripts/release-claim.sh` posts every release note, so no agent writes one by hand (`release_note.rein`). The `code-freeze` program is a peer dependency (`rein install -g github:tupe12334/rein-code-freeze#v0.1.0`). The `issue-creation` program is a peer dependency too: it creates or reuses every follow-up issue and ticket. `scripts/has-ci.sh` decides whether the repository runs CI. `scripts/own-pr.sh` decides whether the PR author is the account the agent acts as. It takes a PR URL or `owner/repo#N`, like the other scripts. It fails closed: an API error prints `false`, and a PR it cannot parse prints nothing and exits 2.
 
 ## Develop
 

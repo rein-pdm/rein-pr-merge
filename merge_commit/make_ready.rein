@@ -1,3 +1,4 @@
+import { releaseNote } from "../release_note";
 interface Input {
   /** The link of the draft pull request with no owner-level item open. */
   pr: string;
@@ -14,9 +15,9 @@ export default async function makeReady({ pr }: Input) {
     if it succeeded.`);
 
   if (!readied) {
-    return `Release your claim on ${pr}: post a comment, 🤖 Released by
-    <your session id or name>. skipped ${pr}: it could not be marked
-    ready for review.`;
+    return releaseNote(pr=pr,
+      text=`skipped ${pr}: it could not be marked
+    ready for review.`);
   }
 
   /** Did you request the reviewers, then post the ready note? */
@@ -28,8 +29,8 @@ export default async function makeReady({ pr }: Input) {
     loop done, nothing owner-level open. Answer yes if the comment is posted.`);
 
   /** Did you release the claim on the pull request? */
-  const released: boolean = await request(`Release your claim on ${pr}:
-    post a comment, 🤖 Released by <your session id or name>.`);
+  const released: boolean = await request(releaseNote(pr=pr,
+      text=`Answer yes only if the script posted the note.`));
 
   if (!released) {
     return `readied ${pr}: marked ready for review, but its claim

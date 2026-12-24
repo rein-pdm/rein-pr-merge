@@ -1,3 +1,4 @@
+import { releaseNote } from "./release_note";
 import { mergeCommit } from "./merge_commit";
 import { jira } from "./track_points/jira";
 import { project } from "./track_points/project";
@@ -50,9 +51,10 @@ export default async function trackPoints({ pr }: Input) {
   const owner: Owner = await request(ownerRead(pr=pr));
 
   if (owner.critical_open) {
-    return `Do not merge ${pr}. Post no tracker comment. Release your claim on
-    ${pr}: 🤖 Released by <you>. skipped ${pr}: a critical review
-    point is open.`;
+    return releaseNote(pr=pr,
+      text=`Do not merge ${pr}. Post no tracker comment.
+    skipped ${pr}: a critical review
+    point is open.`);
   }
 
   if (owner.merge_untracked) {
@@ -60,8 +62,9 @@ export default async function trackPoints({ pr }: Input) {
   }
 
   if (owner.ready_asked) {
-    return `skipped ${pr}: the owner was asked to mark it ready.
-    Post no tracker comment. Release your claim on ${pr}: 🤖 Released by <you>.`;
+    return releaseNote(pr=pr,
+      text=`skipped ${pr}: the owner was asked to mark it ready.
+    Post no tracker comment.`);
   }
 
   /** Does the pull request itself carry a Jira key? */
