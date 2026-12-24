@@ -42,7 +42,7 @@ git_bump_commit() {
   fi
   if [[ "$cs" == yes ]]; then
     blob="$(printf -- '---\n---\n' | bg hash-object -w --stdin)" || return 1
-    bg update-index --cacheinfo "100644,$blob,$cs_path" || return 1
+    bg update-index --add --cacheinfo "100644,$blob,$cs_path" || return 1
   fi
   tree="$(bg write-tree)" || return 1
   unset GIT_INDEX_FILE

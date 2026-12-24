@@ -24,6 +24,7 @@ case "$args" in
   "api repos/o/r/git/ref/heads/main "*) g rev-parse main ;;
   "api repos/o/r/contents/package.json?ref="*) printf '{"content":"%s"}\n' "$(g show "${args##*ref=}:package.json" | base64 -w0)" ;;
   "api repos/o/r/readme?ref="*) printf '{"path":"README.md","content":"%s"}\n' "$(g show "${args##*ref=}:README.md" | base64 -w0)" ;;
+  "api repos/o/r/contents/.changeset?ref="*) g cat-file -e "${args##*ref=}:.changeset" 2>/dev/null && echo '[]' || { echo "HTTP 404: Not Found" >&2; exit 1; } ;;
   "api repos/o/r/compare/"*) printf '{"status":"%s","files":[{"filename":"package.json"}]}\n' "$STATUS" ;;
   "api repos/o/r/commits/"*) c="${2##*/}"; g rev-list --parents -n1 "$c" | tr ' ' '\n' | tail -n +2 ;;
   *) echo "unexpected call: $args" >&2; exit 1 ;;
@@ -68,6 +69,15 @@ check "the parents are the head then the base" "$SHA $BASE" "$(remote log -1 --f
 check "the version is the base patch plus one" 1.0.4 "$(remote show feat:package.json | jq -r .version)"
 check "the README pin moves" "rein install -g github:o/r#v1.0.4" "$(remote show feat:README.md)"
 check "both sides of the merge are kept" "base head" "$(remote show feat:a.txt) $(remote show feat:b.txt)"
+
+# A repo with a .changeset/ directory: the bump commit adds an empty changeset.
+setup b.txt
+git -C "$tmp/work" checkout -q feat && mkdir -p "$tmp/work/.changeset" && echo '{}' >"$tmp/work/.changeset/config.json" &&
+  git -C "$tmp/work" add -A && git -C "$tmp/work" commit -qm changesets && git -C "$tmp/work" push -q "$tmp/remote.git" feat &&
+  SHA="$(git -C "$tmp/work" rev-parse feat)"
+out="$(run)"
+check "a changeset directory: the bump is made" bumped "$(jq -r .result <<<"$out")"
+check "a changeset directory: the bump commit adds an empty changeset" $'---\n---' "$(remote show feat:.changeset/bump-1-0-4.md)"
 
 setup a.txt
 out="$(run)"
