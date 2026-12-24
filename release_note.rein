@@ -11,9 +11,12 @@ interface Input {
  */
 export default function releaseNote({ pr, text }: Input) {
   return `${text}
-    Release your claim on ${pr}: run these two lines, which post the
-    release note:
+    Before you answer or return, release your claim on ${pr}: run the two
+    lines below as one bash command. They post the release note:
     \`P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-claim)"\`
     \`REIN_SESSION_ID=<session id> CLAUDE_CODE_SESSION_ID=<code session id> \\
-    bash "$P/scripts/release-claim.sh" "${pr}"\``;
+    bash "$P/scripts/release-claim.sh" "${pr}"\`
+    Both session ids are the value of $CLAUDE_CODE_SESSION_ID in your own
+    shell. If the script fails, the claim is still held: say so with its
+    error line in your result, and answer no to a yes or no question.`;
 }

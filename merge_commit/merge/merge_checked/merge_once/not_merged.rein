@@ -39,7 +39,8 @@ export default async function notMerged({
    * Without the note, no later run can see the refusal, so it stops here. */
   const released: boolean = await request(releaseNote(pr=pr,
       text=`Give the release script below one more quoted argument, the line
-    Refused at ${sha}: ${evidence}. Answer yes if it is posted.`));
+    Refused at ${sha}: ${evidence}. Pass the line in single quotes, with each
+    single quote removed from it. Answer yes if it is posted.`));
 
   if (!released) {
     return `refused ${pr} at ${sha}, and its note could not be
