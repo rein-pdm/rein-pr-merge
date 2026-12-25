@@ -8,6 +8,7 @@
 # and deletes it.
 # A squash merge takes its subject and body from scripts/squash-message.sh. A
 # squash or --merge commit ends with the merger identity (scripts/merger-identity.sh).
+# A merge that deletes live resources needs the owner (scripts/live-delete.sh).
 # Prints merged on success. Any refusal or error prints refused and exits 1.
 # A merge whose outcome cannot be read prints unknown and exits 1.
 # A usage error prints nothing on stdout and exits 2.
@@ -167,6 +168,11 @@ if [[ "$has" == true ]] && ! gh pr checks "$url" >/dev/null 2>&1; then
     echo "refused: a check on $sha is red or pending, and it is not the FidesLayer validation check under the owner rule"
     exit 1
   fi
+fi
+
+if ! deletes="$("$dir/live-delete.sh" "$repo" "$number" "$sha")"; then
+  echo "$deletes"
+  exit 1
 fi
 
 body="$(mktemp)"
