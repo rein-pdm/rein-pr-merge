@@ -29,7 +29,8 @@ export default async function notMerged({
   evidence,
 }: Input) {
   if (!refused) {
-    return `Release your claim on ${pr}: post a comment, 🤖 Released by
+    return `When the reason says to check, post and ask the owner, do that
+    first. Release your claim on ${pr}: post a comment, 🤖 Released by
     <your session id or name>. skipped ${pr}: merge failed:
     ${reason}.`;
   }

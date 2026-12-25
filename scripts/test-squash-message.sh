@@ -18,6 +18,7 @@ case "$*" in
   "pr view "*"--json headRefOid"*) echo "$FAKE_SHA" ;;
   "pr view "*"baseRefName"*) echo main ;;
   "repo view "*) echo main ;;
+  "api --paginate repos/o/r/pulls/7/files"*) ;;
   "pr merge "*) printf '%s\n' "$@" >"$FAKE_DIR/merge-args"
     for a in "$@"; do
       case $prev in --body-file) cp "$a" "$FAKE_DIR/merge-body" ;; esac

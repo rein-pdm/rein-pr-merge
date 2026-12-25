@@ -8,7 +8,7 @@ fail=0
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/scripts"
-cp scripts/merge-gated.sh scripts/pr-url.sh scripts/merger-identity.sh "$tmp/scripts/"
+cp scripts/merge-gated.sh scripts/live-delete.sh scripts/pr-url.sh scripts/merger-identity.sh "$tmp/scripts/"
 printf '#!/bin/sh\necho "${HAS_CI:-false}"\n' >"$tmp/scripts/has-ci.sh"
 printf 'feat: x (#7)\n\nbody\n\nCo-Authored-By: Ann <ann@example.com>\n' >"$tmp/squash"
 printf '#!/bin/sh\ncat "$FAKE_DIR/squash"\n' >"$tmp/scripts/squash-message.sh"
@@ -32,6 +32,10 @@ case "$*" in
   "repo view "*) echo "${DEFAULT:-main}" ;;
   "pr checks "*) echo "${CHECKS_JSON:-[]}"; exit "${CHECKS_RC:-0}" ;;
   "api user"*) echo o ;;
+  "api --paginate "*"/files?"*)
+    [ -z "$FILES_FAIL" ] || { echo "HTTP 500" >&2; exit 1; }
+    cat "$FAKE_DIR/files" 2>/dev/null; exit 0 ;;
+  "api --paginate "*"approve delete"*) echo "$APPROVAL_ID" ;;
   "api --paginate "*) echo "$MARKER_AT" ;;
   "api repos/"*"/commits/"*) echo "${HEAD_AT:-2026-12-05T09:00:00Z}" ;;
   "api -X PUT "*)
@@ -254,4 +258,22 @@ if [ "$(git interpret-trailers --parse "$tmp/message" | grep -c '^Merged-By-')" 
 else
   echo "FAIL the identity joins the prose paragraph: $(cat "$tmp/body")"; fail=1
 fi
+# A merge that deletes a live resource needs the owner's approval of this head.
+tf() { printf '{"filename":"a.tf","status":"modified","deletions":1,"patch":"%s"}\n' "$1" >"$tmp/files"; }
+tf '-resource \"auth0_client\" \"x\" {'
+run none
+check "a removed resource is refused before any merge" "refused: this merge deletes live resources: auth0_client.x." 0
+run none APPROVAL_ID=5
+check "the owner's approval of this head merges" merged 1
+tf '-module \"db\" {'
+run none
+check "a removed module is refused" "refused: this merge deletes live resources: module.db." 0
+tf '-resource \"a\" \"x\" {\n+resource \"a\" \"y\" {\n+moved {\n+  from = a.x\n+  to = a.y\n+}'
+run none
+check "a resource renamed with a moved block merges" merged 1
+printf '{"filename":"a.tf","status":"removed","deletions":900}\n' >"$tmp/files"
+run none
+check "a .tf file with no patch text is refused" "refused: GitHub shows no diff for a.tf" 0
+run none FILES_FAIL=1
+check "a file list that cannot be read is refused" "refused: could not read" 0
 exit $fail
