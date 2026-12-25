@@ -408,7 +408,7 @@ expect "a non-draft goes to merge" '"key":"merge_commit/merge/merge_checked.sync
   --entry $R --answer "$DRAFT_NO" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false
 both "the draft posts its ask before it releases the claim" \
-  "\"key\":\"$R/ask_owner_ready.released\"" 'post a comment, 🤖 Released by' \
+  "\"key\":\"$R/ask_owner_ready.released\"" 'release-claim.sh' \
   --entry $R/ask_owner_ready --answer $R/ask_owner_ready.asked=true
 expect "a draft whose ask is not posted ends skipped, no owner question" \
   'could not be posted' --entry $R/ask_owner_ready \
@@ -1106,5 +1106,12 @@ never "a bumped_wait answer waits for its checks and merges nothing" 'merge-gate
   'waiting PR: the version bump commit' \
   --entry $M --answer "$SYNC_OK" --answer "$BUMP_WAIT" --answer "$M.checked={\"sha\":\"$SHA\"}" \
   --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
+
+# pr-claim posts every release note; no node asks for a hand-written one.
+if grep -rn 'Released by' --include='*.rein' --exclude-dir=node_modules .; then
+  echo "FAIL a node still asks for a hand-written release note"; fail=1
+else
+  echo "ok   every release note comes from release-claim.sh"
+fi
 
 exit $fail
