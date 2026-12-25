@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The git side of bump-at-merge.sh in a Claude Code cloud session, where the
 # session proxy refuses GitHub API writes of git data. Sourced by it; uses its
-# tmp, owner, repo, sha, base_tip, merge, mtree, x, pin, rpath, head_ref and
-# message. Errors go to $tmp/err, as the caller reads them.
+# tmp, owner, repo, sha, base_tip, merge, mtree, x, pin, rpath, cs, cs_path,
+# head_ref and message. Errors go to $tmp/err, as the caller reads them.
 gitdir="$tmp/git"
 
 bg() { git -C "$gitdir" "$@" 2>"$tmp/err"; }
@@ -39,6 +39,10 @@ git_bump_commit() {
   if [[ "$pin" == changed ]]; then
     blob="$(bg hash-object -w "$tmp/readme.md")" || return 1
     bg update-index --cacheinfo "100644,$blob,$rpath" || return 1
+  fi
+  if [[ "$cs" == yes ]]; then
+    blob="$(printf -- '---\n---\n' | bg hash-object -w --stdin)" || return 1
+    bg update-index --add --cacheinfo "100644,$blob,$cs_path" || return 1
   fi
   tree="$(bg write-tree)" || return 1
   unset GIT_INDEX_FILE
