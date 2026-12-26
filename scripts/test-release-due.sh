@@ -98,13 +98,16 @@ is "it replaces the file it read" blob1 "$(jq -r .sha "$tmp/log.put")"
 is "it writes to the release branch only" release/v0.3.0 "$(jq -r .branch "$tmp/log.put")"
 has "the body names the merged pull request" 'o/r#7' "$(jq -r .body "$tmp/log.pull")"
 is "an open release pull request is used again" "opened: https://github.com/o/r/pull/8" \
-  "$(open_pr FAKE_OPEN='release/v0.3.0 https://github.com/o/r/pull/8')"
+  "$(open_pr FAKE_OPEN='main release/v0.3.0 https://github.com/o/r/pull/8')"
 is "then nothing is written" 0 "$(grep -c -e '-X ' "$tmp/log")"
 is "a higher open one is used too" "opened: https://github.com/o/r/pull/8" \
-  "$(open_pr FAKE_OPEN='release/v0.10.0 https://github.com/o/r/pull/8')"
+  "$(open_pr FAKE_OPEN='main release/v0.10.0 https://github.com/o/r/pull/8')"
 has "a lower open one is named, and never used" \
   'https://github.com/o/r/pull/8 is open for a lower version. The merge stands, and no release was made. Close it' \
-  "$(open_pr FAKE_OPEN='release/v0.2.9 https://github.com/o/r/pull/8')"
+  "$(open_pr FAKE_OPEN='main release/v0.2.9 https://github.com/o/r/pull/8')"
+is "a release pull request into another branch is not used" \
+  "opened: https://github.com/o/r/pull/9" \
+  "$(open_pr FAKE_OPEN='develop release/v0.3.0 https://github.com/o/r/pull/8')"
 has "a version the changelog has fails" 'CHANGELOG.md already has its heading. The merge stands' \
   "$(open_pr FAKE_LOG="## [Unreleased]
 ## [0.3.0] - x")"
@@ -129,6 +132,8 @@ has "at the head of the default branch" \
   '-X PATCH repos/o/r/git/refs/heads/release/v0.3.0 -f sha=abc123 -F force=true' "$(cat "$tmp/log")"
 has "a branch with no pull request is left alone" \
   'it exists and has no pull request. The merge stands' "$(open_pr FAKE_CREATE=exists FAKE_CLOSED=0)"
+has "and a run at the same time is not disturbed" 'Another run can be opening it' \
+  "$(open_pr FAKE_CREATE=exists FAKE_CLOSED=0)"
 is "and nothing changes it" 0 "$(grep -c -e '-X PATCH' -e '-X DELETE' "$tmp/log")"
 has "another branch error fails" 'failed: could not create the branch release/v0.3.0.' "$(open_pr FAKE_CREATE=fail)"
 out=$(open_pr FAKE_B64=bad)

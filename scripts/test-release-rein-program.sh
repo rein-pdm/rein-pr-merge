@@ -45,6 +45,7 @@ case "$*" in
     [ "$FAKE_PKG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     printf '%s' "$FAKE_PKG" | base64 ;;
   *"/contents/Cargo.toml?ref=main"*)
+    [ "$FAKE_HEAD_CARGO" = error ] && { echo "gh: HTTP 502" >&2; exit 1; }
     printf '%s' "${FAKE_HEAD_CARGO:-$FAKE_CARGO}" | base64 ;;
   *"/contents/Cargo.toml?"*)
     [ "$FAKE_CARGO" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
@@ -646,12 +647,18 @@ due_check "a placeholder Cargo version stops nothing" 0.1.7 \
   "$(printf '[workspace.package]\nversion = "0.0.0-dev"\n')" "$LOG_UNRELEASED" v0.1.6
 due_check "a later Cargo bump counts" 0.2.0 "$WS_CARGO" "$LOG_UNRELEASED" v0.1.6 "$CARGO_020"
 PRE_CARGO=$(printf '[workspace.package]\nversion = "0.2.0-rc.1"\n')
-check "a suffixed Cargo version above the next release is named" \
-  'the Cargo version 0.2.0-rc.1 is above the next release v0.1.7. Set it to a plain version of 0.1.7' \
-  0 "$PR" FAKE_PKG=missing FAKE_CARGO="$PRE_CARGO" FAKE_BASE_CARGO="$PRE_CARGO" \
+due_check "a suffixed Cargo version leads to its plain version" 0.2.0 "$PRE_CARGO" "$LOG_UNRELEASED" v0.1.6
+due_check "a -dev version of the next patch does too" 0.1.7 \
+  "$(printf '[workspace.package]\nversion = "0.1.7-dev"\n')" "$LOG_UNRELEASED" v0.1.6
+check "a heading of the plain version is above the suffixed Cargo version" \
+  'released: v0.2.0 (tag only, release.yml publishes)' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$PRE_CARGO" FAKE_BASE_CARGO="$PRE_CARGO" FAKE_LOG="$LOG_NEW" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+check "a failed Cargo.toml read names its cause and the next step" \
+  'failed: could not read Cargo.toml of main. The merge stands, and no release was made. Run pr-merge again on the merged pull request. Error: gh: HTTP 502' \
+  1 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$WS_CARGO" \
   FAKE_LOG="$LOG_UNRELEASED" FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES=v0.1.6 \
-  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
-no_write "and opens no pull request"
+  FAKE_HEAD_CARGO=error FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
 check "a merge that removes the last note says nothing waits" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_OLD" \

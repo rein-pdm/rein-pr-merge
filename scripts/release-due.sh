@@ -97,12 +97,15 @@ repo="$(cut -d/ -f4,5 <<<"$url")"
 number="${url##*/}"
 branch="release/$tag"
 
+default="$(gh api "repos/$repo" --jq .default_branch 2>"$errs")" || fail "read $repo"
 # One release PR at a time, of a branch in this repo. An open one is used when
 # its version is not below the wanted one: the release step takes no lower one.
 open="$(gh api "repos/$repo/pulls?state=open&per_page=100" --paginate --jq '
   .[] | select(.head.repo.full_name == .base.repo.full_name)
   | select(.head.ref | test("^release/v[0-9]+[.][0-9]+[.][0-9]+$"))
-  | "\(.head.ref) \(.html_url)"' 2>"$errs")" || fail "list the open pull requests"
+  | "\(.base.ref) \(.head.ref) \(.html_url)"' 2>"$errs")" || fail "list the open pull requests"
+# Only a merge into the default branch makes the tag.
+open="$(sed -n "s#^$default ##p" <<<"$open")"
 if [[ -n "$open" ]]; then
   open="$(sort -V <<<"$open" | tail -n 1)"
   if [[ "$(printf '%s\n%s\n' "$branch" "${open%% *}" | sort -V | tail -n 1)" != "${open%% *}" ]]; then
@@ -113,7 +116,6 @@ if [[ -n "$open" ]]; then
   exit 0
 fi
 
-default="$(gh api "repos/$repo" --jq .default_branch 2>"$errs")" || fail "read $repo"
 head="$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha 2>"$errs")" ||
   fail "read $default"
 log="repos/$repo/contents/CHANGELOG.md?ref=$head"
@@ -155,7 +157,8 @@ if ! gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" \
     --jq length 2>"$errs")" || fail "read the pull requests of $branch"
   if [[ "$closed" == 0 ]]; then
     fail "use the branch $branch: it exists and has no pull request" \
-      "Open its pull request or delete the branch, then run pr-merge again."
+      "Another run can be opening it, so run pr-merge again first. Delete the" \
+      "branch only when it still has no pull request."
   fi
   was="$(gh api "repos/$repo/git/ref/heads/$branch" --jq .object.sha 2>"$errs")" ||
     fail "read the branch $branch"

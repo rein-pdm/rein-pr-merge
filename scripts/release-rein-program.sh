@@ -9,7 +9,7 @@
 #     no version, so release-due.sh opened the release PR at that link.
 #   skipped: not merged | not merged into <default> |
 #     not a rein program or a rust release | no workflow releases on v* tags |
-#     release notes wait, but <no plain vX.Y.Z tag | the Cargo version is above> |
+#     release notes wait, but the repo has no plain vX.Y.Z tag |
 #     not an own repo (<owner>) | version <version> not bumped; next version is <N> |
 #     changelog version <X.Y.Z> not newer than <highest> |
 #     changelog version <X.Y.Z> below cargo version <V> |
@@ -109,9 +109,10 @@ changelog_versions() {
   sed -n 's/^## \[\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\].*$/\1/p'
 }
 
-# Reads version lines on stdin; prints the highest, or nothing.
+# Reads version lines on stdin; prints the highest, or nothing. sort -V puts ~
+# before the end of a line, so 0.2.0-rc.1 ranks below 0.2.0, as in semver.
 highest() {
-  sed '/^$/d' | sort -V | tail -1
+  sed '/^$/d; s/-/~/' | sort -V | tail -1 | sed 's/~/-/'
 }
 
 # True when version $1 is higher than $2, or $2 is empty.
@@ -132,6 +133,14 @@ read_changelog() {
     echo "failed: read CHANGELOG.md: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
+}
+
+# Ends the due step with one full failed line: due_failed <what> <cause>.
+due_failed() {
+  echo "failed: could not $1. The merge stands, and no release was made." \
+    "Run pr-merge again on the merged pull request. Error: $2." \
+    "Run code: ${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
+  exit 1
 }
 
 # Sets tag_max to the highest vX.Y.Z tag of the repo, or to nothing.
@@ -476,26 +485,16 @@ if [[ -z "$kind" ]]; then
           exit 0
         fi
         if [[ -n "$due" ]]; then
-          # The Cargo version of the default branch now, as the notes are.
-          if ! head_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$default" \
-            --jq .content 2>"$errs")"; then
-            echo "failed: read Cargo.toml of $default: $(tr '\n' ' ' <"$errs")"
-            exit 1
-          fi
+          # Not below the Cargo version of the default branch now. A suffixed
+          # one, such as 0.2.0-dev, leads to its plain version.
+          head_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$default" \
+            --jq .content 2>"$errs")" ||
+            due_failed "read Cargo.toml of $default" "$(tr '\n' ' ' <"$errs")"
           workspace_version "$default" "$(printf '%s' "$head_b64" | base64 -d)"
-          if [[ "$ws_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            due="$(printf '%s\n%s\n' "$due" "$ws_version" | highest)"
-          elif ! is_newer "$due" "$ws_version"; then
-            echo "skipped: release notes wait, but the Cargo version $ws_version" \
-              "is above the next release v$due. Set it to a plain version of" \
-              "$due or higher in a pull request, and take it through pr-handling."
-            exit 0
-          fi
-        fi
-        if [[ -n "$due" ]]; then
+          due="$(printf '%s\n%s\n' "$due" "${ws_version%%-*}" | highest)"
           if ! opened="$("$dir/release-due.sh" open "$ref" "v$due")"; then
             [[ -n "$opened" ]] ||
-              opened="failed: could not open the release v$due. The merge stands, and no release was made. Read the output above, then run pr-merge again. Run code: ${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
+              due_failed "open the release v$due" "see the output above"
             echo "$opened"
             exit 1
           fi
