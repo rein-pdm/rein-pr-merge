@@ -10,7 +10,7 @@
 #          ## [Unreleased], and nothing else. The merge of that PR makes the tag
 #          (release-rein-program.sh), and the tag publishes. One last line:
 #            opened: <url>   the PR, new or already open (head release/v*)
-#            failed: <what>. <next step> Error: <gh error>. Run code: <code>
+#            failed: <what>. <next step> [Error: <error>.] Run code: <code>
 #                            no release PR is open; exit 1
 # The bump follows semver, as cargo and npm read it. A breaking entry (it says
 # "Breaking", or sits under ### Removed) raises the major version, or the minor
@@ -78,10 +78,14 @@ fail() {
   cause="$(tr '\n' ' ' <"$errs")"
   echo "failed: could not $what. The merge stands, and no release was made." \
     "$next" \
-    "Error: ${cause:-see the output above}. Run code: $run_code"
+    "${cause:+Error: $cause. }Run code: $run_code"
   exit 1
 }
-trap 'fail "finish line $LINENO of release-due.sh"' ERR
+stopped() {
+  [[ -s "$errs" ]] || printf 'see the output above' >"$errs"
+  fail "finish line $1 of release-due.sh"
+}
+trap 'stopped "$LINENO"' ERR
 
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! url="$("$dir/pr-url.sh" "${2:-}")" || [[ ! "${3:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -163,7 +167,7 @@ undo() {
   if ! gh api -X DELETE "repos/$repo/git/refs/heads/$branch" >/dev/null 2>"$errs"; then
     printf '%s; delete %s: %s' "$first" "$branch" "$(cat "$errs")" >"$errs.all"
     mv "$errs.all" "$errs"
-    fail "$1" "The branch $branch is left: the next run uses it again. Run pr-merge again."
+    fail "$1" "Delete the branch $branch, then run pr-merge again."
   fi
   printf '%s' "$first" >"$errs"
   fail "$1"

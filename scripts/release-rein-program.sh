@@ -470,6 +470,9 @@ if [[ -z "$kind" ]]; then
           want="## [$version]"
           [[ -z "$last" ]] ||
             want="of a version above $last, and not below $version,"
+          # A first heading must equal the Cargo version, and be a plain X.Y.Z.
+          [[ -n "$last" || "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            want="of a plain version, and sets it in Cargo.toml in place of $version,"
           echo "skipped: release notes wait, but the repo has no v tag to count" \
             "from. Open a pull request that adds the heading $want to" \
             "CHANGELOG.md, and take it through pr-handling."

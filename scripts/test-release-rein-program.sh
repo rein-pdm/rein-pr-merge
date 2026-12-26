@@ -627,6 +627,13 @@ check "release notes in a repo with no v tag name the missing tag" \
   FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
 last_is "it names a version that the release takes" "skipped: release notes wait, but the repo has no v tag to count from. Open a pull request that adds the heading of a version above 0.1.6, and not below 0.1.6, to CHANGELOG.md, and take it through pr-handling."
 no_write "a repo with no v tag gets no pull request"
+PRE_CARGO=$(printf '[workspace.package]\nversion = "0.1.0-rc.1"\n')
+check "a first release with a suffixed version asks for a plain one" \
+  'of a plain version, and sets it in Cargo.toml in place of 0.1.0-rc.1, to CHANGELOG.md' \
+  0 "$PR" FAKE_PKG=missing FAKE_CARGO="$PRE_CARGO" FAKE_BASE_CARGO="$PRE_CARGO" \
+  FAKE_LOG="## [Unreleased]
+- a fix" FAKE_BASE_LOG="## [Unreleased]" FAKE_TAG_NAMES= FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$REF_WF"
 check "a merge that removes the last note says nothing waits" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_OLD" \

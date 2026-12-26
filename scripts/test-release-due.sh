@@ -103,6 +103,8 @@ is "then nothing is written" 0 "$(grep -c -e '-X ' "$tmp/log")"
 has "a version the changelog has fails" 'CHANGELOG.md already has its heading. The merge stands' \
   "$(open_pr FAKE_LOG="## [Unreleased]
 ## [0.3.0] - x")"
+out=$(open_pr FAKE_LOG='## [0.1.0]')
+is "a failure with no other error names none" 0 "$(printf '%s' "$out" | grep -c 'Error:')"
 has "a changelog with no Unreleased heading fails" 'CHANGELOG.md has no ## [Unreleased] heading. The merge stands' \
   "$(open_pr FAKE_LOG='## [0.1.0]')"
 out=$(open_pr FAKE_PULL=fail)
@@ -113,7 +115,7 @@ has "and its branch is deleted" '-X DELETE repos/o/r/git/refs/heads/release/v0.3
 out=$(open_pr FAKE_PULL=fail FAKE_DELETE=fail)
 has "a failed clean-up is named, with the first error" \
   'Error: gh: HTTP 500; delete release/v0.3.0: gh: HTTP 502. Run code: ' "$out"
-has "and it says what comes next" 'The branch release/v0.3.0 is left: the next run uses it again' "$out"
+has "and it says what comes next" 'Delete the branch release/v0.3.0, then run pr-merge again.' "$out"
 out=$(open_pr FAKE_CREATE=exists)
 has "an old branch of a closed release pull request starts again" \
   "opened: https://github.com/o/r/pull/9" "$out"
@@ -127,6 +129,9 @@ has "another branch error fails" 'failed: could not create the branch release/v0
 out=$(open_pr FAKE_B64=bad)
 has "an unreadable changelog fails with its cause" 'failed: could not decode CHANGELOG.md. The merge stands' "$out"
 has "and names the decode error" 'Error: base64: ' "$out"
+mkdir "$tmp/noawk" && printf '#!/bin/sh\nexit 3\n' >"$tmp/noawk/awk" && chmod +x "$tmp/noawk/awk"
+has "an unexpected stop points at the output above" \
+  'Error: see the output above. Run code: ' "$(open_pr PATH="$tmp/noawk:$tmp/bin:$PATH")"
 has "a usage error has a run code" 'Run code: ' "$(scripts/release-due.sh open 2>&1)"
 
 # The walk: a due release opens the pull request, then the agent releases it.
