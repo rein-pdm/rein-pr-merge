@@ -44,7 +44,7 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$LOG"
 case "$*" in
-  *"/pulls?state=closed&head=o:release/v0.3.0"*) echo "$FAKE_CLOSED" ;;
+  *"/pulls?state=all&head=o:release/v0.3.0"*) [ -z "$FAKE_PRS" ] || printf '%b\n' "$FAKE_PRS" ;;
   *"/git/ref/heads/release/v0.3.0"*) echo old456 ;;
   *"/pulls?state=open"*) [ "$FAKE_OPEN" = none ] || echo "$FAKE_OPEN" ;;
   *" --jq .default_branch") echo main ;;
@@ -83,7 +83,7 @@ LOG_TEXT='# Changelog
 open_pr() {
   rm -f "$tmp/log" "$tmp/log.put" "$tmp/log.pull"
   env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_OPEN=none FAKE_LOG="$LOG_TEXT" \
-    FAKE_PULL=ok FAKE_CLOSED=1 "$@" bash scripts/release-due.sh open o/r#7 v0.3.0 2>&1
+    FAKE_PULL=ok FAKE_PRS='closed https://github.com/o/r/pull/5' "$@" bash scripts/release-due.sh open o/r#7 v0.3.0 2>&1
 }
 is "it opens the release pull request" "opened: https://github.com/o/r/pull/9" "$(open_pr)"
 wrote=$(jq -r .content "$tmp/log.put" | base64 -d)
@@ -96,6 +96,7 @@ has "the compare links move on" '[Unreleased]: https://github.com/o/r/compare/v0
 [0.3.0]: https://github.com/o/r/compare/v0.2.1...v0.3.0' "$wrote"
 is "it replaces the file it read" blob1 "$(jq -r .sha "$tmp/log.put")"
 is "it writes to the release branch only" release/v0.3.0 "$(jq -r .branch "$tmp/log.put")"
+has "the body states the whole version rule" 'not below the version in Cargo.toml' "$(jq -r .body "$tmp/log.pull")"
 has "the body names the merged pull request" 'o/r#7' "$(jq -r .body "$tmp/log.pull")"
 is "an open release pull request is used again" "opened: https://github.com/o/r/pull/8" \
   "$(open_pr FAKE_OPEN='main release/v0.3.0 https://github.com/o/r/pull/8')"
@@ -131,9 +132,12 @@ has "and its old commit is named" 'It was at old456.' "$out"
 has "at the head of the default branch" \
   '-X PATCH repos/o/r/git/refs/heads/release/v0.3.0 -f sha=abc123 -F force=true' "$(cat "$tmp/log")"
 has "a branch with no pull request is left alone" \
-  'it exists and has no pull request. The merge stands' "$(open_pr FAKE_CREATE=exists FAKE_CLOSED=0)"
+  'it exists and has no pull request. The merge stands' "$(open_pr FAKE_CREATE=exists FAKE_PRS=)"
 has "and a run at the same time is not disturbed" 'Another run can be opening it' \
-  "$(open_pr FAKE_CREATE=exists FAKE_CLOSED=0)"
+  "$(open_pr FAKE_CREATE=exists FAKE_PRS=)"
+has "a branch of an open pull request into another branch is left alone" \
+  'https://github.com/o/r/pull/6 is open from it into another branch. The merge stands' \
+  "$(open_pr FAKE_CREATE=exists FAKE_PRS='open https://github.com/o/r/pull/6\nclosed https://github.com/o/r/pull/5')"
 is "and nothing changes it" 0 "$(grep -c -e '-X PATCH' -e '-X DELETE' "$tmp/log")"
 has "another branch error fails" 'failed: could not create the branch release/v0.3.0.' "$(open_pr FAKE_CREATE=fail)"
 out=$(open_pr FAKE_B64=bad)

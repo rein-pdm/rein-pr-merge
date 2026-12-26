@@ -111,14 +111,24 @@ changelog_versions() {
 
 # Reads version lines on stdin; prints the highest, or nothing. sort -V puts ~
 # before the end of a line, so 0.2.0-rc.1 ranks below 0.2.0, as in semver.
+# Build metadata (+x) has no rank there, so it goes.
 highest() {
-  sed '/^$/d; s/-/~/' | sort -V | tail -1 | sed 's/~/-/'
+  sed '/^$/d; s/+.*//; s/-/~/' | sort -V | tail -1 | sed 's/~/-/'
 }
 
 # True when version $1 is higher than $2, or $2 is empty.
 is_newer() {
   [[ -z "$2" ]] && return 0
-  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | highest)" == "$1" ]]
+  local a="${1%%+*}" b="${2%%+*}"
+  [[ "$a" != "$b" && "$(printf '%s\n%s\n' "$a" "$b" | highest)" == "$a" ]]
+}
+
+# Ends the run with one full failed line: stop_failed <what> <cause>.
+stop_failed() {
+  echo "failed: could not $1. The merge stands, and no release was made." \
+    "Run pr-merge again on the merged pull request. Error: $2." \
+    "Run code: ${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
+  exit 1
 }
 
 # Sets log_text to CHANGELOG.md at a ref; empty when the file is absent.
@@ -130,25 +140,15 @@ read_changelog() {
   elif grep -q 'HTTP 404' "$errs"; then
     log_text=""
   else
-    echo "failed: read CHANGELOG.md: $(tr '\n' ' ' <"$errs")"
-    exit 1
+    stop_failed "read CHANGELOG.md" "$(tr '\n' ' ' <"$errs")"
   fi
-}
-
-# Ends the due step with one full failed line: due_failed <what> <cause>.
-due_failed() {
-  echo "failed: could not $1. The merge stands, and no release was made." \
-    "Run pr-merge again on the merged pull request. Error: $2." \
-    "Run code: ${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
-  exit 1
 }
 
 # Sets tag_max to the highest vX.Y.Z tag of the repo, or to nothing.
 read_tag_max() {
   if ! tag_names="$(gh api "repos/$repo/tags" --paginate --jq '.[].name' \
     2>"$errs")"; then
-    echo "failed: read tags: $(tr '\n' ' ' <"$errs")"
-    exit 1
+    stop_failed "read tags" "$(tr '\n' ' ' <"$errs")"
   fi
   tag_max="$(sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' \
     <<<"$tag_names" | highest)"
@@ -489,12 +489,12 @@ if [[ -z "$kind" ]]; then
           # one, such as 0.2.0-dev, leads to its plain version.
           head_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$default" \
             --jq .content 2>"$errs")" ||
-            due_failed "read Cargo.toml of $default" "$(tr '\n' ' ' <"$errs")"
+            stop_failed "read Cargo.toml of $default" "$(tr '\n' ' ' <"$errs")"
           workspace_version "$default" "$(printf '%s' "$head_b64" | base64 -d)"
-          due="$(printf '%s\n%s\n' "$due" "${ws_version%%-*}" | highest)"
+          due="$(printf '%s\n%s\n' "$due" "${ws_version%%[-+]*}" | highest)"
           if ! opened="$("$dir/release-due.sh" open "$ref" "v$due")"; then
             [[ -n "$opened" ]] ||
-              due_failed "open the release v$due" "see the output above"
+              stop_failed "open the release v$due" "see the output above"
             echo "$opened"
             exit 1
           fi
@@ -556,7 +556,7 @@ if [[ -z "$kind" ]]; then
       echo "skipped: changelog version $version not newer than $floor"
       exit 0
     fi
-    if [[ "$version" != "$cargo_ver" ]] && ! is_newer "$version" "$cargo_ver"; then
+    if [[ "$version" != "${cargo_ver%%+*}" ]] && ! is_newer "$version" "$cargo_ver"; then
       echo "skipped: changelog version $version below cargo version $cargo_ver"
       exit 0
     fi

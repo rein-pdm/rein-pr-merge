@@ -153,9 +153,15 @@ new="$(awk -v v="$version" -v tag="$tag" '
 if ! gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" \
   -f "sha=$head" >/dev/null 2>"$errs"; then
   grep -q 'already exists' "$errs" || fail "create the branch $branch"
-  closed="$(gh api "repos/$repo/pulls?state=closed&head=${repo%%/*}:$branch" \
-    --jq length 2>"$errs")" || fail "read the pull requests of $branch"
-  if [[ "$closed" == 0 ]]; then
+  prs="$(gh api "repos/$repo/pulls?state=all&head=${repo%%/*}:$branch" \
+    --jq '.[] | "\(.state) \(.html_url)"' 2>"$errs")" ||
+    fail "read the pull requests of $branch"
+  other="$(sed -n 's/^open //p' <<<"$prs" | head -n 1)"
+  if [[ -n "$other" ]]; then
+    fail "use the branch $branch: $other is open from it into another branch" \
+      "Merge or close that pull request, then run pr-merge again."
+  fi
+  if [[ -z "$prs" ]]; then
     fail "use the branch $branch: it exists and has no pull request" \
       "Another run can be opening it, so run pr-merge again first. Delete the" \
       "branch only when it still has no pull request."
@@ -195,7 +201,7 @@ Adds the heading \`## [$version]\` to CHANGELOG.md. The merge makes the tag \`$t
 
 ## Test
 
-The version comes from the notes under \`## [Unreleased]\` by semver (\`scripts/release-due.sh\` of pr-merge). No code changes.
+The version is the next one by semver for the notes under \`## [Unreleased]\`. It is above every \`v\` tag and every version heading, and not below the version in Cargo.toml. No code changes.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)"
 pr="$({ jq -n --arg t "chore: release $tag" --arg b "$body" --arg h "$branch" --arg d "$default" \

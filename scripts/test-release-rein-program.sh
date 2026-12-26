@@ -53,6 +53,7 @@ case "$*" in
     printf '%s' "$FAKE_CARGO" | base64 ;;
   *" --jq .base.sha") echo "$FAKE_BASE_SHA" ;;
   *"/tags --paginate"*)
+    [ "$FAKE_TAG_NAMES" = error ] && { echo "gh: HTTP 502" >&2; exit 1; }
     echo $FAKE_TAG_NAMES | tr ' ' '\n' ;;
   *"/contents/CHANGELOG.md?ref=$FAKE_BASE_SHA"*)
     [ "$FAKE_BASE_LOG" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
@@ -650,6 +651,17 @@ PRE_CARGO=$(printf '[workspace.package]\nversion = "0.2.0-rc.1"\n')
 due_check "a suffixed Cargo version leads to its plain version" 0.2.0 "$PRE_CARGO" "$LOG_UNRELEASED" v0.1.6
 due_check "a -dev version of the next patch does too" 0.1.7 \
   "$(printf '[workspace.package]\nversion = "0.1.7-dev"\n')" "$LOG_UNRELEASED" v0.1.6
+META_CARGO=$(printf '[workspace.package]\nversion = "0.2.0+1.1.1"\n')
+due_check "build metadata is no part of a due version" 0.2.0 "$META_CARGO" "$LOG_UNRELEASED" v0.1.6
+check "a heading equals a Cargo version with build metadata" \
+  'released: v0.2.0 (tag only, release.yml publishes)' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$META_CARGO" FAKE_BASE_CARGO="$META_CARGO" FAKE_LOG="$LOG_NEW" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+check "a failed tags read names its cause and the next step" \
+  'failed: could not read tags. The merge stands, and no release was made. Run pr-merge again on the merged pull request. Error: gh: HTTP 502' \
+  1 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$WS_CARGO" \
+  FAKE_LOG="$LOG_UNRELEASED" FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES=error \
+  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
 check "a heading of the plain version is above the suffixed Cargo version" \
   'released: v0.2.0 (tag only, release.yml publishes)' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$PRE_CARGO" FAKE_BASE_CARGO="$PRE_CARGO" FAKE_LOG="$LOG_NEW" \
