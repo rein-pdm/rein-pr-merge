@@ -464,19 +464,23 @@ if [[ -z "$kind" ]]; then
         # the release finds them under a version, so nothing is released twice.
         read_changelog "$default"
         read_tag_max
-        due="$("$dir/release-due.sh" next "${tag_max:-0.0.0}" <<<"$log_text")"
+        # The release step takes only a version above every tag and heading, and
+        # not below the Cargo version, so the count starts from all three.
+        from="$(printf '%s\n%s\n' "$tag_max" "$(changelog_versions <<<"$log_text")" |
+          highest)"
+        due="$("$dir/release-due.sh" next "${from:-0.0.0}" <<<"$log_text")"
         if [[ -n "$due" && -z "$tag_max" ]]; then
-          last="$(highest <<<"$base_versions")"
-          want="## [$version]"
-          [[ -z "$last" ]] ||
-            want="of a version above $last, and not below $version,"
-          # A first heading must equal the Cargo version, and be a plain X.Y.Z.
-          [[ -n "$last" || "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
-            want="of a plain version, and sets it in Cargo.toml in place of $version,"
-          echo "skipped: release notes wait, but the repo has no v tag to count" \
-            "from. Open a pull request that adds the heading $want to" \
-            "CHANGELOG.md, and take it through pr-handling."
+          echo "skipped: release notes wait, but the repo has no v tag yet. The" \
+            "first release is by hand: make its v tag, then run pr-merge again."
           exit 0
+        fi
+        if [[ -n "$due" && ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "skipped: release notes wait, but the Cargo version $version is" \
+            "not a plain X.Y.Z. Set a plain one in a pull request."
+          exit 0
+        fi
+        if [[ -n "$due" ]] && is_newer "$version" "$due"; then
+          due="$version"
         fi
         if [[ -n "$due" ]]; then
           if ! opened="$("$dir/release-due.sh" open "$ref" "v$due")"; then

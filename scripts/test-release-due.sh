@@ -132,6 +132,8 @@ has "and names the decode error" 'Error: base64: ' "$out"
 mkdir "$tmp/noawk" && printf '#!/bin/sh\nexit 3\n' >"$tmp/noawk/awk" && chmod +x "$tmp/noawk/awk"
 has "an unexpected stop points at the output above" \
   'Error: see the output above. Run code: ' "$(open_pr PATH="$tmp/noawk:$tmp/bin:$PATH")"
+mkdir "$tmp/nojq" && printf '#!/bin/sh\necho "jq: broken" >&2\nexit 3\n' >"$tmp/nojq/jq" && chmod +x "$tmp/nojq/jq"
+has "a broken jq is named" 'Error: jq: broken' "$(open_pr PATH="$tmp/nojq:$tmp/bin:$PATH")"
 has "a usage error has a run code" 'Run code: ' "$(scripts/release-due.sh open 2>&1)"
 
 # The walk: a due release opens the pull request, then the agent releases it.

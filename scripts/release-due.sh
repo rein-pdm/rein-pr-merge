@@ -172,10 +172,10 @@ undo() {
   printf '%s' "$first" >"$errs"
   fail "$1"
 }
-jq -n --arg m "chore: release $tag" --arg b "$branch" --arg s "$blob" \
+{ jq -n --arg m "chore: release $tag" --arg b "$branch" --arg s "$blob" \
   --arg c "$(printf '%s\n' "$new" | base64 | tr -d '\n')" \
   '{message: $m, branch: $b, sha: $s, content: $c}' |
-  gh api -X PUT "repos/$repo/contents/CHANGELOG.md" --input - >/dev/null 2>"$errs" ||
+  gh api -X PUT "repos/$repo/contents/CHANGELOG.md" --input - >/dev/null; } 2>"$errs" ||
   undo "write CHANGELOG.md"
 
 body="## Why
@@ -191,8 +191,8 @@ Adds the heading \`## [$version]\` to CHANGELOG.md. The merge makes the tag \`$t
 The version comes from the notes under \`## [Unreleased]\` by semver (\`scripts/release-due.sh\` of pr-merge). No code changes.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)"
-pr="$(jq -n --arg t "chore: release $tag" --arg b "$body" --arg h "$branch" --arg d "$default" \
+pr="$({ jq -n --arg t "chore: release $tag" --arg b "$body" --arg h "$branch" --arg d "$default" \
   '{title: $t, body: $b, head: $h, base: $d}' |
-  gh api -X POST "repos/$repo/pulls" --input - --jq .html_url 2>"$errs")" ||
+  gh api -X POST "repos/$repo/pulls" --input - --jq .html_url; } 2>"$errs")" ||
   undo "open the release pull request"
 echo "opened: $pr"
