@@ -689,6 +689,10 @@ check "a Cargo version below the newest tag is never released" \
   FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$OLD_WS_CARGO" \
   FAKE_TAG_NAMES="v0.2.0 v0.3.0" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
 no_write "a Cargo version below the newest tag makes no tag"
+check "a rerun of an older release stays released" \
+  'released: v0.1.6 (tagged earlier at this merge commit)' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$OLD_WS_CARGO" FAKE_TAG=here \
+  FAKE_TAG_NAMES="v0.1.6 v0.3.0" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
 check "a merge that removes the last note says nothing waits" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_OLD" \

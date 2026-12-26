@@ -36,6 +36,7 @@ is "a removal raises the major" 2.0.0 "$(next 1.2.3 '### Removed\n\n- a')"
 is "below 1.0.0 a breaking entry raises the minor" 0.3.0 "$(next 0.2.1 '### Added\n\n- b\n\n### Changed\n\n- **Breaking:** a')"
 is "below 1.0.0 an addition raises the patch" 0.2.2 "$(next 0.2.1 '### Added\n\n- a')"
 is "a lowercase breaking change counts" 2.0.0 "$(next 1.2.3 '### Changed\n\n- a breaking change of the API')"
+is "a note that denies a breaking change is no breaking entry" 1.2.4 "$(next 1.2.3 '- a. This is not a breaking change.')"
 is "non-breaking is no breaking entry" 1.2.4 "$(next 1.2.3 '### Fixed\n\n- non-breaking space')"
 printf '' | scripts/release-due.sh next v1 >/dev/null 2>&1
 is "a bad version is a usage error" 2 "$?"

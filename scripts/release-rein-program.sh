@@ -454,15 +454,6 @@ if [[ -z "$kind" ]]; then
   # shortcut: pulls base.sha can be older than the merge base of a squash
   # merge; the floor and the Cargo check still bound what is tagged.
   tag_only=""
-  if [[ "$old_version" != "$version" ]]; then
-    # A public version below the newest one can not be taken back.
-    read_tag_max
-    if is_newer "$tag_max" "$version"; then
-      echo "skipped: version $version is below the newest tag v$tag_max. Set one" \
-        "above it in a pull request, with the waiting notes under its heading."
-      exit 0
-    fi
-  fi
   if [[ "$old_version" == "$version" ]]; then
     if ! base_sha="$(gh api "repos/$repo/pulls/$number" --jq .base.sha \
       2>"$errs")"; then
@@ -725,6 +716,17 @@ if [[ "$kind" == rein ]] &&
     failed "tag blocked: $pkg_name $version breaks $broken caller(s); $state" \
       "Fix the callers named above, then run pr-merge again."
     exit 1
+  fi
+fi
+
+# A new public version below the newest one can not be taken back. A tag-only
+# release has this check above.
+if [[ -z "$tagged_before" && "$kind" == rust && "${tag_only:-}" != yes ]]; then
+  read_tag_max
+  if is_newer "$tag_max" "$version"; then
+    echo "skipped: version $version is below the newest tag v$tag_max. Set one" \
+      "above it in a pull request, with the waiting notes under its heading."
+    exit 0
   fi
 fi
 

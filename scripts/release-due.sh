@@ -46,8 +46,10 @@ next_version() {
 
   level=patch
   if grep -qE '^### Added' <<<"$text"; then level=minor; fi
-  if grep -qE '^### Removed|(^|[^[:alnum:]-])(Breaking|BREAKING|breaking change)([^[:alnum:]]|$)' \
-    <<<"$text"; then
+  # A line that says "no", "not a" or "non-" breaking is no breaking entry.
+  if grep -viE '(^|[^[:alnum:]])(no|not|non)[ -]+(a +)?breaking' <<<"$text" |
+    grep -E '^### Removed|(^|[^[:alnum:]-])(Breaking|BREAKING|breaking change)([^[:alnum:]]|$)' \
+      >/dev/null; then
     level=major
   fi
   if [[ "$major" == 0 ]]; then
