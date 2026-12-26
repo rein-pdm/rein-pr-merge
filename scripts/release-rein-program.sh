@@ -4,7 +4,9 @@
 # publishes on v tags. Never moves a tag.
 # Usage: release-rein-program.sh <pr-url>
 # Prints one line per step, then one result line. The first word of the result
-# is released, skipped or failed:
+# is released, due, skipped or failed:
+#   due: <url>: the merge added notes under ## [Unreleased] of CHANGELOG.md and
+#     no version, so release-due.sh opened the release PR at that link.
 #   skipped: not merged | not merged into <default> |
 #     not a rein program or a rust release | no workflow releases on v* tags |
 #     not an own repo (<owner>) | version <version> not bumped; next version is <N> |
@@ -129,6 +131,17 @@ read_changelog() {
     echo "failed: read CHANGELOG.md: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
+}
+
+# Sets tag_max to the highest vX.Y.Z tag of the repo, or to nothing.
+read_tag_max() {
+  if ! tag_names="$(gh api "repos/$repo/tags" --paginate --jq '.[].name' \
+    2>"$errs")"; then
+    echo "failed: read tags: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  tag_max="$(sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' \
+    <<<"$tag_names" | highest)"
 }
 
 # Reads a Cargo.toml on stdin; prints the [package] name, or nothing.
@@ -441,6 +454,24 @@ if [[ -z "$kind" ]]; then
       fi
     done <<<"$(changelog_versions <<<"$now_log")"
     if [[ -z "$new_versions" ]]; then
+      # New notes under ## [Unreleased], in a repo whose release workflow takes
+      # the version from the tag: open the release PR.
+      notes_now="$("$dir/release-due.sh" notes <<<"$now_log")"
+      notes_base="$("$dir/release-due.sh" notes <<<"$base_log")"
+      if [[ "$proves" == yes && "$notes_now" != "$notes_base" ]]; then
+        read_tag_max
+        due=""
+        [[ -z "$tag_max" ]] ||
+          due="$("$dir/release-due.sh" next "$tag_max" <<<"$now_log")"
+        if [[ -n "$due" ]]; then
+          if ! opened="$("$dir/release-due.sh" open "$ref" "v$due")"; then
+            echo "$opened"
+            exit 1
+          fi
+          echo "due: ${opened#opened: }"
+          exit 0
+        fi
+      fi
       # A peer PR may have bumped and tagged this version first: name its tag.
       # A missing tag answers 404 or 422 (No commit found for SHA).
       if tag_sha="$(gh api "repos/$repo/commits/v$version" --jq .sha \
@@ -481,13 +512,7 @@ if [[ -z "$kind" ]]; then
 
     # The floor: the highest base heading or v tag. A backfill, a renamed
     # heading or an old version is never released.
-    if ! tag_names="$(gh api "repos/$repo/tags" --paginate --jq '.[].name' \
-      2>"$errs")"; then
-      echo "failed: read tags: $(tr '\n' ' ' <"$errs")"
-      exit 1
-    fi
-    tag_max="$(sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' \
-      <<<"$tag_names" | highest)"
+    read_tag_max
     floor="$(printf '%s\n%s\n' "$(highest <<<"$base_versions")" "$tag_max" |
       highest)"
     # With no base heading and no tag there is nothing to compare with: only

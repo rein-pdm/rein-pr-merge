@@ -69,6 +69,10 @@ case "$*" in
     [ "$FAKE_TAG" = here ] && { echo '{}'; exit 0; }
     [ "$FAKE_TAG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  *"/pulls?state=open"*) ;;
+  *"/git/ref/heads/main"*) echo abc123 ;;
+  *"/contents/CHANGELOG.md --input"*) cat >/dev/null ;;
+  *"-X POST repos/o/r/pulls "*) cat >/dev/null; echo https://github.com/o/r/pull/9 ;;
   *"/git/refs "*)
     case "$FAKE_CREATE" in fail|raced) echo "gh: Reference already exists (HTTP 422)" >&2; exit 1 ;; esac
     echo '{}' ;;
@@ -605,6 +609,19 @@ check "an Unreleased CHANGELOG entry is not a version" \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_UNRELEASED" \
   FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
 no_write "an Unreleased entry makes no tag and no install"
+check "new Unreleased notes make a release due when the tag sets the version" \
+  'due: https://github.com/o/r/pull/9' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_UNRELEASED" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES="v0.1.5 v0.1.6" FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$REF_WF"
+last_is "the due line is the last line" 'due: https://github.com/o/r/pull/9'
+logged "the release pull request is on the release branch" 'refs/heads/release/v0.1.7'
+no_install "a due release makes no install"
+check "notes that the parent already had make no release due" \
+  'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_UNRELEASED" \
+  FAKE_BASE_LOG="$LOG_UNRELEASED" FAKE_TAG_NAMES=v0.1.6 FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$REF_WF"
 check "a rust install that leaves no crate version fails" \
   'installed none not 0.1.6; install it by hand: cargo install --git https://github.com/o/r --tag v0.1.6 --locked r' \
   1 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_WORKFLOWS=$WF \
@@ -839,6 +856,8 @@ mkdir -p "$tmp/nocall/pm/scripts"
 check "an installed dir with no check-callers.sh fails as missing" \
   'failed: check-callers.sh is missing at' 1 "$PR" REIN_PR_MERGE_DIR="$tmp/nocall/pm"
 lacks "a missing installed check-callers.sh prints no released line" 'released: '
+
+scripts/test-release-due.sh || fail=1
 
 if [ "$fail" = 0 ]; then
   echo "all release checks passed"

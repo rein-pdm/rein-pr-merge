@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# The due release of a repo whose release workflow takes the version from the
+# tag, and whose merge added notes under ## [Unreleased] with no version.
+# Usage: release-due.sh notes < CHANGELOG.md
+#          Prints the ## [Unreleased] section.
+#        release-due.sh next <latest X.Y.Z> < CHANGELOG.md
+#          Prints the next version, or nothing when that section has no entry.
+#        release-due.sh open <merged-pr-url | owner/repo#N> <vX.Y.Z>
+#          Opens the release PR. It adds the heading ## [X.Y.Z] - <date> under
+#          ## [Unreleased], and nothing else. The merge of that PR makes the tag
+#          (release-rein-program.sh), and the tag publishes. One last line:
+#            opened: <url>   the PR, new or already open (head release/v*)
+#            failed: <why>   no release PR is open; exit 1
+# The bump follows semver, as cargo and npm read it. A breaking entry (it says
+# "Breaking", or sits under ### Removed) raises the major version, or the minor
+# version below 1.0.0. An ### Added section raises the minor version, or the
+# patch version below 1.0.0. Any other change raises the patch version.
+set -euo pipefail
+
+usage() {
+  echo "usage: release-due.sh notes | next <latest X.Y.Z> | open <pr-url | owner/repo#N> <vX.Y.Z>" >&2
+  exit 2
+}
+
+# Reads a changelog on stdin.
+notes() {
+  tr -d '\r' | awk '
+    /^## \[/ { on = ($0 ~ /^## \[Unreleased\]/); next }
+    on && /^\[[^]]+\]: / { next }
+    on'
+}
+
+next_version() {
+  local text level major minor patch
+  text="$(notes)"
+  if [[ ! "${1:-}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+    usage
+  fi
+  major=$((10#${BASH_REMATCH[1]}))
+  minor=$((10#${BASH_REMATCH[2]}))
+  patch=$((10#${BASH_REMATCH[3]}))
+  # Headings alone are no change.
+  grep -qvE '^[[:space:]]*(#.*)?$' <<<"$text" || return 0
+
+  level=patch
+  if grep -qE '^### Added' <<<"$text"; then level=minor; fi
+  if grep -qE '^### Removed|(^|[^[:alnum:]-])(Breaking|BREAKING)([^[:alnum:]]|$)' \
+    <<<"$text"; then
+    level=major
+  fi
+  if [[ "$major" == 0 ]]; then
+    if [[ "$level" == major ]]; then level=minor; else level=patch; fi
+  fi
+  case "$level" in
+    major) echo "$((major + 1)).0.0" ;;
+    minor) echo "$major.$((minor + 1)).0" ;;
+    patch) echo "$major.$minor.$((patch + 1))" ;;
+  esac
+}
+
+case "${1:-}" in
+  notes) notes; exit 0 ;;
+  next) next_version "${2:-}"; exit 0 ;;
+  open) ;;
+  *) usage ;;
+esac
+
+errs="$(mktemp)"
+trap 'rm -f "$errs"' EXIT
+fail() {
+  echo "failed: $1: $(tr '\n' ' ' <"$errs")"
+  exit 1
+}
+
+dir="$(cd "$(dirname "$0")" && pwd)"
+if ! url="$("$dir/pr-url.sh" "${2:-}")" || [[ ! "${3:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  usage
+fi
+tag="$3"
+version="${3#v}"
+repo="$(cut -d/ -f4,5 <<<"$url")"
+number="${url##*/}"
+branch="release/$tag"
+
+# One release PR at a time, of a branch in this repo.
+open="$(gh api "repos/$repo/pulls?state=open&per_page=100" --paginate --jq '
+  .[] | select(.head.repo.full_name == .base.repo.full_name)
+  | select(.head.ref | startswith("release/v")) | .html_url' 2>"$errs")" ||
+  fail "list the open pull requests"
+if [[ -n "$open" ]]; then
+  echo "opened: $(head -n 1 <<<"$open")"
+  exit 0
+fi
+
+default="$(gh api "repos/$repo" --jq .default_branch 2>"$errs")" || fail "read $repo"
+head="$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha 2>"$errs")" ||
+  fail "read $default"
+log="repos/$repo/contents/CHANGELOG.md?ref=$head"
+b64="$(gh api "$log" --jq .content 2>"$errs")" || fail "read CHANGELOG.md"
+blob="$(gh api "$log" --jq .sha 2>"$errs")" || fail "read CHANGELOG.md"
+old="$(base64 -d <<<"$b64")"
+if grep -qF "## [$version]" <<<"$old"; then
+  echo "failed: CHANGELOG.md already has the heading $version"
+  exit 1
+fi
+new="$(awk -v v="$version" -v day="$(date -u +%F)" '
+  { print }
+  !done && /^## \[Unreleased\]/ { print "\n## [" v "] - " day; done = 1 }
+' <<<"$old")"
+if [[ "$new" == "$old" ]]; then
+  echo "failed: CHANGELOG.md has no ## [Unreleased] heading"
+  exit 1
+fi
+# The compare links at the end, when the file has them.
+new="$(awk -v v="$version" -v tag="$tag" '
+  /^\[Unreleased\]: .*\/compare\/.*\.\.\.HEAD$/ {
+    base = $0; sub(/^\[Unreleased\]: /, "", base); sub(/\.\.\.HEAD$/, "", base)
+    from = base; sub(/.*\/compare\//, "", from)
+    sub(/\/compare\/.*/, "/compare/", base)
+    print "[Unreleased]: " base tag "...HEAD"
+    print "[" v "]: " base from "..." tag
+    next
+  }
+  { print }
+' <<<"$new")"
+
+gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" -f "sha=$head" \
+  >/dev/null 2>"$errs" || fail "create the branch $branch"
+# A branch with no PR would block the next run, so it goes on a failure.
+undo() {
+  gh api -X DELETE "repos/$repo/git/refs/heads/$branch" >/dev/null 2>&1 || true
+  fail "$1"
+}
+jq -n --arg m "chore: release $tag" --arg b "$branch" --arg s "$blob" \
+  --arg c "$(printf '%s\n' "$new" | base64 | tr -d '\n')" \
+  '{message: $m, branch: $b, sha: $s, content: $c}' |
+  gh api -X PUT "repos/$repo/contents/CHANGELOG.md" --input - >/dev/null 2>"$errs" ||
+  undo "write CHANGELOG.md"
+
+body="## Why
+
+$repo#$number merged a change with release notes, and no release has it yet.
+
+## What
+
+Adds the heading \`## [$version]\` to CHANGELOG.md. The merge makes the tag \`$tag\`, and the tag starts the release workflow, which publishes. A published version stays public.
+
+## Test
+
+The version comes from the notes under \`## [Unreleased]\` by semver (\`scripts/release-due.sh\` of pr-merge). No code changes.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+pr="$(jq -n --arg t "chore: release $tag" --arg b "$body" --arg h "$branch" --arg d "$default" \
+  '{title: $t, body: $b, head: $h, base: $d}' |
+  gh api -X POST "repos/$repo/pulls" --input - --jq .html_url 2>"$errs")" ||
+  undo "open the release pull request"
+echo "opened: $pr"

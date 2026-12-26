@@ -1,0 +1,116 @@
+#!/bin/sh
+# Offline checks of a due release: release-due.sh with a stub gh, and the
+# walk that tells the agent to release without the owner.
+cd "$(dirname "$0")/.." || exit 1
+fail=0
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+# is <name> <wanted> <got>
+is() {
+  if [ "$2" = "$3" ]; then echo "ok   $1"; else
+    echo "FAIL $1: wanted [$2], got [$3]"
+    fail=1
+  fi
+}
+# has <name> <text> <output>
+has() {
+  case $3 in
+    *"$2"*) echo "ok   $1" ;;
+    *) echo "FAIL $1: no [$2] in: $3"; fail=1 ;;
+  esac
+}
+
+# next <latest> <notes>: the next version for these unreleased notes.
+next() {
+  printf '# Changelog\n\n## [Unreleased]\n\n%b\n\n## [0.0.9] - 2026-01-01\n\n### Removed\n\n- old\n' "$2" |
+    scripts/release-due.sh next "$1"
+}
+is "no notes print no version" "" "$(next 1.2.3 '')"
+is "headings alone print no version" "" "$(next 1.2.3 '### Added')"
+is "a fix raises the patch" 1.2.4 "$(next 1.2.3 '### Fixed\n\n- a')"
+is "an addition raises the minor" 1.3.0 "$(next 1.2.3 '### Added\n\n- a')"
+is "a breaking entry raises the major" 2.0.0 "$(next 1.2.3 '### Changed\n\n- **Breaking (Rust):** a')"
+is "a removal raises the major" 2.0.0 "$(next 1.2.3 '### Removed\n\n- a')"
+is "below 1.0.0 a breaking entry raises the minor" 0.3.0 "$(next 0.2.1 '### Added\n\n- b\n\n### Changed\n\n- **Breaking:** a')"
+is "below 1.0.0 an addition raises the patch" 0.2.2 "$(next 0.2.1 '### Added\n\n- a')"
+is "non-breaking is no breaking entry" 1.2.4 "$(next 1.2.3 '### Fixed\n\n- non-breaking space')"
+printf '' | scripts/release-due.sh next v1 >/dev/null 2>&1
+is "a bad version is a usage error" 2 "$?"
+
+# The stub answers from FAKE_* and logs each call; a written body is kept.
+mkdir "$tmp/bin"
+cat >"$tmp/bin/gh" <<'STUB'
+#!/bin/sh
+echo "$*" >>"$LOG"
+case "$*" in
+  *"/pulls?state=open"*) [ "$FAKE_OPEN" = none ] || echo "$FAKE_OPEN" ;;
+  *" --jq .default_branch") echo main ;;
+  *"/git/ref/heads/main"*) echo abc123 ;;
+  *"/contents/CHANGELOG.md?ref=abc123 --jq .sha") echo blob1 ;;
+  *"/contents/CHANGELOG.md?ref=abc123 --jq .content") printf '%s\n' "$FAKE_LOG" | base64 ;;
+  *"-X POST repos/o/r/git/refs"*) echo '{}' ;;
+  *"-X DELETE "*) ;;
+  *"-X PUT "*) cat >"$LOG.put" ;;
+  *"-X POST repos/o/r/pulls"*)
+    cat >"$LOG.pull"
+    [ "$FAKE_PULL" = fail ] && { echo "gh: HTTP 500" >&2; exit 1; }
+    echo https://github.com/o/r/pull/9 ;;
+  *) echo "unexpected call: $*" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/bin/gh"
+LOG_TEXT='# Changelog
+
+## [Unreleased]
+
+### Fixed
+
+- a
+
+## [0.2.1] - 2026-11-24
+
+[Unreleased]: https://github.com/o/r/compare/v0.2.1...HEAD'
+# open_pr [VAR=value ...]: run the script for v0.3.0.
+open_pr() {
+  rm -f "$tmp/log" "$tmp/log.put" "$tmp/log.pull"
+  env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_OPEN=none FAKE_LOG="$LOG_TEXT" \
+    FAKE_PULL=ok "$@" bash scripts/release-due.sh open o/r#7 v0.3.0 2>&1
+}
+is "it opens the release pull request" "opened: https://github.com/o/r/pull/9" "$(open_pr)"
+wrote=$(jq -r .content "$tmp/log.put" | base64 -d)
+has "the heading holds the version, above the notes" "## [Unreleased]
+
+## [0.3.0] - $(date -u +%F)
+
+### Fixed" "$wrote"
+has "the compare links move on" '[Unreleased]: https://github.com/o/r/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/o/r/compare/v0.2.1...v0.3.0' "$wrote"
+is "it replaces the file it read" blob1 "$(jq -r .sha "$tmp/log.put")"
+is "it writes to the release branch only" release/v0.3.0 "$(jq -r .branch "$tmp/log.put")"
+has "the body names the merged pull request" 'o/r#7' "$(jq -r .body "$tmp/log.pull")"
+is "an open release pull request is used again" "opened: https://github.com/o/r/pull/8" \
+  "$(open_pr FAKE_OPEN=https://github.com/o/r/pull/8)"
+is "then nothing is written" 0 "$(grep -c -e '-X ' "$tmp/log")"
+has "a version the changelog has fails" 'failed: CHANGELOG.md already has' \
+  "$(open_pr FAKE_LOG="## [Unreleased]
+## [0.3.0] - x")"
+has "a changelog with no Unreleased heading fails" 'failed: CHANGELOG.md has no' \
+  "$(open_pr FAKE_LOG='## [0.1.0]')"
+has "a refused pull request fails" 'failed: open the release pull request' "$(open_pr FAKE_PULL=fail)"
+has "and its branch is deleted" '-X DELETE repos/o/r/git/refs/heads/release/v0.3.0' "$(cat "$tmp/log")"
+
+# The walk: a due release opens the pull request, then the agent releases it.
+F=finish_merged
+RP=merge_commit/merge/merge_checked/merge_once/release_program
+AR=merge_commit/merge/merge_checked/merge_once/after_release
+walk() { rein step --root . --json --input pr=PR --entry $F "$@" 2>&1 | sed 's/\\n */ /g'; }
+DUE="$F.release={\"outcome\":\"due\",\"line\":\"due: https://github.com/o/r/pull/9\"}"
+has "a due release step answers with its line" 'The release of PR is due' \
+  "$(walk --answer "$F.release>$RP.done={\"outcome\":\"due\",\"line\":\"due: x\"}" | sed 's/the release/The release/')"
+has "a due release does the after-merge steps first" "$AR.ended>@after-merge/" "$(walk --answer "$DUE")"
+out=$(walk --answer "$DUE" --answer "$AR.ended={\"result\":\"done\"}")
+has "then the agent releases it now" 'needs a release, due: https://github.com/o/r/pull/9. Release it now' "$out"
+has "with pr-handling" '--flow pr-handling' "$out"
+has "and never waits for the owner" 'Do not ask the owner and do not wait for an approval' "$out"
+exit $fail

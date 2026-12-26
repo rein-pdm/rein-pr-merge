@@ -7,7 +7,7 @@ It is the merge part of [rein-pr-handling](https://github.com/tupe12334/rein-pr-
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-pr-merge#v0.31.29
+rein install -g github:tupe12334/rein-pr-merge#v0.32.0
 rein install -g github:tupe12334/rein-pr-claim#v0.1.1
 ```
 
@@ -51,6 +51,8 @@ A hand-off carries only string inputs, so the program asks the stacked question 
   Run the walk from `$HOME`, never from an installed program folder: the release reinstalls programs and deletes that folder under a running walk.
 
   If the merge leaves that Cargo version unchanged and adds CHANGELOG.md headings `## [X.Y.Z]` that the PR base did not have, the highest new heading is the version: only the tag is made, and `release.yml` publishes (`released: v<X.Y.Z> (tag only, release.yml publishes)`). That version must be higher than every heading of the PR base and than the newest `v` tag, or the release is skipped (`changelog version <X.Y.Z> not newer than <highest>`). The other new headings are listed in a `note:` line. The release workflow must read the version from the tag (`GITHUB_REF` or `github.ref`), or the release is skipped (`release workflow does not take the version from the tag`).
+
+  If the merge adds notes under `## [Unreleased]` and no heading, and the release workflow takes the version from the tag, a release is due. `scripts/release-due.sh` picks the version by semver, and opens the release pull request or uses the open one (`due: <url>`). After the after-merge steps, the program tells the agent to run pr-handling on it at once, and not to ask the owner (owner rule, 2026-12-26). The merge of that pull request makes the tag, and the tag publishes.
 
   A Rust release happens only in a repo the account owns or administers (a workplace repo is never tagged). A feature PR must bump that version, or add that heading, for a release to happen. After each install, the installed version must equal the tag's version. A rein program is found by its package name, with or without the `@scope/`. A mismatch retries the install once (a Rust retry uses `--force`), then fails with the captured output. An existing tag is skipped, never moved, unless it already points at this merge commit: an earlier run of this merge made it, so the release installs it when missing and says `released: v<version> (tagged earlier at this merge commit)`. A failed release never stops or undoes the merge, and only `released` answers the release question yes.
 
