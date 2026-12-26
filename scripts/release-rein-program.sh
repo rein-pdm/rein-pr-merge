@@ -9,6 +9,7 @@
 #     no version, so release-due.sh opened the release PR at that link.
 #   skipped: not merged | not merged into <default> |
 #     not a rein program or a rust release | no workflow releases on v* tags |
+#     release notes wait, but the repo has no v tag to count from |
 #     not an own repo (<owner>) | version <version> not bumped; next version is <N> |
 #     changelog version <X.Y.Z> not newer than <highest> |
 #     changelog version <X.Y.Z> below cargo version <V> |
@@ -463,12 +464,16 @@ if [[ -z "$kind" ]]; then
         # the release finds them under a version, so nothing is released twice.
         read_changelog "$default"
         read_tag_max
-        due=""
-        [[ -z "$tag_max" ]] ||
-          due="$("$dir/release-due.sh" next "$tag_max" <<<"$log_text")"
+        if [[ -z "$tag_max" ]]; then
+          echo "skipped: release notes wait, but the repo has no v tag to count" \
+            "from. Open a pull request that adds the first heading ## [X.Y.Z]" \
+            "to CHANGELOG.md, and take it through pr-handling."
+          exit 0
+        fi
+        due="$("$dir/release-due.sh" next "$tag_max" <<<"$log_text")"
         if [[ -n "$due" ]]; then
           if ! opened="$("$dir/release-due.sh" open "$ref" "v$due")"; then
-            echo "$opened"
+            echo "${opened:-failed: release-due.sh stopped with no message}"
             exit 1
           fi
           echo "due: ${opened#opened: }"

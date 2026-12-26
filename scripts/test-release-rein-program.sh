@@ -620,6 +620,12 @@ check "new Unreleased notes make a release due when the tag sets the version" \
 last_is "the due line is the last line" 'due: https://github.com/o/r/pull/9'
 logged "the release pull request is on the release branch" 'refs/heads/release/v0.1.7'
 no_install "a due release makes no install"
+check "release notes in a repo with no v tag name the missing tag" \
+  'skipped: release notes wait, but the repo has no v tag to count from.' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
+  FAKE_LOG="$LOG_UNRELEASED" FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES= \
+  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a repo with no v tag gets no pull request"
 check "a rerun after the release releases nothing twice" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_UNRELEASED" \

@@ -1,4 +1,5 @@
 import { afterRelease } from "./merge_once/after_release";
+import { Release } from "./merge_once/release.struct";
 import { deleteBranch } from "./merge_once/delete_branch";
 import { releaseProgram } from "./merge_once/release_program";
 import { notMerged } from "./merge_once/not_merged";
@@ -13,15 +14,6 @@ interface Input {
 interface Branch {
   /** The first word the delete script printed: deleted, skipped or failed. */
   outcome: "deleted" | "skipped" | "failed";
-}
-
-interface Release {
-  /** What the release step answered: released, due when it opened the release
-   * pull request, skipped or failed. */
-  outcome: "released" | "due" | "skipped" | "failed";
-  /** The LAST line the release script printed, verbatim, or - when it printed
-   * nothing. */
-  line: string;
 }
 
 interface MergeResult {
@@ -71,7 +63,7 @@ export default async function mergeOnce({ pr, sha }: Input) {
   if (result.merged) {
     /** What did the delete script print first? */
     const branch: Branch = await request(deleteBranch(pr=pr));
-    /** What did the release step answer: released, skipped or failed? */
+    /** What did the release step answer: released, due, skipped or failed? */
     const release: Release = await releaseProgram(pr=pr);
     return afterRelease(pr=pr, outcome=release.outcome, line=release.line);
   }

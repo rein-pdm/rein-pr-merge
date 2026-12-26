@@ -10,12 +10,13 @@
 #          ## [Unreleased], and nothing else. The merge of that PR makes the tag
 #          (release-rein-program.sh), and the tag publishes. One last line:
 #            opened: <url>   the PR, new or already open (head release/v*)
-#            failed: <why>   no release PR is open; exit 1
+#            failed: <what>. <next step> Error: <gh error>. Run code: <code>
+#                            no release PR is open; exit 1
 # The bump follows semver, as cargo and npm read it. A breaking entry (it says
 # "Breaking", or sits under ### Removed) raises the major version, or the minor
 # version below 1.0.0. An ### Added section raises the minor version, or the
 # patch version below 1.0.0. Any other change raises the patch version.
-set -euo pipefail
+set -Eeuo pipefail
 
 usage() {
   echo "usage: release-due.sh notes | next <latest X.Y.Z> | open <pr-url | owner/repo#N> <vX.Y.Z>" >&2
@@ -66,11 +67,19 @@ case "${1:-}" in
 esac
 
 errs="$(mktemp)"
+run_code="${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
 trap 'rm -f "$errs"' EXIT
+# fail <what> [<next step>]: the one text of every failure.
 fail() {
-  echo "failed: $1: $(tr '\n' ' ' <"$errs")"
+  trap - ERR
+  local cause
+  cause="$(tr '\n' ' ' <"$errs")"
+  echo "failed: could not $1. The merge stands, and no release was made." \
+    "${2:-Run pr-merge again on the merged pull request.}" \
+    "Error: ${cause:-none}. Run code: $run_code"
   exit 1
 }
+trap 'fail "finish line $LINENO of release-due.sh"' ERR
 
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! url="$("$dir/pr-url.sh" "${2:-}")" || [[ ! "${3:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -102,16 +111,16 @@ b64="$(gh api "$log" --jq .content 2>"$errs")" || fail "read CHANGELOG.md"
 blob="$(gh api "$log" --jq .sha 2>"$errs")" || fail "read CHANGELOG.md"
 old="$(base64 -d <<<"$b64")"
 if grep -qF "## [$version]" <<<"$old"; then
-  echo "failed: CHANGELOG.md already has the heading $version"
-  exit 1
+  fail "open the release $version: CHANGELOG.md already has its heading" \
+    "Check that the tag $tag exists, then make it if it is missing."
 fi
 new="$(awk -v v="$version" -v day="$(date -u +%F)" '
   { print }
   !done && /^## \[Unreleased\]/ { print "\n## [" v "] - " day; done = 1 }
 ' <<<"$old")"
 if [[ "$new" == "$old" ]]; then
-  echo "failed: CHANGELOG.md has no ## [Unreleased] heading"
-  exit 1
+  fail "open the release $version: CHANGELOG.md has no ## [Unreleased] heading" \
+    "Add that heading above the notes, then run pr-merge again."
 fi
 # The compare links at the end, when the file has them.
 new="$(awk -v v="$version" -v tag="$tag" '
@@ -126,11 +135,24 @@ new="$(awk -v v="$version" -v tag="$tag" '
   { print }
 ' <<<"$new")"
 
-gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" -f "sha=$head" \
-  >/dev/null 2>"$errs" || fail "create the branch $branch"
-# A branch with no PR would block the next run, so it goes on a failure.
+# No release PR is open, so an existing branch is left from a closed one: it
+# starts again at the default branch.
+if ! gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" \
+  -f "sha=$head" >/dev/null 2>"$errs"; then
+  grep -q 'already exists' "$errs" || fail "create the branch $branch"
+  gh api -X PATCH "repos/$repo/git/refs/heads/$branch" -f "sha=$head" \
+    -F force=true >/dev/null 2>"$errs" || fail "reset the old branch $branch"
+fi
+# A failure leaves no branch behind.
 undo() {
-  gh api -X DELETE "repos/$repo/git/refs/heads/$branch" >/dev/null 2>&1 || true
+  local first
+  first="$(cat "$errs")"
+  if ! gh api -X DELETE "repos/$repo/git/refs/heads/$branch" >/dev/null 2>"$errs"; then
+    printf '%s; delete %s: %s' "$first" "$branch" "$(cat "$errs")" >"$errs.all"
+    mv "$errs.all" "$errs"
+    fail "$1" "The branch $branch is left: the next run uses it again. Run pr-merge again."
+  fi
+  printf '%s' "$first" >"$errs"
   fail "$1"
 }
 jq -n --arg m "chore: release $tag" --arg b "$branch" --arg s "$blob" \

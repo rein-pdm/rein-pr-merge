@@ -2,19 +2,12 @@ import { afterRelease }
   from "./merge_commit/merge/merge_checked/merge_once/after_release";
 import { releaseProgram }
   from "./merge_commit/merge/merge_checked/merge_once/release_program";
+import { Release }
+  from "./merge_commit/merge/merge_checked/merge_once/release.struct";
 
 interface Input {
   /** The link of the merged pull request. */
   pr: string;
-}
-
-interface Release {
-  /** What the release step answered: released, due when it opened the release
-   * pull request, skipped or failed. */
-  outcome: "released" | "due" | "skipped" | "failed";
-  /** The LAST line the release script printed, verbatim, or - when it printed
-   * nothing. */
-  line: string;
 }
 
 /**

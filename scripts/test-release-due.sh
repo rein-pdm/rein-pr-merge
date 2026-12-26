@@ -48,9 +48,15 @@ case "$*" in
   *" --jq .default_branch") echo main ;;
   *"/git/ref/heads/main"*) echo abc123 ;;
   *"/contents/CHANGELOG.md?ref=abc123 --jq .sha") echo blob1 ;;
-  *"/contents/CHANGELOG.md?ref=abc123 --jq .content") printf '%s\n' "$FAKE_LOG" | base64 ;;
-  *"-X POST repos/o/r/git/refs"*) echo '{}' ;;
-  *"-X DELETE "*) ;;
+  *"/contents/CHANGELOG.md?ref=abc123 --jq .content")
+    [ "$FAKE_B64" = bad ] && { echo '%%%'; exit 0; }
+    printf '%s\n' "$FAKE_LOG" | base64 ;;
+  *"-X POST repos/o/r/git/refs"*)
+    [ "$FAKE_CREATE" = exists ] && { echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; }
+    [ "$FAKE_CREATE" = fail ] && { echo "gh: HTTP 403" >&2; exit 1; }
+    echo '{}' ;;
+  *"-X PATCH "*) ;;
+  *"-X DELETE "*) [ "$FAKE_DELETE" = fail ] && { echo "gh: HTTP 502" >&2; exit 1; }; true ;;
   *"-X PUT "*) cat >"$LOG.put" ;;
   *"-X POST repos/o/r/pulls"*)
     cat >"$LOG.pull"
@@ -92,13 +98,26 @@ has "the body names the merged pull request" 'o/r#7' "$(jq -r .body "$tmp/log.pu
 is "an open release pull request is used again" "opened: https://github.com/o/r/pull/8" \
   "$(open_pr FAKE_OPEN=https://github.com/o/r/pull/8)"
 is "then nothing is written" 0 "$(grep -c -e '-X ' "$tmp/log")"
-has "a version the changelog has fails" 'failed: CHANGELOG.md already has' \
+has "a version the changelog has fails" 'CHANGELOG.md already has its heading. The merge stands' \
   "$(open_pr FAKE_LOG="## [Unreleased]
 ## [0.3.0] - x")"
-has "a changelog with no Unreleased heading fails" 'failed: CHANGELOG.md has no' \
+has "a changelog with no Unreleased heading fails" 'CHANGELOG.md has no ## [Unreleased] heading. The merge stands' \
   "$(open_pr FAKE_LOG='## [0.1.0]')"
-has "a refused pull request fails" 'failed: open the release pull request' "$(open_pr FAKE_PULL=fail)"
+out=$(open_pr FAKE_PULL=fail)
+has "a refused pull request fails with its cause" 'failed: could not open the release pull request. The merge stands' "$out"
+has "the failure names the error and the run code" 'Error: gh: HTTP 500. Run code: ' "$out"
+is "the failure is one line" 1 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"
 has "and its branch is deleted" '-X DELETE repos/o/r/git/refs/heads/release/v0.3.0' "$(cat "$tmp/log")"
+out=$(open_pr FAKE_PULL=fail FAKE_DELETE=fail)
+has "a failed clean-up is named, with the first error" \
+  'Error: gh: HTTP 500; delete release/v0.3.0: gh: HTTP 502. Run code: ' "$out"
+has "and it says what comes next" 'The branch release/v0.3.0 is left: the next run uses it again' "$out"
+is "an old branch of a closed release pull request starts again" \
+  "opened: https://github.com/o/r/pull/9" "$(open_pr FAKE_CREATE=exists)"
+has "at the head of the default branch" \
+  '-X PATCH repos/o/r/git/refs/heads/release/v0.3.0 -f sha=abc123 -F force=true' "$(cat "$tmp/log")"
+has "another branch error fails" 'failed: could not create the branch release/v0.3.0.' "$(open_pr FAKE_CREATE=fail)"
+has "an unreadable changelog still prints a failed line" 'failed: could not finish line' "$(open_pr FAKE_B64=bad)"
 
 # The walk: a due release opens the pull request, then the agent releases it.
 F=finish_merged
