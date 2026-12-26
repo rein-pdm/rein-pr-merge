@@ -7,7 +7,7 @@ It is the merge part of [rein-pr-handling](https://github.com/tupe12334/rein-pr-
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-pr-merge#v0.31.29
+rein install -g github:tupe12334/rein-pr-merge#v0.32.0
 rein install -g github:tupe12334/rein-pr-claim#v0.1.1
 ```
 
@@ -52,6 +52,8 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 
   If the merge leaves that Cargo version unchanged and adds CHANGELOG.md headings `## [X.Y.Z]` that the PR base did not have, the highest new heading is the version: only the tag is made, and `release.yml` publishes (`released: v<X.Y.Z> (tag only, release.yml publishes)`). That version must be higher than every heading of the PR base and than the newest `v` tag, or the release is skipped (`changelog version <X.Y.Z> not newer than <highest>`). The other new headings are listed in a `note:` line. The release workflow must read the version from the tag (`GITHUB_REF` or `github.ref`), or the release is skipped (`release workflow does not take the version from the tag`).
 
+  If the merge adds notes under `## [Unreleased]` and no heading, and the release workflow takes the version from the tag, a release is due. `scripts/release-due.sh` picks the version by semver, and opens the release pull request or uses the open one (`due: <url>`). The version is above every `v` tag and heading, and not below the Cargo version. A repo with no `v` tag gets its first release by hand. A Cargo version below the newest `v` tag is never tagged. After the after-merge steps, the program tells the agent to run pr-handling on it at once, and not to ask the owner (owner rule, 2026-12-26). The merge of that pull request makes the tag, and the tag publishes.
+
   A Rust release happens only in a repo the account owns or administers (a workplace repo is never tagged). A feature PR must bump that version, or add that heading, for a release to happen. After each install, the installed version must equal the tag's version. A rein program is found by its package name, with or without the `@scope/`. A mismatch retries the install once (a Rust retry uses `--force`), then fails with the captured output. An existing tag is skipped, never moved, unless it already points at this merge commit: an earlier run of this merge made it, so the release installs it when missing and says `released: v<version> (tagged earlier at this merge commit)`. A failed release never stops or undoes the merge, and only `released` answers the release question yes.
 
   A release that installs a new version of a program this run or its caller runs can make the next answer fail with `the program changed`. The merge is done, so that run stops and never merges again. Start pr-merge again on the same PR: it takes the merged path, finds the tag at this merge commit, records `released`, and finishes the after-merge steps, which each post once. After that rerun, start the caller (such as pr-handling) again on the same PR, so the steps it lost run again; each step posts once.
@@ -63,7 +65,7 @@ A hand-off carries only string inputs, so the program asks the stacked question 
 - After a merge, the work that follows moves to the [after-merge](https://github.com/tupe12334/rein-after-merge) program, called from `merge_once.rein` and `finish_merged.rein` with the release answer and the last release line (`rein install -g github:tupe12334/rein-after-merge#v0.1.0`). It posts the merge record, moves the Jira ticket, removes the merged worktree, updates the local copies, starts the update of the open pull requests on the same base, releases the claim or refreshes the docs, and starts the production promotion. Its return text is the end of this run. The helper scripts it shares with pr-merge (`pr-url.sh`, `pr-state.sh`, `merger-identity.sh`, `own-pr.sh`, `trusted-author.sh`) stay here, and after-merge reaches them in the folder where pr-merge is installed.
 - A pull request that was merged outside this program (by hand, or by another merge) gets the same after-merge steps, and never a merge:
   - `main` reads the state with `scripts/pr-state.sh`: `merged` goes to the after-merge path, `closed` is skipped, and `unreadable` merges nothing and says why.
-  - `finish_merged.rein` passes the release outcome and its last line on to after-merge: `released` makes a new release, and `failed` is named in the result line.
+  - `finish_merged.rein` passes the release outcome and its last line on to after-merge: `released` makes a new release, and `failed` is named in the result line. `due` goes on as `skipped`, because this merge made no release, and then the agent takes the open release pull request to its merge.
 
 ## Promotion
 
