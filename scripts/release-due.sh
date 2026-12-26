@@ -42,7 +42,7 @@ next_version() {
   minor=$((10#${BASH_REMATCH[2]}))
   patch=$((10#${BASH_REMATCH[3]}))
   # Headings alone are no change.
-  grep -qvE '^[[:space:]]*(#.*)?$' <<<"$text" || return 0
+  grep -qvE '^[[:space:]]*(#+ .*)?$' <<<"$text" || return 0
 
   level=patch
   if grep -qE '^### Added' <<<"$text"; then level=minor; fi

@@ -28,6 +28,7 @@ next() {
 }
 is "no notes print no version" "" "$(next 1.2.3 '')"
 is "headings alone print no version" "" "$(next 1.2.3 '### Added')"
+is "a note that starts with an issue number is a note" 1.2.4 "$(next 1.2.3 '#12: a fix')"
 is "a fix raises the patch" 1.2.4 "$(next 1.2.3 '### Fixed\n\n- a')"
 is "an addition raises the minor" 1.3.0 "$(next 1.2.3 '### Added\n\n- a')"
 is "a breaking entry raises the major" 2.0.0 "$(next 1.2.3 '### Changed\n\n- **Breaking (Rust):** a')"

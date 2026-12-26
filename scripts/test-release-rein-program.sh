@@ -84,6 +84,7 @@ case "$*" in
     echo '{}' ;;
   *"/contents/"*"/Cargo.toml?ref="*)
     p=$(echo "$*" | sed 's#.*/contents/##; s#/Cargo.toml?ref=.*##')
+    case "$*" in *"?ref=1111111111111111111111111111111111111111"*) FAKE_MEMBER_DIR=${FAKE_PARENT_MEMBER_DIR:-$FAKE_MEMBER_DIR} ;; esac
     [ -f "$FAKE_MEMBER_DIR/$p/Cargo.toml" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     base64 <"$FAKE_MEMBER_DIR/$p/Cargo.toml" ;;
   *"/contents/"*"?ref="*)
@@ -676,6 +677,13 @@ check "a merge that only removes one of two notes makes no release due" \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$WS_CARGO" FAKE_LOG="$LOG_UNRELEASED" \
   FAKE_BASE_LOG="$(printf '%s' "$LOG_UNRELEASED" | sed 's/^- a fix$/- a fix\n- b/')" \
   FAKE_TAG_NAMES=v0.1.6 FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+mkdir -p "$tmp/same/core" "$tmp/same/packages/sdk-rust" "$tmp/apart/core" "$tmp/apart/packages/sdk-rust"
+for d in same apart; do printf '[package]\nname = "a"\nversion = "0.2.0"\n' | tee "$tmp/$d/core/Cargo.toml" >"$tmp/$d/packages/sdk-rust/Cargo.toml"; done
+printf '[package]\nname = "b"\nversion = "0.1.6"\n' >"$tmp/apart/core/Cargo.toml"
+check "a merge that gives the members one version is released" 'released: v0.2.0' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$VIRTUAL_CARGO" FAKE_BASE_CARGO="$VIRTUAL_CARGO" \
+  FAKE_MEMBER_DIR="$tmp/same" FAKE_PARENT_MEMBER_DIR="$tmp/apart" \
+  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
 check "a merge that removes the last note says nothing waits" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_OLD" \
@@ -858,6 +866,9 @@ installs "a blocked already tagged release runs no install" 0
 programs="$tmp/callers" check "a tag made during the caller check still releases" \
   'released: v0.15.0' 0 "$PR" FAKE_CREATE=raced
 programs=
+check "a failure after the tag says that the tag exists" \
+  'The merge stands, and the tag v0.15.0 exists. Run pr-merge again' 1 "$PR" \
+  FAKE_TAG=here FAKE_CLONE=fail
 check "a failed candidate clone blocks the tag" 'failed: clone o/r for the candidate' 1 \
   "$PR" FAKE_CLONE=fail
 no_write "a failed candidate clone makes no tag and no install"

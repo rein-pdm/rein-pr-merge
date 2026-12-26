@@ -48,10 +48,12 @@ errs="$(mktemp)"
 cand=""
 trap 'rm -f "$errs"; [[ -z "$cand" ]] || rm -rf "$cand"' EXIT
 run_code="${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
-# The one text of every failure: failed <what: cause> [<what stands, next step>].
+# What stands at a failure. It changes when the release tag is there.
+stands="The merge stands, and no release was made."
+# The one text of every failure: failed <what: cause> [<next step>].
 failed() {
-  local next="The merge stands, and no release was made. Run pr-merge again on the merged pull request."
-  echo "failed: ${1% }. ${2:-$next} Run code: $run_code"
+  echo "failed: ${1% }. $stands" \
+    "${2:-Run pr-merge again on the merged pull request.} Run code: $run_code"
 }
 trap 'failed "error at line $LINENO"; exit 1' ERR
 
@@ -240,7 +242,8 @@ member_versions() {
 
 # Sets ws_version to the version of the root Cargo.toml text $2 at ref $1. With
 # no version of its own (a virtual workspace), it is the one version all the
-# members share; members that differ fail the release.
+# members share; members that differ fail the release. With differ-ok as $3 they
+# give no version: that is the parent of a merge that made them equal.
 workspace_version() {
   ws_version="$(cargo_version <<<"$2")"
   if [[ -n "$ws_version" ]]; then
@@ -249,10 +252,14 @@ workspace_version() {
   member_versions "$1" "$2"
   ws_version="$(sed '/^$/d; s/^[^=]*=//' <<<"$member_list" | sort -u)"
   if [[ -n "$(sed -n 2p <<<"$ws_version")" ]]; then
+    if [[ "${3:-}" == differ-ok ]]; then
+      ws_version=""
+      return 0
+    fi
     local joined
     joined="$(sed '/^$/d' <<<"$member_list" | paste -sd, - | sed 's/,/, /g')"
     failed "workspace member versions differ: $joined" \
-      "The merge stands, and no release was made. Give the members one version in a pull request."
+      "Give the members one version in a pull request."
     exit 1
   fi
 }
@@ -285,7 +292,7 @@ manifest_pin() {
 
 dir="$(cd "$(dirname "$0")" && pwd)"
 if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
-  echo "usage: release-rein-program.sh <pr-url | owner/repo#N>" >&2
+  echo "usage: release-rein-program.sh <pr-url | owner/repo#N>. Run code: $run_code" >&2
   exit 2
 fi
 [[ "$ref" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
@@ -334,11 +341,11 @@ if content="$(gh api "repos/$repo/contents/package.json?ref=$sha" \
     version="$(sed -n 2p <<<"$facts")"
     pkg_name="$(sed -n 3p <<<"$facts")"
     if [[ -z "$version" ]]; then
-      failed "no version in package.json"
+      failed "no version in package.json" "Set one in a pull request."
       exit 1
     fi
     if [[ -z "$pkg_name" ]]; then
-      failed "no name in package.json"
+      failed "no name in package.json" "Set one in a pull request."
       exit 1
     fi
   fi
@@ -418,7 +425,7 @@ if [[ -z "$kind" ]]; then
   workspace_version "$sha" "$cargo_toml"
   version="$ws_version"
   if [[ -z "$version" ]]; then
-    failed "no version in Cargo.toml"
+    failed "no version in Cargo.toml" "Set one in a pull request."
     exit 1
   fi
   # shortcut: a workspace with no [package] name installs the repo name, the
@@ -431,7 +438,7 @@ if [[ -z "$kind" ]]; then
   parent="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha)"
   if old_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$parent" \
     --jq .content 2>"$errs")"; then
-    workspace_version "$parent" "$(printf '%s' "$old_b64" | base64 -d)"
+    workspace_version "$parent" "$(printf '%s' "$old_b64" | base64 -d)" differ-ok
     old_version="$ws_version"
   elif grep -q 'HTTP 404' "$errs"; then
     old_version=""
@@ -471,7 +478,7 @@ if [[ -z "$kind" ]]; then
       notes_base="$("$dir/release-due.sh" notes <<<"$base_log")"
       # The lines that this merge added, headings and blank lines left out.
       added="$(grep -vxF -f <(printf '%s\n' "$notes_base") <<<"$notes_now" |
-        grep -vE '^[[:space:]]*(#.*)?$' || true)"
+        grep -vE '^[[:space:]]*(#+ .*)?$' || true)"
       if [[ "$proves" == yes && -n "$added" ]]; then
         # The notes of the default branch now, not of this merge: a rerun after
         # the release finds them under a version, so nothing is released twice.
@@ -605,6 +612,7 @@ fi
 tag_exists=""
 if gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>"$errs"; then
   tag_exists=yes
+  stands="The merge stands, and the tag $tag exists."
 elif ! grep -q 'HTTP 404' "$errs"; then
   failed "read tag $tag: $(tr '\n' ' ' <"$errs")"
   exit 1
@@ -665,7 +673,7 @@ if [[ "$kind" == rein ]] &&
   fi
   installed="${REIN_PROGRAMS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rein/programs/npm/node_modules}"
   installed="$(cd "$installed" && pwd)" ||
-    { failed "no programs folder at $installed"; exit 1; }
+    { failed "no programs folder at $installed" "Install a rein program there, then run pr-merge again."; exit 1; }
   xdg="$cand/cfg"
   cfg="$xdg/rein/programs/npm/node_modules"
   mkdir -p "$(dirname "$cfg/$pkg_name")"
@@ -704,7 +712,7 @@ if [[ "$kind" == rein ]] &&
     state="the tag is not made"
     [[ -z "$tagged_before" ]] || state="it is not installed"
     failed "tag blocked: $pkg_name $version breaks $broken caller(s); $state" \
-      "The merge stands. Fix the callers named above, then run pr-merge again."
+      "Fix the callers named above, then run pr-merge again."
     exit 1
   fi
 fi
@@ -721,6 +729,7 @@ if [[ -z "$tagged_before" ]]; then
   else
     echo "tagged: $tag on $sha"
   fi
+  stands="The merge stands, and the tag $tag exists."
 fi
 
 # release.yml publishes the artifacts of a tag-only release: no install here.
@@ -750,7 +759,7 @@ for attempt in 1 2; do
   if ! attempt_out="$("${cmd[@]}" 2>&1)"; then
     install_out+="$attempt_out"$'\n'
     failed "tag $tag created; install it by hand: ${install[*]}" \
-      "The merge and the tag $tag stand."
+      "Then run pr-merge again on the merged pull request."
     printf '%s\n' "$install_out"
     exit 1
   fi
@@ -768,7 +777,7 @@ for attempt in 1 2; do
 done
 if [[ "$found" != "$version" ]]; then
   failed "tag $tag created; installed ${found:-none} not $version; install it by hand: ${install[*]}" \
-    "The merge and the tag $tag stand."
+    "Then run pr-merge again on the merged pull request."
   printf '%s\n' "$install_out"
   exit 1
 fi
@@ -786,7 +795,7 @@ if [[ "$kind" == rein ]]; then
   if ! pin_ok "$pin"; then
     shown="${pin##*#}"
     failed "tag $tag created; manifest pin for $pkg_name is ${shown:-none}, not $tag" \
-      "The merge and the tag $tag stand. Install it by hand: ${install[*]}."
+      "Install it by hand: ${install[*]}. Then run pr-merge again."
     exit 1
   fi
 fi
@@ -799,12 +808,12 @@ if [[ "$kind" == rein ]]; then
   callers="$pm_dir/scripts/check-callers.sh"
   if [[ ! -f "$callers" ]]; then
     failed "check-callers.sh is missing at $callers; $tag is not reported released" \
-      "The merge and the tag $tag stand." >&2
+      "Install pr-merge again, then run it again on the merged pull request." >&2
     exit 1
   fi
   if ! "$callers" "$pkg_name" "$version"; then
     failed "check-callers.sh failed for $pkg_name $version; $tag is not reported released" \
-      "The merge and the tag $tag stand." >&2
+      "Install pr-merge again, then run it again on the merged pull request." >&2
     exit 1
   fi
 fi
