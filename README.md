@@ -7,7 +7,7 @@ It is the merge part of [rein-pr-handling](https://github.com/tupe12334/rein-pr-
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-pr-merge#v0.31.28
+rein install -g github:tupe12334/rein-pr-merge#v0.31.29
 rein install -g github:tupe12334/rein-pr-claim#v0.1.1
 ```
 

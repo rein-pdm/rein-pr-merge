@@ -28,7 +28,7 @@ case "$*" in
   "api repos/o/r/compare/$SHA...$BASE") cat "$FAKE_CMP" ;;
   "api repos/o/r/contents/package.json?ref=$SHA") printf '{"sha":"b1","content":"%s"}\n' "$(base64 <"$FAKE_HEAD_PKG" | tr -d '\n')" ;;
   "api repos/o/r/contents/package.json?ref=$BASE") printf '{"sha":"b2","content":"%s"}\n' "$(base64 <"$FAKE_BASE_PKG" | tr -d '\n')" ;;
-  "api repos/o/r/contents/package.json?ref=$MERGED") printf '{"sha":"b3","content":"%s"}\n' "$(base64 <"$FAKE_BASE_PKG" | tr -d '\n')" ;;
+  "api repos/o/r/contents/package.json?ref=$MERGED") printf '{"sha":"b3","content":"%s"}\n' "$(base64 <"$FAKE_MERGED_PKG" | tr -d '\n')" ;;
   "api repos/o/r/readme?ref="*) printf '{"path":"README.md","sha":"r1","content":"%s"}\n' "$(printf '# r\n' | base64 | tr -d '\n')" ;;
   "api repos/o/r/git/commits/$SHA --jq .tree.sha") echo treeH ;;
   "api repos/o/r/git/commits/$BASE --jq .tree.sha") echo treeB ;;
@@ -54,6 +54,8 @@ printf '{\n  "version": "0.70.50"\n}\n' >"$tmp/head.json"
 printf '{\n  "version": "0.70.53"\n}\n' >"$tmp/base.json"
 printf '{"status":"ahead","files":[{"filename":"package.json"}]}\n' >"$tmp/ahead.json"
 printf '{"status":"diverged","files":[{"filename":"package.json"}]}\n' >"$tmp/diverged.json"
+printf '{\n  "name": "merged",\n  "version": "0.70.53"\n}\n' >"$tmp/merged.json"
+printf '{"status":"ahead","files":[{"filename":"README.md"}]}\n' >"$tmp/readme-only.json"
 printf '{"status":"behind","files":[{"filename":"src/a.js"}]}\n' >"$tmp/behind.json"
 jq -cn '{status: "ahead", files: [range(300) | {filename: ("src/f" + tostring + ".js")}]}' >"$tmp/capped.json"
 
@@ -62,6 +64,7 @@ run() { # <compare file> ; prints the bump answer, the calls are in $tmp/log
   env PATH="$tmp/bin:$PATH" LOG="$tmp/log" SHA="$SHA" BASE="$BASE" BASE2="$BASE2" MERGED="$MERGED" \
     FAKE_STATE="${FAKE_STATE:-OPEN}" FAKE_LATE_STATE="${FAKE_LATE_STATE:-}" \
     FAKE_CMP="$1" FAKE_HEAD_PKG="$tmp/head.json" FAKE_BASE_PKG="$tmp/base.json" \
+    FAKE_MERGED_PKG="${FAKE_MERGED_PKG:-$tmp/base.json}" \
     FAKE_MERGE="${FAKE_MERGE:-ok}" FAKE_MOVE="${FAKE_MOVE:-}" FAKE_CI="${FAKE_CI:-false}" REIN_PR_HANDLING_DIR="$tmp/pr" \
     bash scripts/bump-at-merge.sh https://github.com/o/r/pull/7 "$SHA" 2>/dev/null
 }
@@ -136,6 +139,25 @@ if [ "$(patches)" = 1 ] && [ "$(merges)" = 0 ] && parents_are "$SHA" "$BASE"; th
   ok "g capped files list: treated as touched, base first"
 else
   bad "g capped files list" "patches=$(patches) merges=$(merges) log=$(cat "$tmp/log")"
+fi
+
+# j. ahead, the base changed only the README: it counts as touched, base first.
+out=$(run "$tmp/readme-only.json")
+case "$out" in *'"result":"bumped"'*) ;; *) bad "j README only: the bump is made" "$out" ;; esac
+if [ "$(patches)" = 1 ] && [ "$(merges)" = 0 ] && parents_are "$SHA" "$BASE"; then
+  ok "j ahead, base touched only the README: base first, parents head and base"
+else
+  bad "j README only" "patches=$(patches) merges=$(merges) log=$(cat "$tmp/log")"
+fi
+
+# k. diverged, the merged package.json differs from the head: the bump edits the merged file.
+out=$(FAKE_MERGED_PKG="$tmp/merged.json" run "$tmp/diverged.json")
+case "$out" in *'"result":"bumped"'*) ;; *) bad "k merged package.json: the bump is made" "$out" ;; esac
+if jq -e '.base_tree == "treeM" and (.tree[0].content | test("\"name\": \"merged\""))' "$tmp/log.tree" >/dev/null 2>&1 &&
+  parents_are "$SHA" "$BASE"; then
+  ok "k diverged, merged package.json differs from the head: tree from the merge, merged file bumped"
+else
+  bad "k merged package.json" "tree=$(cat "$tmp/log.tree" 2>/dev/null) log=$(cat "$tmp/log")"
 fi
 
 # h. the PR is merged up front: blocked, no head PATCH.
