@@ -13,6 +13,7 @@
 #     not an own repo (<owner>) | version <version> not bumped; next version is <N> |
 #     changelog version <X.Y.Z> not newer than <highest> |
 #     changelog version <X.Y.Z> below cargo version <V> |
+#     version <version> is below the newest tag <tag> |
 #     first release needs a tag or a CHANGELOG heading to compare with |
 #     release workflow does not take the version from the tag |
 #     v<version> already tagged at <short sha> | tag v<version> exists
@@ -259,7 +260,7 @@ workspace_version() {
     local joined
     joined="$(sed '/^$/d' <<<"$member_list" | paste -sd, - | sed 's/,/, /g')"
     failed "workspace member versions differ: $joined" \
-      "Give the members one version in a pull request."
+      "Give the members one version above the newest v tag in a pull request, with the waiting notes under its heading."
     exit 1
   fi
 }
@@ -425,7 +426,7 @@ if [[ -z "$kind" ]]; then
   workspace_version "$sha" "$cargo_toml"
   version="$ws_version"
   if [[ -z "$version" ]]; then
-    failed "no version in Cargo.toml" "Set one in a pull request."
+    failed "no version in Cargo.toml" "Set one above the newest v tag in a pull request, with the waiting notes under its heading."
     exit 1
   fi
   # shortcut: a workspace with no [package] name installs the repo name, the
@@ -453,6 +454,15 @@ if [[ -z "$kind" ]]; then
   # shortcut: pulls base.sha can be older than the merge base of a squash
   # merge; the floor and the Cargo check still bound what is tagged.
   tag_only=""
+  if [[ "$old_version" != "$version" ]]; then
+    # A public version below the newest one can not be taken back.
+    read_tag_max
+    if is_newer "$tag_max" "$version"; then
+      echo "skipped: version $version is below the newest tag v$tag_max. Set one" \
+        "above it in a pull request, with the waiting notes under its heading."
+      exit 0
+    fi
+  fi
   if [[ "$old_version" == "$version" ]]; then
     if ! base_sha="$(gh api "repos/$repo/pulls/$number" --jq .base.sha \
       2>"$errs")"; then
@@ -672,8 +682,9 @@ if [[ "$kind" == rein ]] &&
     exit 1
   fi
   installed="${REIN_PROGRAMS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rein/programs/npm/node_modules}"
-  installed="$(cd "$installed" && pwd)" ||
-    { failed "no programs folder at $installed" "Install a rein program there, then run pr-merge again."; exit 1; }
+  programs="$installed"
+  installed="$(cd "$programs" && pwd)" ||
+    { failed "no programs folder at $programs" "Install a rein program there, then run pr-merge again."; exit 1; }
   xdg="$cand/cfg"
   cfg="$xdg/rein/programs/npm/node_modules"
   mkdir -p "$(dirname "$cfg/$pkg_name")"

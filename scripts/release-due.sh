@@ -46,7 +46,7 @@ next_version() {
 
   level=patch
   if grep -qE '^### Added' <<<"$text"; then level=minor; fi
-  if grep -qE '^### Removed|(^|[^[:alnum:]-])(Breaking|BREAKING)([^[:alnum:]]|$)' \
+  if grep -qE '^### Removed|(^|[^[:alnum:]-])(Breaking|BREAKING|breaking change)([^[:alnum:]]|$)' \
     <<<"$text"; then
     level=major
   fi
@@ -68,7 +68,7 @@ case "${1:-}" in
 esac
 
 errs="$(mktemp)"
-trap 'rm -f "$errs"' EXIT
+trap 'rm -f "$errs" "$errs.new"' EXIT
 # fail <what> [<next step>]: the one text of every failure.
 fail() {
   trap - ERR
@@ -148,6 +148,8 @@ new="$(awk -v v="$version" -v tag="$tag" '
   { print }
 ' <<<"$new")"
 
+printf '%s\n' "$new" >"$errs.new" || fail "write the new CHANGELOG.md"
+
 # An existing branch starts again at the default branch only when it is left
 # from a closed release PR. A branch with no PR can hold the work of a person.
 if ! gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" \
@@ -192,8 +194,8 @@ undo() {
   fail "$1"
 }
 { jq -n --arg m "chore: release $tag" --arg b "$branch" --arg s "$blob" \
-  --rawfile c <(printf '%s\n' "$new" | base64 | tr -d '\n') \
-  '{message: $m, branch: $b, sha: $s, content: $c}' |
+  --rawfile c "$errs.new" \
+  '{message: $m, branch: $b, sha: $s, content: ($c | @base64)}' |
   gh api -X PUT "repos/$repo/contents/CHANGELOG.md" --input - >/dev/null; } 2>"$errs" ||
   undo "write CHANGELOG.md"
 

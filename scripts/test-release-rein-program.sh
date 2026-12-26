@@ -684,6 +684,11 @@ check "a merge that gives the members one version is released" 'released: v0.2.0
   FAKE_PKG=missing FAKE_CARGO="$VIRTUAL_CARGO" FAKE_BASE_CARGO="$VIRTUAL_CARGO" \
   FAKE_MEMBER_DIR="$tmp/same" FAKE_PARENT_MEMBER_DIR="$tmp/apart" \
   FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+check "a Cargo version below the newest tag is never released" \
+  'skipped: version 0.1.6 is below the newest tag v0.3.0. Set one above it' 0 "$PR" \
+  FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$OLD_WS_CARGO" \
+  FAKE_TAG_NAMES="v0.2.0 v0.3.0" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+no_write "a Cargo version below the newest tag makes no tag"
 check "a merge that removes the last note says nothing waits" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_OLD" \

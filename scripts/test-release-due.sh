@@ -35,6 +35,7 @@ is "a breaking entry raises the major" 2.0.0 "$(next 1.2.3 '### Changed\n\n- **B
 is "a removal raises the major" 2.0.0 "$(next 1.2.3 '### Removed\n\n- a')"
 is "below 1.0.0 a breaking entry raises the minor" 0.3.0 "$(next 0.2.1 '### Added\n\n- b\n\n### Changed\n\n- **Breaking:** a')"
 is "below 1.0.0 an addition raises the patch" 0.2.2 "$(next 0.2.1 '### Added\n\n- a')"
+is "a lowercase breaking change counts" 2.0.0 "$(next 1.2.3 '### Changed\n\n- a breaking change of the API')"
 is "non-breaking is no breaking entry" 1.2.4 "$(next 1.2.3 '### Fixed\n\n- non-breaking space')"
 printf '' | scripts/release-due.sh next v1 >/dev/null 2>&1
 is "a bad version is a usage error" 2 "$?"
@@ -170,8 +171,8 @@ has "a due release step answers with its line" 'The release of PR is due' \
   "$(walk --answer "$F.release>$RP.done={\"outcome\":\"due\",\"line\":\"due: x\"}" | sed 's/the release/The release/')"
 has "a due release does the after-merge steps first" "$AR.ended>@after-merge/" "$(walk --answer "$DUE")"
 out=$(walk --answer "$DUE" --answer "$AR.ended={\"result\":\"done\"}")
-has "then the agent releases it now" 'needs a release: due: https://github.com/o/r/pull/9. Release it now' "$out"
-has "with the notes that merged later" 'must stand under its version heading' "$out"
+has "then the agent releases it now" 'line: due: https://github.com/o/r/pull/9 Release it now' "$out"
+has "with the notes that merged later" 'move it under that heading and push the change' "$out"
 has "with pr-handling" '--flow pr-handling' "$out"
 has "and never waits for the owner" 'Do not ask the owner and do not wait for an approval' "$out"
 exit $fail
