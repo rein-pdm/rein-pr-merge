@@ -459,10 +459,13 @@ if [[ -z "$kind" ]]; then
       notes_now="$("$dir/release-due.sh" notes <<<"$now_log")"
       notes_base="$("$dir/release-due.sh" notes <<<"$base_log")"
       if [[ "$proves" == yes && "$notes_now" != "$notes_base" ]]; then
+        # The notes of the default branch now, not of this merge: a rerun after
+        # the release finds them under a version, so nothing is released twice.
+        read_changelog "$default"
         read_tag_max
         due=""
         [[ -z "$tag_max" ]] ||
-          due="$("$dir/release-due.sh" next "$tag_max" <<<"$now_log")"
+          due="$("$dir/release-due.sh" next "$tag_max" <<<"$log_text")"
         if [[ -n "$due" ]]; then
           if ! opened="$("$dir/release-due.sh" open "$ref" "v$due")"; then
             echo "$opened"

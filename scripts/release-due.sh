@@ -83,6 +83,8 @@ number="${url##*/}"
 branch="release/$tag"
 
 # One release PR at a time, of a branch in this repo.
+# shortcut: an open one keeps its version when later notes need a higher one;
+# upgrade to a version compare when a release goes out too low.
 open="$(gh api "repos/$repo/pulls?state=open&per_page=100" --paginate --jq '
   .[] | select(.head.repo.full_name == .base.repo.full_name)
   | select(.head.ref | startswith("release/v")) | .html_url' 2>"$errs")" ||

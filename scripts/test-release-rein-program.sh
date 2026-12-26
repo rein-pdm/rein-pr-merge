@@ -54,6 +54,8 @@ case "$*" in
   *"/contents/CHANGELOG.md?ref=$FAKE_BASE_SHA"*)
     [ "$FAKE_BASE_LOG" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     printf '%s' "$FAKE_BASE_LOG" | base64 ;;
+  *"/contents/CHANGELOG.md?ref=main"*)
+    printf '%s' "${FAKE_HEAD_LOG:-$FAKE_LOG}" | base64 ;;
   *"/contents/CHANGELOG.md?"*)
     [ "$FAKE_LOG" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     printf '%s' "$FAKE_LOG" | base64 ;;
@@ -197,6 +199,7 @@ DIGIT_WF=$(printf "on:\n  push:\n    tags:\n      - '[0-9]+.[0-9]+'\n")
 LOG_OLD=$(printf '# Changelog\n\n## [Unreleased]\n\n## [0.1.6] - 2026-11-01\n')
 LOG_NEW=$(printf '# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-11-24\n\n## [0.1.6] - 2026-11-01\n')
 LOG_UNRELEASED=$(printf '# Changelog\n\n## [Unreleased]\n\n- a fix\n\n## [0.1.6] - 2026-11-01\n')
+LOG_SHIPPED=$(printf '# Changelog\n\n## [Unreleased]\n\n## [0.1.7] - 2026-11-02\n\n- a fix\n\n## [0.1.6] - 2026-11-01\n')
 LOG_BACKFILL=$(printf '# Changelog\n\n## [0.1.6] - 2026-11-01\n\n## [0.1.5] - 2026-10-01\n')
 LOG_RENAMED=$(printf '# Changelog\n\n## [0.1.5] - 2026-11-24\n')
 LOG_MULTI=$(printf '# Changelog\n\n## [0.3.0] - 2026-11-24\n\n## [0.2.0] - 2026-11-23\n\n## [0.1.6] - 2026-11-01\n')
@@ -617,6 +620,12 @@ check "new Unreleased notes make a release due when the tag sets the version" \
 last_is "the due line is the last line" 'due: https://github.com/o/r/pull/9'
 logged "the release pull request is on the release branch" 'refs/heads/release/v0.1.7'
 no_install "a due release makes no install"
+check "a rerun after the release releases nothing twice" \
+  'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_UNRELEASED" \
+  FAKE_BASE_LOG="$LOG_OLD" FAKE_HEAD_LOG="$LOG_SHIPPED" FAKE_TAG_NAMES="v0.1.6 v0.1.7" \
+  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+no_write "a rerun after the release opens no pull request"
 check "notes that the parent already had make no release due" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_UNRELEASED" \
