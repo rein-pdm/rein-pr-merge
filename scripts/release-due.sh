@@ -12,8 +12,8 @@
 #            opened: <url>   the PR, new or already open (head release/v*)
 #            failed: <what>. <next step> [Error: <error>.] Run code: <code>
 #                            no release PR is open; exit 1
-# The bump follows semver, as cargo and npm read it. A breaking entry (it starts
-# with "Breaking", says BREAKING, or sits under ### Removed) raises the major version, or the minor
+# The bump follows semver, as cargo and npm read it. A breaking entry or heading
+# (it says "Breaking" or "BREAKING", starts with "breaking", or is ### Removed) raises the major version, or the minor
 # version below 1.0.0. An ### Added section raises the minor version, or the
 # patch version below 1.0.0. Any other change raises the patch version.
 set -Eeuo pipefail
@@ -46,7 +46,8 @@ next_version() {
 
   level=patch
   if grep -qE '^### Added' <<<"$text"; then level=minor; fi
-  if grep -qE '^### Removed|(^|[^[:alnum:]-])BREAKING([^[:alnum:]]|$)' <<<"$text" ||
+  # When unclear, the higher version: one that is too low breaks users.
+  if grep -qE '^### Removed|(^|[^[:alnum:]-])(Breaking|BREAKING)([^[:alnum:]]|$)' <<<"$text" ||
     grep -qiE '^[[:space:]]*[-*+] +[*_`(]*(a +)?breaking([^[:alnum:]]|$)' <<<"$text"; then
     level=major
   fi

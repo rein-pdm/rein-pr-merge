@@ -37,6 +37,10 @@ is "below 1.0.0 a breaking entry raises the minor" 0.3.0 "$(next 0.2.1 '### Adde
 is "below 1.0.0 an addition raises the patch" 0.2.2 "$(next 0.2.1 '### Added\n\n- a')"
 is "a lowercase breaking entry counts" 2.0.0 "$(next 1.2.3 '- breaking: the API')"
 is "a breaking entry that spares others counts" 2.0.0 "$(next 1.2.3 '- **Breaking:** a, not breaking for b')"
+for form in '### Breaking Changes\n\n- x' '### Breaking\n\n- x' '- **[Breaking]** drop x' \
+  '- **api:** Breaking change' '- Drop x. Breaking: use y' '- ⚠️ Breaking: x' '1. Breaking: x'; do
+  is "breaking form: $form" 2.0.0 "$(next 1.2.3 "$form")"
+done
 is "BREAKING counts anywhere in an entry" 2.0.0 "$(next 1.2.3 '- a (BREAKING)')"
 is "a note that denies a breaking change is no breaking entry" 1.2.4 "$(next 1.2.3 '- a. This is not a breaking change.')"
 is "non-breaking is no breaking entry" 1.2.4 "$(next 1.2.3 '### Fixed\n\n- non-breaking space')"
