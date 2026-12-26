@@ -20,7 +20,7 @@ interface PrState {
  * run says why, and a rerun reads the state again. An open pull request goes
  * to the author gate.
  */
-@timeout(0)
+@timeout("3h")
 export default async function mergeNow({ pr }: Input) {
   /** What is the state of the PR? Read only: change nothing. */
   const pr_state: PrState = await request(`Run these two lines, and nothing
