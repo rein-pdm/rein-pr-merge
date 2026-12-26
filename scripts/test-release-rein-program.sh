@@ -44,6 +44,8 @@ case "$*" in
     [ "$FAKE_PKG" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     [ "$FAKE_PKG" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     printf '%s' "$FAKE_PKG" | base64 ;;
+  *"/contents/Cargo.toml?ref=main"*)
+    printf '%s' "${FAKE_HEAD_CARGO:-$FAKE_CARGO}" | base64 ;;
   *"/contents/Cargo.toml?"*)
     [ "$FAKE_CARGO" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     [ "$FAKE_CARGO" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
@@ -621,16 +623,18 @@ last_is "the due line is the last line" 'due: https://github.com/o/r/pull/9'
 logged "the release pull request is on the release branch" 'refs/heads/release/v0.1.7'
 no_install "a due release makes no install"
 check "release notes in a repo with no v tag ask for the first tag" \
-  'has no v tag yet. The first release is by hand: make its v tag, then run' 0 "$PR" \
+  'has no plain vX.Y.Z tag. The first release is by hand: put the notes' 0 "$PR" \
   FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
   FAKE_LOG="$LOG_UNRELEASED" FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES= \
   FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
 no_write "a repo with no v tag gets no pull request"
 # due_check <name> <version> <Cargo.toml> <default branch changelog> <tags>
+#   [<default branch Cargo.toml>]
 due_check() {
   check "$1" 'due: https://github.com/o/r/pull/9' 0 "$PR" FAKE_PKG=missing \
     FAKE_CARGO="$3" FAKE_BASE_CARGO="$3" FAKE_LOG="$LOG_UNRELEASED" \
     FAKE_BASE_LOG="$LOG_OLD" FAKE_HEAD_LOG="$4" FAKE_TAG_NAMES="$5" \
+    FAKE_HEAD_CARGO="${6:-}" \
     FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
   logged "$1: v$2" "refs/heads/release/v$2 "
 }
@@ -638,13 +642,16 @@ CARGO_020=$(printf '[workspace.package]\nversion = "0.2.0"\n')
 LOG_UNTAGGED=$(printf '# Changelog\n\n## [Unreleased]\n\n- a fix\n\n## [0.2.0] - 2026-11-02\n')
 due_check "a due version is never below the Cargo version" 0.2.0 "$CARGO_020" "$LOG_UNRELEASED" v0.1.6
 due_check "a due version is above an untagged heading" 0.2.1 "$WS_CARGO" "$LOG_UNTAGGED" v0.1.6
+due_check "a placeholder Cargo version stops nothing" 0.1.7 \
+  "$(printf '[workspace.package]\nversion = "0.0.0-dev"\n')" "$LOG_UNRELEASED" v0.1.6
+due_check "a later Cargo bump counts" 0.2.0 "$WS_CARGO" "$LOG_UNRELEASED" v0.1.6 "$CARGO_020"
 PRE_CARGO=$(printf '[workspace.package]\nversion = "0.2.0-rc.1"\n')
-check "a suffixed Cargo version asks for a plain one" \
-  'the Cargo version 0.2.0-rc.1 is not a plain X.Y.Z. Set a plain one' 0 "$PR" \
-  FAKE_PKG=missing FAKE_CARGO="$PRE_CARGO" FAKE_BASE_CARGO="$PRE_CARGO" \
+check "a suffixed Cargo version above the next release is named" \
+  'the Cargo version 0.2.0-rc.1 is above the next release v0.1.7. Set it to a plain version of 0.1.7' \
+  0 "$PR" FAKE_PKG=missing FAKE_CARGO="$PRE_CARGO" FAKE_BASE_CARGO="$PRE_CARGO" \
   FAKE_LOG="$LOG_UNRELEASED" FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES=v0.1.6 \
   FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
-no_write "a suffixed Cargo version opens no pull request"
+no_write "and opens no pull request"
 check "a merge that removes the last note says nothing waits" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_OLD" \

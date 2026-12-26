@@ -97,15 +97,19 @@ repo="$(cut -d/ -f4,5 <<<"$url")"
 number="${url##*/}"
 branch="release/$tag"
 
-# One release PR at a time, of a branch in this repo.
-# shortcut: an open one keeps its version when later notes need a higher one;
-# upgrade to a version compare when a release goes out too low.
+# One release PR at a time, of a branch in this repo. An open one is used when
+# its version is not below the wanted one: the release step takes no lower one.
 open="$(gh api "repos/$repo/pulls?state=open&per_page=100" --paginate --jq '
   .[] | select(.head.repo.full_name == .base.repo.full_name)
-  | select(.head.ref | startswith("release/v")) | .html_url' 2>"$errs")" ||
-  fail "list the open pull requests"
+  | select(.head.ref | test("^release/v[0-9]+[.][0-9]+[.][0-9]+$"))
+  | "\(.head.ref) \(.html_url)"' 2>"$errs")" || fail "list the open pull requests"
 if [[ -n "$open" ]]; then
-  echo "opened: $(head -n 1 <<<"$open")"
+  open="$(sort -V <<<"$open" | tail -n 1)"
+  if [[ "$(printf '%s\n%s\n' "$branch" "${open%% *}" | sort -V | tail -n 1)" != "${open%% *}" ]]; then
+    fail "open the release $tag: ${open##* } is open for a lower version" \
+      "Close it, then run pr-merge again."
+  fi
+  echo "opened: ${open##* }"
   exit 0
 fi
 

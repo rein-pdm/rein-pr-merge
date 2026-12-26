@@ -98,8 +98,13 @@ is "it replaces the file it read" blob1 "$(jq -r .sha "$tmp/log.put")"
 is "it writes to the release branch only" release/v0.3.0 "$(jq -r .branch "$tmp/log.put")"
 has "the body names the merged pull request" 'o/r#7' "$(jq -r .body "$tmp/log.pull")"
 is "an open release pull request is used again" "opened: https://github.com/o/r/pull/8" \
-  "$(open_pr FAKE_OPEN=https://github.com/o/r/pull/8)"
+  "$(open_pr FAKE_OPEN='release/v0.3.0 https://github.com/o/r/pull/8')"
 is "then nothing is written" 0 "$(grep -c -e '-X ' "$tmp/log")"
+is "a higher open one is used too" "opened: https://github.com/o/r/pull/8" \
+  "$(open_pr FAKE_OPEN='release/v0.10.0 https://github.com/o/r/pull/8')"
+has "a lower open one is named, and never used" \
+  'https://github.com/o/r/pull/8 is open for a lower version. The merge stands, and no release was made. Close it' \
+  "$(open_pr FAKE_OPEN='release/v0.2.9 https://github.com/o/r/pull/8')"
 has "a version the changelog has fails" 'CHANGELOG.md already has its heading. The merge stands' \
   "$(open_pr FAKE_LOG="## [Unreleased]
 ## [0.3.0] - x")"

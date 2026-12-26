@@ -9,7 +9,7 @@
 #     no version, so release-due.sh opened the release PR at that link.
 #   skipped: not merged | not merged into <default> |
 #     not a rein program or a rust release | no workflow releases on v* tags |
-#     release notes wait, but the repo has no v tag to count from |
+#     release notes wait, but <no plain vX.Y.Z tag | the Cargo version is above> |
 #     not an own repo (<owner>) | version <version> not bumped; next version is <N> |
 #     changelog version <X.Y.Z> not newer than <highest> |
 #     changelog version <X.Y.Z> below cargo version <V> |
@@ -470,17 +470,27 @@ if [[ -z "$kind" ]]; then
           highest)"
         due="$("$dir/release-due.sh" next "${from:-0.0.0}" <<<"$log_text")"
         if [[ -n "$due" && -z "$tag_max" ]]; then
-          echo "skipped: release notes wait, but the repo has no v tag yet. The" \
-            "first release is by hand: make its v tag, then run pr-merge again."
+          echo "skipped: release notes wait, but the repo has no plain vX.Y.Z tag." \
+            "The first release is by hand: put the notes under a version heading" \
+            "in CHANGELOG.md, then make that tag at the commit with the heading."
           exit 0
         fi
-        if [[ -n "$due" && ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "skipped: release notes wait, but the Cargo version $version is" \
-            "not a plain X.Y.Z. Set a plain one in a pull request."
-          exit 0
-        fi
-        if [[ -n "$due" ]] && is_newer "$version" "$due"; then
-          due="$version"
+        if [[ -n "$due" ]]; then
+          # The Cargo version of the default branch now, as the notes are.
+          if ! head_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$default" \
+            --jq .content 2>"$errs")"; then
+            echo "failed: read Cargo.toml of $default: $(tr '\n' ' ' <"$errs")"
+            exit 1
+          fi
+          workspace_version "$default" "$(printf '%s' "$head_b64" | base64 -d)"
+          if [[ "$ws_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            due="$(printf '%s\n%s\n' "$due" "$ws_version" | highest)"
+          elif ! is_newer "$due" "$ws_version"; then
+            echo "skipped: release notes wait, but the Cargo version $ws_version" \
+              "is above the next release v$due. Set it to a plain version of" \
+              "$due or higher in a pull request, and take it through pr-handling."
+            exit 0
+          fi
         fi
         if [[ -n "$due" ]]; then
           if ! opened="$("$dir/release-due.sh" open "$ref" "v$due")"; then
