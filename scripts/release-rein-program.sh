@@ -724,8 +724,9 @@ fi
 if [[ -z "$tagged_before" && "$kind" == rust && "${tag_only:-}" != yes ]]; then
   read_tag_max
   if is_newer "$tag_max" "$version"; then
-    echo "skipped: version $version is below the newest tag v$tag_max. Set one" \
-      "above it in a pull request, with the waiting notes under its heading."
+    echo "skipped: version $version is below the newest tag v$tag_max. When that" \
+      "tag already has this merge, do nothing. Else set a version above it in a" \
+      "pull request, with the waiting notes under its heading."
     exit 0
   fi
 fi
