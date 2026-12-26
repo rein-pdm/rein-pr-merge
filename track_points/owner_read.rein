@@ -1,0 +1,27 @@
+interface Input {
+  /** The link of the pull request to merge. */
+  pr: string;
+}
+
+/**
+ * The brief that reads the owner's comments, any draft ask and any open
+ * critical point. pr-comments owns the review loop cap: it caps a Critical
+ * point only when it is not a security or data-loss fault, tracks it in a
+ * follow-up issue and replies on its thread. That reply closes the thread
+ * here, so the cap rule and its reply text stay in pr-comments alone.
+ */
+export default function ownerRead({ pr }: Input) {
+  return `Read the comments, reviews and head of
+    ${pr}: gh pr view ${pr} --json comments,reviews,headRefOid,commits. The
+    owner is gh api user --jq .login. An owner comment has that author, a body
+    that starts with neither 🤖 nor 🧭, names the full head sha, and is posted
+    after the latest review. ready_asked: a draft with a 🤖 Asked owner to mark
+    it ready comment at its head sha. critical_open: from gh api graphql
+    reviewThreads, paged while hasNextPage, each thread's isResolved and the
+    body and author login of its comments. A critical point is a thread whose
+    first body has (Critical). It is open when isResolved is false, unless a
+    reply by the owner closes it, with no comment after that reply: a reply
+    that says Fixed in the headRefOid, a reply that disagrees, or the reply
+    that pr-comments posts when it caps the review loop, when it links a
+    follow-up issue that gh issue view shows open.`;
+}
