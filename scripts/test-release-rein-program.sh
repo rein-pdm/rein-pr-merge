@@ -658,7 +658,7 @@ check "a heading equals a Cargo version with build metadata" \
   FAKE_CARGO="$META_CARGO" FAKE_BASE_CARGO="$META_CARGO" FAKE_LOG="$LOG_NEW" \
   FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
 check "a failed tags read names its cause and the next step" \
-  'failed: could not read tags. The merge stands, and no release was made. Run pr-merge again on the merged pull request. Error: gh: HTTP 502' \
+  'failed: read tags: gh: HTTP 502. The merge stands, and no release was made. Run pr-merge again on the merged pull request. Run code: ' \
   1 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$WS_CARGO" \
   FAKE_LOG="$LOG_UNRELEASED" FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES=error \
   FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
@@ -667,10 +667,15 @@ check "a heading of the plain version is above the suffixed Cargo version" \
   FAKE_CARGO="$PRE_CARGO" FAKE_BASE_CARGO="$PRE_CARGO" FAKE_LOG="$LOG_NEW" \
   FAKE_BASE_LOG="$LOG_OLD" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
 check "a failed Cargo.toml read names its cause and the next step" \
-  'failed: could not read Cargo.toml of main. The merge stands, and no release was made. Run pr-merge again on the merged pull request. Error: gh: HTTP 502' \
+  'failed: read Cargo.toml of main: gh: HTTP 502. The merge stands, and no release was made. Run pr-merge again on the merged pull request. Run code: ' \
   1 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$WS_CARGO" \
   FAKE_LOG="$LOG_UNRELEASED" FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES=v0.1.6 \
   FAKE_HEAD_CARGO=error FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+check "a merge that only removes one of two notes makes no release due" \
+  'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$WS_CARGO" FAKE_LOG="$LOG_UNRELEASED" \
+  FAKE_BASE_LOG="$(printf '%s' "$LOG_UNRELEASED" | sed 's/^- a fix$/- a fix\n- b/')" \
+  FAKE_TAG_NAMES=v0.1.6 FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
 check "a merge that removes the last note says nothing waits" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_OLD" \

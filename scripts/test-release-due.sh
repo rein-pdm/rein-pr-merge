@@ -52,6 +52,7 @@ case "$*" in
   *"/contents/CHANGELOG.md?ref=abc123 --jq .sha") echo blob1 ;;
   *"/contents/CHANGELOG.md?ref=abc123 --jq .content")
     [ "$FAKE_B64" = bad ] && { echo '%%%'; exit 0; }
+    [ -n "$FAKE_LOG_FILE" ] && { base64 <"$FAKE_LOG_FILE"; exit 0; }
     printf '%s\n' "$FAKE_LOG" | base64 ;;
   *"-X POST repos/o/r/git/refs"*)
     [ "$FAKE_CREATE" = exists ] && { echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; }
@@ -83,7 +84,7 @@ LOG_TEXT='# Changelog
 open_pr() {
   rm -f "$tmp/log" "$tmp/log.put" "$tmp/log.pull"
   env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_OPEN=none FAKE_LOG="$LOG_TEXT" \
-    FAKE_PULL=ok FAKE_PRS='closed https://github.com/o/r/pull/5' "$@" bash scripts/release-due.sh open o/r#7 v0.3.0 2>&1
+    FAKE_PULL=ok FAKE_PRS='closed main https://github.com/o/r/pull/5' "$@" bash scripts/release-due.sh open o/r#7 v0.3.0 2>&1
 }
 is "it opens the release pull request" "opened: https://github.com/o/r/pull/9" "$(open_pr)"
 wrote=$(jq -r .content "$tmp/log.put" | base64 -d)
@@ -137,7 +138,10 @@ has "and a run at the same time is not disturbed" 'Another run can be opening it
   "$(open_pr FAKE_CREATE=exists FAKE_PRS=)"
 has "a branch of an open pull request into another branch is left alone" \
   'https://github.com/o/r/pull/6 is open from it into another branch. The merge stands' \
-  "$(open_pr FAKE_CREATE=exists FAKE_PRS='open https://github.com/o/r/pull/6\nclosed https://github.com/o/r/pull/5')"
+  "$(open_pr FAKE_CREATE=exists FAKE_PRS='open develop https://github.com/o/r/pull/6\nclosed main https://github.com/o/r/pull/5')"
+is "a release pull request that another run just opened is used" \
+  "opened: https://github.com/o/r/pull/7" \
+  "$(open_pr FAKE_CREATE=exists FAKE_PRS='open main https://github.com/o/r/pull/7')"
 is "and nothing changes it" 0 "$(grep -c -e '-X PATCH' -e '-X DELETE' "$tmp/log")"
 has "another branch error fails" 'failed: could not create the branch release/v0.3.0.' "$(open_pr FAKE_CREATE=fail)"
 out=$(open_pr FAKE_B64=bad)
@@ -148,6 +152,11 @@ has "an unexpected stop points at the output above" \
   'Error: see the output above. Run code: ' "$(open_pr PATH="$tmp/noawk:$tmp/bin:$PATH")"
 mkdir "$tmp/nojq" && printf '#!/bin/sh\necho "jq: broken" >&2\nexit 3\n' >"$tmp/nojq/jq" && chmod +x "$tmp/nojq/jq"
 has "a broken jq is named" 'Error: jq: broken' "$(open_pr PATH="$tmp/nojq:$tmp/bin:$PATH")"
+big="## [Unreleased]
+$(awk 'BEGIN { for (i = 0; i < 3000; i++) print "- a long release note, line " i ", with some more words in it" }')"
+printf '%s\n' "$big" >"$tmp/big"
+is "a changelog over the argument limit is written" "opened: https://github.com/o/r/pull/9" \
+  "$(open_pr FAKE_LOG_FILE="$tmp/big" FAKE_LOG=)"
 has "a usage error has a run code" 'Run code: ' "$(scripts/release-due.sh open 2>&1)"
 
 # The walk: a due release opens the pull request, then the agent releases it.
@@ -160,7 +169,8 @@ has "a due release step answers with its line" 'The release of PR is due' \
   "$(walk --answer "$F.release>$RP.done={\"outcome\":\"due\",\"line\":\"due: x\"}" | sed 's/the release/The release/')"
 has "a due release does the after-merge steps first" "$AR.ended>@after-merge/" "$(walk --answer "$DUE")"
 out=$(walk --answer "$DUE" --answer "$AR.ended={\"result\":\"done\"}")
-has "then the agent releases it now" 'needs a release, due: https://github.com/o/r/pull/9. Release it now' "$out"
+has "then the agent releases it now" 'needs a release: due: https://github.com/o/r/pull/9. Release it now' "$out"
+has "with the notes that merged later" 'must stand under its version heading' "$out"
 has "with pr-handling" '--flow pr-handling' "$out"
 has "and never waits for the owner" 'Do not ask the owner and do not wait for an approval' "$out"
 exit $fail

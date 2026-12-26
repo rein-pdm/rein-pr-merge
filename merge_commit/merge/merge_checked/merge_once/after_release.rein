@@ -27,9 +27,11 @@ export default async function afterRelease({ pr, outcome, line }: Input) {
     const ended: Ended = await afterMerge(pr=pr, release="skipped", line=line);
 
     return `${ended.result}
-    This merge needs a release, ${line}. Release it now, in this same session.
-    Run pr-handling on that release pull request until it is merged:
-    rein step --flow pr-handling --input pr=<its link>. Its merge makes the
+    This merge needs a release: ${line}. Release it now, in this same session.
+    First read CHANGELOG.md of that pull request against its base branch: a
+    note that merged after it opened must stand under its version heading.
+    Then run pr-handling on it until it is merged: rein step
+    --flow pr-handling --input pr=<the link after due:>. Its merge makes the
     version tag, and the tag publishes. Do not ask the owner and do not wait
     for an approval: the owner decided this rule, and the gates of
     pr-handling decide the merge. Stop only when a gate stops it.`;

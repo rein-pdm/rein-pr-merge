@@ -154,9 +154,15 @@ if ! gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" \
   -f "sha=$head" >/dev/null 2>"$errs"; then
   grep -q 'already exists' "$errs" || fail "create the branch $branch"
   prs="$(gh api "repos/$repo/pulls?state=all&head=${repo%%/*}:$branch" \
-    --jq '.[] | "\(.state) \(.html_url)"' 2>"$errs")" ||
+    --jq '.[] | "\(.state) \(.base.ref) \(.html_url)"' 2>"$errs")" ||
     fail "read the pull requests of $branch"
-  other="$(sed -n 's/^open //p' <<<"$prs" | head -n 1)"
+  # Another run opened it since the list above.
+  mine="$(sed -n "s#^open $default ##p" <<<"$prs" | head -n 1)"
+  if [[ -n "$mine" ]]; then
+    echo "opened: $mine"
+    exit 0
+  fi
+  other="$(sed -n 's/^open [^ ]* //p' <<<"$prs" | head -n 1)"
   if [[ -n "$other" ]]; then
     fail "use the branch $branch: $other is open from it into another branch" \
       "Merge or close that pull request, then run pr-merge again."
@@ -186,7 +192,7 @@ undo() {
   fail "$1"
 }
 { jq -n --arg m "chore: release $tag" --arg b "$branch" --arg s "$blob" \
-  --arg c "$(printf '%s\n' "$new" | base64 | tr -d '\n')" \
+  --rawfile c <(printf '%s\n' "$new" | base64 | tr -d '\n') \
   '{message: $m, branch: $b, sha: $s, content: $c}' |
   gh api -X PUT "repos/$repo/contents/CHANGELOG.md" --input - >/dev/null; } 2>"$errs" ||
   undo "write CHANGELOG.md"
