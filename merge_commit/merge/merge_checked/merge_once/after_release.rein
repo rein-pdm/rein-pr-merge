@@ -4,7 +4,8 @@ interface Input {
   /** The link of the merged pull request. */
   pr: string;
   /** The outcome in release.struct.rein. Rein takes no struct as one input,
-   * so the words stand here too: rein check fails when the two differ. */
+   * so the words stand here too: rein check fails when that file has a word
+   * that this input lacks. A new word needs its own branch below. */
   outcome: "released" | "due" | "skipped" | "failed";
   /** The line of the release step: for due, the release pull request. */
   line: string;

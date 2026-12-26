@@ -464,16 +464,22 @@ if [[ -z "$kind" ]]; then
         # the release finds them under a version, so nothing is released twice.
         read_changelog "$default"
         read_tag_max
-        if [[ -z "$tag_max" ]]; then
+        due="$("$dir/release-due.sh" next "${tag_max:-0.0.0}" <<<"$log_text")"
+        if [[ -n "$due" && -z "$tag_max" ]]; then
+          last="$(highest <<<"$base_versions")"
+          want="## [$version]"
+          [[ -z "$last" ]] ||
+            want="of a version above $last, and not below $version,"
           echo "skipped: release notes wait, but the repo has no v tag to count" \
-            "from. Open a pull request that adds the first heading ## [X.Y.Z]" \
-            "to CHANGELOG.md, and take it through pr-handling."
+            "from. Open a pull request that adds the heading $want to" \
+            "CHANGELOG.md, and take it through pr-handling."
           exit 0
         fi
-        due="$("$dir/release-due.sh" next "$tag_max" <<<"$log_text")"
         if [[ -n "$due" ]]; then
           if ! opened="$("$dir/release-due.sh" open "$ref" "v$due")"; then
-            echo "${opened:-failed: release-due.sh stopped with no message}"
+            [[ -n "$opened" ]] ||
+              opened="failed: could not open the release v$due. The merge stands, and no release was made. Read the output above, then run pr-merge again. Run code: ${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
+            echo "$opened"
             exit 1
           fi
           echo "due: ${opened#opened: }"

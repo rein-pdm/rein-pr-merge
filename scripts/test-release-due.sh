@@ -44,6 +44,8 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$LOG"
 case "$*" in
+  *"/pulls?state=closed&head=o:release/v0.3.0"*) echo "$FAKE_CLOSED" ;;
+  *"/git/ref/heads/release/v0.3.0"*) echo old456 ;;
   *"/pulls?state=open"*) [ "$FAKE_OPEN" = none ] || echo "$FAKE_OPEN" ;;
   *" --jq .default_branch") echo main ;;
   *"/git/ref/heads/main"*) echo abc123 ;;
@@ -81,7 +83,7 @@ LOG_TEXT='# Changelog
 open_pr() {
   rm -f "$tmp/log" "$tmp/log.put" "$tmp/log.pull"
   env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_OPEN=none FAKE_LOG="$LOG_TEXT" \
-    FAKE_PULL=ok "$@" bash scripts/release-due.sh open o/r#7 v0.3.0 2>&1
+    FAKE_PULL=ok FAKE_CLOSED=1 "$@" bash scripts/release-due.sh open o/r#7 v0.3.0 2>&1
 }
 is "it opens the release pull request" "opened: https://github.com/o/r/pull/9" "$(open_pr)"
 wrote=$(jq -r .content "$tmp/log.put" | base64 -d)
@@ -112,12 +114,20 @@ out=$(open_pr FAKE_PULL=fail FAKE_DELETE=fail)
 has "a failed clean-up is named, with the first error" \
   'Error: gh: HTTP 500; delete release/v0.3.0: gh: HTTP 502. Run code: ' "$out"
 has "and it says what comes next" 'The branch release/v0.3.0 is left: the next run uses it again' "$out"
-is "an old branch of a closed release pull request starts again" \
-  "opened: https://github.com/o/r/pull/9" "$(open_pr FAKE_CREATE=exists)"
+out=$(open_pr FAKE_CREATE=exists)
+has "an old branch of a closed release pull request starts again" \
+  "opened: https://github.com/o/r/pull/9" "$out"
+has "and its old commit is named" 'It was at old456.' "$out"
 has "at the head of the default branch" \
   '-X PATCH repos/o/r/git/refs/heads/release/v0.3.0 -f sha=abc123 -F force=true' "$(cat "$tmp/log")"
+has "a branch with no pull request is left alone" \
+  'it exists and has no pull request. The merge stands' "$(open_pr FAKE_CREATE=exists FAKE_CLOSED=0)"
+is "and nothing changes it" 0 "$(grep -c -e '-X PATCH' -e '-X DELETE' "$tmp/log")"
 has "another branch error fails" 'failed: could not create the branch release/v0.3.0.' "$(open_pr FAKE_CREATE=fail)"
-has "an unreadable changelog still prints a failed line" 'failed: could not finish line' "$(open_pr FAKE_B64=bad)"
+out=$(open_pr FAKE_B64=bad)
+has "an unreadable changelog fails with its cause" 'failed: could not decode CHANGELOG.md. The merge stands' "$out"
+has "and names the decode error" 'Error: base64: ' "$out"
+has "a usage error has a run code" 'Run code: ' "$(scripts/release-due.sh open 2>&1)"
 
 # The walk: a due release opens the pull request, then the agent releases it.
 F=finish_merged

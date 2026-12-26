@@ -625,7 +625,14 @@ check "release notes in a repo with no v tag name the missing tag" \
   FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" \
   FAKE_LOG="$LOG_UNRELEASED" FAKE_BASE_LOG="$LOG_OLD" FAKE_TAG_NAMES= \
   FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+last_is "it names a version that the release takes" "skipped: release notes wait, but the repo has no v tag to count from. Open a pull request that adds the heading of a version above 0.1.6, and not below 0.1.6, to CHANGELOG.md, and take it through pr-handling."
 no_write "a repo with no v tag gets no pull request"
+check "a merge that removes the last note says nothing waits" \
+  'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
+  FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_OLD" \
+  FAKE_BASE_LOG="$LOG_UNRELEASED" FAKE_TAG_NAMES= FAKE_WORKFLOWS=$WF \
+  FAKE_WORKFLOW_BODY="$REF_WF"
+lacks "and never that notes wait" 'release notes wait'
 check "a rerun after the release releases nothing twice" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_LOG="$LOG_UNRELEASED" \

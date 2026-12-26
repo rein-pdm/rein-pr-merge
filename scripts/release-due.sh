@@ -18,8 +18,9 @@
 # patch version below 1.0.0. Any other change raises the patch version.
 set -Eeuo pipefail
 
+run_code="${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
 usage() {
-  echo "usage: release-due.sh notes | next <latest X.Y.Z> | open <pr-url | owner/repo#N> <vX.Y.Z>" >&2
+  echo "usage: release-due.sh notes | next <latest X.Y.Z> | open <pr-url | owner/repo#N> <vX.Y.Z>. Run code: $run_code" >&2
   exit 2
 }
 
@@ -67,16 +68,17 @@ case "${1:-}" in
 esac
 
 errs="$(mktemp)"
-run_code="${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
 trap 'rm -f "$errs"' EXIT
 # fail <what> [<next step>]: the one text of every failure.
 fail() {
   trap - ERR
-  local cause
+  local what="$1" cause next
+  shift
+  next="${*:-Run pr-merge again on the merged pull request.}"
   cause="$(tr '\n' ' ' <"$errs")"
-  echo "failed: could not $1. The merge stands, and no release was made." \
-    "${2:-Run pr-merge again on the merged pull request.}" \
-    "Error: ${cause:-none}. Run code: $run_code"
+  echo "failed: could not $what. The merge stands, and no release was made." \
+    "$next" \
+    "Error: ${cause:-see the output above}. Run code: $run_code"
   exit 1
 }
 trap 'fail "finish line $LINENO of release-due.sh"' ERR
@@ -109,10 +111,11 @@ head="$(gh api "repos/$repo/git/ref/heads/$default" --jq .object.sha 2>"$errs")"
 log="repos/$repo/contents/CHANGELOG.md?ref=$head"
 b64="$(gh api "$log" --jq .content 2>"$errs")" || fail "read CHANGELOG.md"
 blob="$(gh api "$log" --jq .sha 2>"$errs")" || fail "read CHANGELOG.md"
-old="$(base64 -d <<<"$b64")"
+old="$(base64 -d <<<"$b64" 2>"$errs")" || fail "decode CHANGELOG.md"
 if grep -qF "## [$version]" <<<"$old"; then
   fail "open the release $version: CHANGELOG.md already has its heading" \
-    "Check that the tag $tag exists, then make it if it is missing."
+    "Find the merged pull request that added this heading, and run pr-merge" \
+    "again on it: that run makes the tag at the right commit."
 fi
 new="$(awk -v v="$version" -v day="$(date -u +%F)" '
   { print }
@@ -135,11 +138,21 @@ new="$(awk -v v="$version" -v tag="$tag" '
   { print }
 ' <<<"$new")"
 
-# No release PR is open, so an existing branch is left from a closed one: it
-# starts again at the default branch.
+# An existing branch starts again at the default branch only when it is left
+# from a closed release PR. A branch with no PR can hold the work of a person.
 if ! gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$branch" \
   -f "sha=$head" >/dev/null 2>"$errs"; then
   grep -q 'already exists' "$errs" || fail "create the branch $branch"
+  closed="$(gh api "repos/$repo/pulls?state=closed&head=${repo%%/*}:$branch" \
+    --jq length 2>"$errs")" || fail "read the pull requests of $branch"
+  if [[ "$closed" == 0 ]]; then
+    fail "use the branch $branch: it exists and has no pull request" \
+      "Open its pull request or delete the branch, then run pr-merge again."
+  fi
+  was="$(gh api "repos/$repo/git/ref/heads/$branch" --jq .object.sha 2>"$errs")" ||
+    fail "read the branch $branch"
+  echo "note: $branch is left from a closed release pull request, and starts" \
+    "again. It was at $was." >&2
   gh api -X PATCH "repos/$repo/git/refs/heads/$branch" -f "sha=$head" \
     -F force=true >/dev/null 2>"$errs" || fail "reset the old branch $branch"
 fi
