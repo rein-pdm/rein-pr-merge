@@ -90,4 +90,4 @@ Pushes then run `rein check .`, `linecheck .`, which fails the push when a file 
 
 ## License
 
-MIT
+[PolyForm Shield 1.0.0](LICENSE).
