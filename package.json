@@ -1,6 +1,6 @@
 {
   "name": "pr-merge",
-  "version": "0.32.1",
+  "version": "0.32.2",
   "description": "Merge one ready pull request at the commit that passed its checks.",
   "license": "MIT",
   "private": true,
@@ -16,6 +16,7 @@
   "files": [
     "**/*.rein",
     "scripts/",
+    "merge_commit/merge/merge_checked/bump_then_merge/wait_bump/",
     "README.md",
     "rein.json"
   ],

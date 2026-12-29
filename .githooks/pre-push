@@ -31,6 +31,7 @@ scripts/retry-transient.sh scripts/test-bump-at-merge-pin.sh || exit 1
 scripts/retry-transient.sh scripts/test-bump-at-merge.sh || exit 1
 scripts/retry-transient.sh scripts/test-bump-at-merge-api.sh || exit 1
 scripts/retry-transient.sh scripts/test-bump-at-merge-git.sh || exit 1
+scripts/retry-transient.sh merge_commit/merge/merge_checked/bump_then_merge/wait_bump/test-wait-bump.sh || exit 1
 scripts/retry-transient.sh scripts/test-merge-text.sh || exit 1
 scripts/retry-transient.sh scripts/test-package-ships.sh || exit 1
 scripts/retry-transient.sh scripts/test-retry-transient.sh || exit 1
