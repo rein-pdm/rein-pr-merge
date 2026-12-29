@@ -16,6 +16,7 @@
   "files": [
     "**/*.rein",
     "scripts/",
+    "merge_commit/merge/merge_checked/bump_then_merge/wait_bump/",
     "README.md",
     "rein.json"
   ],

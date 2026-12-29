@@ -1104,19 +1104,19 @@ expect "a refused merge ends with the typed word refused" '"instruction":"refuse
 BT=merge_commit/merge/merge_checked/bump_then_merge
 BUMP_WAIT="$BT.bump={\"result\":\"bumped_wait\",\"sha\":\"$SHA\",\"reason\":\"-\"}"
 WB="$BT/wait_bump"
-waited() { printf '%s.wait={"result":"%s","reason":"-","repo":"owner/repo","branch":"main"}' "$WB" "$1"; }
-expect "a bumped_wait answer runs the wait script" 'scripts/wait-bump.sh' \
+waited() { printf '%s.wait={"failure":"%s","detail":"-","repo":"owner/repo","branch":"main"}' "$WB" "$1"; }
+expect "a bumped_wait answer runs the wait script" '/wait-bump.sh' \
   --entry $BT --input sha=$SHA --answer "$BUMP_WAIT"
 never "a wait that ends merges nothing" 'merge-gated.sh' \
   'waiting PR: the version bump commit' \
-  --entry $BT --input sha=$SHA --answer "$BUMP_WAIT" --answer "$(waited end)"
+  --entry $BT --input sha=$SHA --answer "$BUMP_WAIT" --answer "$(waited base_moved)"
 expect "a green version-only bump goes on to the merge" \
   "\"key\":\"merge_commit/merge/merge_checked/merge_once.refused_before\"" --entry $BT --input sha=$SHA \
-  --answer "$BUMP_WAIT" --answer "$(waited merge)" \
+  --answer "$BUMP_WAIT" --answer "$(waited none)" \
   --answer "$WB.freeze={\"frozen\":false,\"reason\":\"none\",\"until\":\"none\"}"
 never "a freeze that starts during the wait holds the merge" 'merge-gated.sh' \
   'release freeze' --entry $BT --input sha=$SHA \
-  --answer "$BUMP_WAIT" --answer "$(waited merge)" \
+  --answer "$BUMP_WAIT" --answer "$(waited none)" \
   --answer "$WB.freeze={\"frozen\":true,\"reason\":\"release freeze\",\"until\":\"none\"}"
 
 # pr-claim posts every release note; no node asks for a hand-written one.
@@ -1127,8 +1127,7 @@ else
 fi
 
 # A claim of another session is never released by the bump wait.
-WB=merge_commit/merge/merge_checked/bump_then_merge/wait_bump
 expect "a claimed bump wait releases nothing" 'release no claim' --input accepted=a --input sha=b --entry $WB \
-  --answer "$WB.wait={\"result\":\"claimed\",\"reason\":\"another session claimed the PR\",\"repo\":\"o/r\",\"branch\":\"-\"}"
+  --answer "$WB.wait={\"failure\":\"claimed\",\"detail\":\"another session claimed the PR\",\"repo\":\"o/r\",\"branch\":\"-\"}"
 
 exit $fail

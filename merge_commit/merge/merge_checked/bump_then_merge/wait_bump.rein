@@ -1,5 +1,7 @@
 import { main } from "code-freeze";
-import { releaseNote } from "../../../../release_note";
+import { waitFailed } from "../../../../errors";
+import { Freeze } from "../../../freeze.struct";
+import { Failure } from "./wait_bump/failure.struct";
 import { holdForFreeze } from "../../../hold_for_freeze";
 import { mergeOnce } from "../merge_once";
 
@@ -12,53 +14,27 @@ interface Input {
   sha: string;
 }
 
-interface Wait {
-  /** The result word of wait-bump.sh. */
-  result: "merge" | "end" | "claimed";
-  /** The reason of wait-bump.sh, or `-`. */
-  reason: string;
-  /** The owner and repo that wait-bump.sh printed. */
-  repo: string;
-  /** The base branch that wait-bump.sh printed, or `-`. */
-  branch: string;
-}
-
-interface Freeze {
-  /** Is a code freeze in force on the base branch now? */
-  frozen: boolean;
-  /** Why the freeze holds, in a few words, or none. */
-  reason: string;
-  /** When the freeze ends, as an ISO time, or none when not known. */
-  until: string;
-}
-
 /**
  * Wait for the checks of the bump commit in this run, then merge it with no
  * new review. A code freeze may start during the wait, so it is asked again.
  */
 export default async function waitBump({ pr, accepted, sha }: Input) {
   /** What did wait-bump.sh answer for the bump commit? */
-  const wait: Wait = await request(`Run these two lines, and nothing
-    else, from the folder where pr-merge is installed:
+  const wait: Failure = await request(`Run these three lines, and
+    nothing else, from the folder where pr-merge is installed:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
-      bash "$P/scripts/wait-bump.sh" "${pr}" ${accepted} ${sha}
+      W="$P/merge_commit/merge/merge_checked/bump_then_merge/wait_bump"
+      bash "$W/wait-bump.sh" "${pr}" ${accepted} ${sha}
     It waits up to 30 minutes. Run it in the background when your tool
     limits command time, and answer only after it exits.
     It prints one JSON line. Copy it exactly as printed. If the script
-    fails or prints nothing, answer end with its error as the reason.`);
+    fails or prints nothing, answer failure script_failed, repo and branch
+    -, and as detail its error, then "Run code: " and the value of
+    $CLAUDE_CODE_SESSION_ID in your shell.`);
 
-  if (wait.result === "claimed") {
-    // A release note would hide the live claim of the other session.
-    return `waiting ${pr}: the version bump commit ${sha} is not merged
-    (${wait.reason}). Merge nothing now and release no claim.`;
-  }
-
-  if (wait.result === "end") {
-    return releaseNote(pr=pr,
-      text=`waiting ${pr}: the version bump commit ${sha} is not merged
-    (${wait.reason}). Merge nothing now.
-    A later run checks the pull
-    request again.`);
+  if (wait.failure !== "none") {
+    return waitFailed(failure=wait.failure, detail=wait.detail, pr=pr,
+      sha=sha);
   }
 
   /** Is a code freeze in force on the base branch now? */
