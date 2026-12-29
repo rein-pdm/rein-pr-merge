@@ -27,11 +27,12 @@ GI_FOUND_NO="$GI.found={\"read\":true,\"found\":false,\"url\":\"-\"}"
 # The link check answers before the post: a comment already there, or none.
 GI_PRESENT="$GI_LINK.present={\"read\":true,\"present\":true}"
 GI_ABSENT="$GI_LINK.present={\"read\":true,\"present\":false}"
-# owner <ready_asked> <merge_untracked> [critical_open]: the typed answer of
-# track_points.owner. critical_open defaults to false.
+# owner <ready_asked> <merge_untracked> [critical_open] [read]: the typed answer
+# of track_points.owner. critical_open defaults to false, and read to true.
 owner() {
-  printf 'track_points.owner={"ready_asked":%s,"merge_untracked":%s,"critical_open":%s}' \
-    "$1" "$2" "${3:-false}"
+  printf 'track_points.owner={"ready_asked":%s,"merge_untracked":%s,"critical_open":%s,"read":%s,"error":"%s","open_points":"%s"}' \
+    "$1" "$2" "${3:-false}" "${4:-true}" "$([ "${4:-true}" = true ] && echo - || echo 'gh api: HTTP 502')" \
+    "$([ "${3:-false}" = true ] && echo 'no rollback, review 42' || echo -)"
 }
 # No draft ask and no owner merge order: track_points reads its own key first.
 NOT_ASKED=$(owner false false)
@@ -305,6 +306,23 @@ path_never "the no-tracker list never marks a PR ready, at any step" \
 TP=track_points
 both "the owner's comment is by the owner login, not a bot post" \
   'owner comment has that author' 'starts with neither 🤖 nor 🧭' --entry $TP
+# A Critical with no line in the diff has no thread: it is in a review body only.
+both "the review bodies are read with their numeric id" 'read each id, state' \
+  'from gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews' --entry $TP
+both "the review read names the pull request, not the current folder" \
+  'with the owner, repo and number of PR' 'or when the script is missing' --entry $TP
+both "the shared open-points rule decides on a review body, not a copy" \
+  'scripts/open-points.sh' 'Apply the review body rule in the' --entry $TP
+both "a failed read is no open point, and its error is kept" \
+  'read is no when a read of the threads' 'Then error is the failed' \
+  --entry $TP
+both "a failed read ends skipped with its true cause" \
+  'its review points could not be read: gh api: HTTP 502' 'run pr-merge again' \
+  --entry $TP --answer "$(owner false false false false)"
+path_never "a failed read is not called an open point" 'point is open' \
+  "$TP" "$(owner false false false false)"
+path_never "a failed read never merges, even on an owner merge order" 'merge-gated.sh' \
+  "$TP" "$(owner false true false false)"
 expect "an owner's merge without tracking goes on to the draft check" \
   '"key":"merge_commit.draft"' --entry $TP \
   --answer "$(owner false true)"
@@ -314,6 +332,9 @@ expect "no owner merge order goes on to the tracker read" \
 # An open critical review point blocks the merge before any tracker branch,
 # so the Jira and GitHub-issue branches cannot merge past it (#22).
 expect "an open critical point ends skipped" 'skipped PR: a critical review' \
+  --entry $TP --answer "$(owner false false true)"
+both "an open critical point is named, with the way to close it" \
+  'no rollback, review 42' 'a comment that starts with 🤖 Review <review id>' \
   --entry $TP --answer "$(owner false false true)"
 path_never "an open critical point never reads the tracker" "\"key\":\"$TP.own\"" \
   "$TP" "$(owner false false true)"
