@@ -8,7 +8,10 @@ interface Input {
  * critical point. pr-comments owns the review loop cap: it caps a Critical
  * point only when it is not a security or data-loss fault, tracks it in a
  * follow-up issue and replies on its thread. That reply closes the thread
- * here, so the cap rule and its reply text stay in pr-comments alone.
+ * here, so the cap rule and its reply text stay in pr-comments alone. A
+ * review holds a Critical in its body when GitHub accepts no thread for it,
+ * for example a problem with no file. That point closes as in open-points.sh
+ * of pr-handling.
  */
 export default function ownerRead({ pr }: Input) {
   return `Read the comments, reviews and head of
@@ -23,5 +26,15 @@ export default function ownerRead({ pr }: Input) {
     reply by the owner closes it, with no comment after that reply: a reply
     that says Fixed in the headRefOid, a reply that disagrees, or the reply
     that pr-comments posts when it caps the review loop, when it links a
-    follow-up issue that gh issue view shows open.`;
+    follow-up issue that gh issue view shows open. A review body can hold a
+    critical point with no thread. Read each id, state and body from
+    gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews
+    with the owner, repo and number of ${pr}. A line there is a critical
+    point when it starts, after an optional list mark, with
+    issue (Critical): or Critical: and then names a problem.
+    Critical: none is no point. A DISMISSED review does not count.
+    The point is open until a pull request comment starts with
+    🤖 Review <that review id>, the full id with no digit after it.
+    critical_open is also true when a read of the threads, the reviews
+    or the comments fails: then say which read failed.`;
 }

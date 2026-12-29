@@ -32,7 +32,10 @@ interface Owner {
   merge_untracked: boolean;
   /** Is a critical review point open: its thread not resolved, and not
    * closed by an owner reply that says it is fixed at the head, disagrees,
-   * or is the pr-comments cap reply with an open follow-up issue? */
+   * or is the pr-comments cap reply with an open follow-up issue? Or a
+   * Critical line in the body of a review that is not dismissed, with no
+   * comment that starts with 🤖 Review <review id>? True too when a read of
+   * the threads, the reviews or the comments fails. */
   critical_open: boolean;
 }
 
