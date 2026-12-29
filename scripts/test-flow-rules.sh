@@ -305,6 +305,19 @@ path_never "the no-tracker list never marks a PR ready, at any step" \
 TP=track_points
 both "the owner's comment is by the owner login, not a bot post" \
   'owner comment has that author' 'starts with neither 🤖 nor 🧭' --entry $TP
+# A Critical with no line in the diff has no thread: it is in a review body only.
+both "the review bodies are read with their numeric id" 'Read each id, state and body' \
+  'gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews' --entry $TP
+both "the review read names the pull request, not the current folder" \
+  'with the owner, repo and number of PR' 'or the comments fails' --entry $TP
+both "both forms of a Critical line in a review body are a point" \
+  'issue (Critical): or Critical: and then names a problem' \
+  'Critical: none is no point' --entry $TP
+both "a dismissed review does not count, and a full review id closes a point" \
+  'A DISMISSED review does not count' \
+  '🤖 Review <that review id>, the full id with no digit after it' --entry $TP
+both "a failed read is an open critical point" \
+  'critical_open is also true when a read' 'say which read failed' --entry $TP
 expect "an owner's merge without tracking goes on to the draft check" \
   '"key":"merge_commit.draft"' --entry $TP \
   --answer "$(owner false true)"
