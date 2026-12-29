@@ -132,6 +132,8 @@ try "read the comments" \
     and .user.type != \"Bot\" and (.body | test(\"^🤖 (Claimed|Released) by\") | not)) | .id"
 fresh+="$out"
 [[ -z "$fresh" ]] || say end "a review or comment came after the bump"
-try "read the head again" gh pr view "$url" --json headRefOid --jq .headRefOid
-[[ "$out" == "$new" ]] || say end "the head moved"
+try "read the head again" gh pr view "$url" --json headRefOid,reviewDecision --jq '"\(.headRefOid) \(.reviewDecision)"'
+[[ "${out%% *}" == "$new" ]] || say end "the head moved"
+# Covers a change request posted before the bump commit, which the date filter above misses.
+[[ "${out#* }" != CHANGES_REQUESTED ]] || say end "a review requests changes"
 say merge "-"

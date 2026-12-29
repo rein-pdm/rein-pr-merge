@@ -33,7 +33,7 @@ if [[ -n "${FAIL:-}" && "$*" == *"$FAIL"* ]]; then
   exit 1
 fi
 case "$1 $2 $path" in
-  "pr view "*) out "{\"state\":\"OPEN\",\"isDraft\":false,\"headRefOid\":\"$HEAD_SHA\",\"baseRefName\":\"main\"}" ;;
+  "pr view "*) out "{\"state\":\"OPEN\",\"isDraft\":false,\"headRefOid\":\"$HEAD_SHA\",\"baseRefName\":\"main\",\"reviewDecision\":\"${DECISION:-}\"}" ;;
   "pr checks "*) echo "$CHECKS" ;;
   *compare/main...*) out "{\"behind_by\":$BEHIND}" ;;
   *compare/*) out "$COMPARE" ;;
@@ -87,6 +87,7 @@ expect "a check not yet registered times out" end "in time" CHECKS='[{"name":"ot
 expect "a moved head ends" end "head moved" HEAD_SHA=$OLD
 expect "a moved base ends" end "base moved" BEHIND=1
 expect "a new review ends" end "review or comment" REVIEWS='[{"id":1,"submitted_at":"2026-01-02T00:00:00Z"}]'
+expect "an older change request ends" end "requests changes" DECISION=CHANGES_REQUESTED
 expect "another session's claim ends" end "claimed" CLAIM=other-active
 expect "a held claim is renewed and merges" merge - CLAIM=mine
 expect "a failed renew ends" end "renew the claim: renew refused" CLAIM=mine RENEW_FAILS=1
