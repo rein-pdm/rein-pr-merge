@@ -3,6 +3,7 @@ import { mergeCommit } from "./merge_commit";
 import { jira } from "./track_points/jira";
 import { project } from "./track_points/project";
 import { ownerRead } from "./track_points/owner_read";
+import { pointsNotRead } from "./track_points/errors";
 
 interface Input {
   /** The link of the pull request to merge. */
@@ -30,13 +31,21 @@ interface Owner {
    * neither 🤖 nor 🧭, and that says to merge without tracking the open
    * points? It must be posted after the latest review. */
   merge_untracked: boolean;
+  /** Did each read of the threads, the reviews and the comments work, and
+   * did open-points.sh exit 0? */
+  read: boolean;
+  /** The failed command and its first error line, with no secrets, or - when
+   * read is yes. */
+  error: string;
   /** Is a critical review point open: its thread not resolved, and not
    * closed by an owner reply that says it is fixed at the head, disagrees,
    * or is the pr-comments cap reply with an open follow-up issue? Or a
-   * Critical line in the body of a review that is not dismissed, with no
-   * comment that starts with 🤖 Review <review id>? True too when a read of
-   * the threads, the reviews or the comments fails. */
+   * Critical point in a review body that open-points.sh of pr-handling
+   * counts as open? */
   critical_open: boolean;
+  /** Each open critical point: its text and its thread or review link, with
+   * the numeric review id for a point in a review body. - when none. */
+  open_points: string;
 }
 
 /**
@@ -53,11 +62,18 @@ export default async function trackPoints({ pr }: Input) {
    * critical review point. */
   const owner: Owner = await request(ownerRead(pr=pr));
 
+  if (!owner.read) {
+    return releaseNote(pr=pr, text=pointsNotRead(pr=pr, error=owner.error));
+  }
+
   if (owner.critical_open) {
     return releaseNote(pr=pr,
       text=`Do not merge ${pr}. Post no tracker comment.
     skipped ${pr}: a critical review
-    point is open.`);
+    point is open: ${owner.open_points}
+    Fix each point. Then resolve its thread. For a point in a review body,
+    post a comment that starts with 🤖 Review <review id> and names the fix.
+    Then run pr-merge again on ${pr}.`);
   }
 
   if (owner.merge_untracked) {
