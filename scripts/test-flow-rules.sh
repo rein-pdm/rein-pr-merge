@@ -1126,4 +1126,9 @@ else
   echo "ok   every release note comes from release-claim.sh"
 fi
 
+# A claim of another session is never released by the bump wait.
+WB=merge_commit/merge/merge_checked/bump_then_merge/wait_bump
+expect "a claimed bump wait releases nothing" 'release no claim' --input accepted=a --input sha=b --entry $WB \
+  --answer "$WB.wait={\"result\":\"claimed\",\"reason\":\"another session claimed the PR\",\"repo\":\"o/r\",\"branch\":\"-\"}"
+
 exit $fail

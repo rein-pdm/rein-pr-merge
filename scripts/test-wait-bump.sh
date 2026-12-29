@@ -85,10 +85,13 @@ expect "another README text ends" end "more than the version" \
 expect "a red check ends" end "a check failed" CHECKS='[{"name":"test","bucket":"fail"}]'
 expect "a check not yet registered times out" end "in time" CHECKS='[{"name":"other","bucket":"pass"}]'
 expect "a moved head ends" end "head moved" HEAD_SHA=$OLD
+out="$(env PATH="$tmp/bin:$PATH" REIN_PR_CLAIM_DIR="$tmp/claim" HEAD_SHA=$OLD bash ./wait-bump.sh 'owner/repo#1' $OLD $NEW)"
+# rein refuses an empty answer field.
+if jq -e 'all(.[]; . != "")' <<<"$out" >/dev/null; then echo "ok   no empty field"; else echo "FAIL no empty field: $out"; fail=1; fi
 expect "a moved base ends" end "base moved" BEHIND=1
 expect "a new review ends" end "review or comment" REVIEWS='[{"id":1,"submitted_at":"2026-01-02T00:00:00Z"}]'
 expect "an older change request ends" end "requests changes" DECISION=CHANGES_REQUESTED
-expect "another session's claim ends" end "claimed" CLAIM=other-active
+expect "another session's claim is not released" claimed "another session" CLAIM=other-active
 expect "a held claim is renewed and merges" merge - CLAIM=mine
 expect "a failed renew ends" end "renew the claim: renew refused" CLAIM=mine RENEW_FAILS=1
 expect "bot comments and claim notes do not count" merge - \

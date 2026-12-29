@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Wait for the checks of a version bump commit, so the same run can merge it.
 # Usage: wait-bump.sh <pr-url | owner/repo#N> <accepted-sha> <bump-sha>
-# Prints one JSON line {"result": "merge" | "end", "reason", "repo", "branch"}.
+# Prints one JSON line {"result": "merge" | "end" | "claimed", "reason", "repo",
+# "branch"}. claimed: another session holds the claim, so release nothing.
 # merge only when the bump commit changes only the version, each check name of
 # the accepted head passed or was skipped on the bump commit, the head and the
 # base did not move, no one else claimed the PR, and no review or comment came
@@ -21,10 +22,10 @@ fi
 old="$2" new="$3"
 [[ "$url" =~ ^https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)$ ]]
 repo="${BASH_REMATCH[1]}" number="${BASH_REMATCH[2]}"
-branch=""
+branch="-" # rein refuses an empty answer field
 say() {
   local why="$2"
-  [[ "$1" != end ]] || why="$why. Run code: $run_code"
+  [[ "$1" == merge ]] || why="$why. Run code: $run_code"
   jq -cn --arg r "$1" --arg w "$why" --arg repo "$repo" --arg b "$branch" \
     '{result: $r, reason: $w, repo: $repo, branch: $b}'
   exit 0
@@ -47,7 +48,7 @@ hold_claim() {
   case "$out" in
     mine) try "renew the claim" bash "$claim" renew "$url" "the checks of the bump commit" ;;
     none) ;;
-    *) say end "another session claimed the PR" ;;
+    *) say claimed "another session claimed the PR" ;;
   esac
 }
 
