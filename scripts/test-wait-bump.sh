@@ -8,7 +8,14 @@ NEW=2222222222222222222222222222222222222222
 tmp="$(mktemp -d)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/claim/scripts"
-printf 'echo "${CLAIM:-none}"\n' >"$tmp/claim/scripts/claim.sh"
+cat >"$tmp/claim/scripts/claim.sh" <<'STUB'
+if [[ "$1" == renew ]]; then
+  [[ -z "${RENEW_FAILS:-}" ]] || { echo "renew refused" >&2; exit 3; }
+  echo posted
+else
+  echo "${CLAIM:-none}"
+fi
+STUB
 # The stub applies --jq to a fixture, as gh does.
 cat >"$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -21,6 +28,10 @@ for ((i = 0; i < ${#args[@]}; i++)); do
   esac
 done
 out() { if [[ -n "$jq_expr" ]]; then jq -r "$jq_expr" <<<"$1"; else echo "$1"; fi; }
+if [[ -n "${FAIL:-}" && "$*" == *"$FAIL"* ]]; then
+  echo "${FAIL_TEXT:-gh: HTTP 500}" >&2
+  exit 1
+fi
 case "$1 $2 $path" in
   "pr view "*) out "{\"state\":\"OPEN\",\"isDraft\":false,\"headRefOid\":\"$HEAD_SHA\",\"baseRefName\":\"main\"}" ;;
   "pr checks "*) echo "$CHECKS" ;;
@@ -30,6 +41,7 @@ case "$1 $2 $path" in
   */status\?*) out '{"statuses":[]}' ;;
   */commits/*) out '{"commit":{"committer":{"date":"2026-01-01T00:00:00Z"}}}' ;;
   */reviews) out "$REVIEWS" ;;
+  */issues/*/comments) out "${COMMENTS:-[]}" ;;
   */comments) out '[]' ;;
   *) echo "stub: unexpected $*" >&2; exit 1 ;;
 esac
@@ -76,5 +88,20 @@ expect "a moved head ends" end "head moved" HEAD_SHA=$OLD
 expect "a moved base ends" end "base moved" BEHIND=1
 expect "a new review ends" end "review or comment" REVIEWS='[{"id":1,"submitted_at":"2026-01-02T00:00:00Z"}]'
 expect "another session's claim ends" end "claimed" CLAIM=other-active
+expect "a held claim is renewed and merges" merge - CLAIM=mine
+expect "a failed renew ends" end "renew the claim: renew refused" CLAIM=mine RENEW_FAILS=1
+expect "bot comments and claim notes do not count" merge - \
+  COMMENTS='[{"id":1,"created_at":"2026-01-02T00:00:00Z","user":{"type":"Bot"},"body":"x"},{"id":2,"created_at":"2026-01-02T00:00:00Z","user":{"type":"User"},"body":"🤖 Claimed by a"}]'
+expect "a new comment ends" end "review or comment" \
+  COMMENTS='[{"id":1,"created_at":"2026-01-02T00:00:00Z","user":{"type":"User"},"body":"wait"}]'
+# A failed read ends the run, names the read and its error, and gives a run code.
+for read in "compare/$OLD=read the bump commit" "check-runs=read the check runs of the accepted head" "status?=read the statuses of the accepted head" \
+  "pr view=read the pull request" "pr checks=read the checks" "compare/main=compare the head with the base" \
+  "/commits/$NEW --jq=read the date of the bump commit" "/reviews=read the reviews" "pulls/1/comments=read the review comments" \
+  "issues/1/comments=read the comments"; do
+  expect "a failed call ends: ${read##*=}" end "${read##*=}: gh: HTTP 500. Run code: " FAIL="${read%=*}"
+done
+expect "no check on the new head yet times out" end "in time: test" \
+  FAIL="pr checks" FAIL_TEXT="no checks reported on the 'x' branch"
 
 exit $fail
