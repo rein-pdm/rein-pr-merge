@@ -1,5 +1,6 @@
 import { releaseNote } from "../../../release_note";
 import { mergeOnce } from "./merge_once";
+import { waitBump } from "./bump_then_merge/wait_bump";
 
 interface Input {
   /** The link of the ready pull request to merge, not a draft. */
@@ -44,11 +45,7 @@ export default async function bumpThenMerge({ pr, sha }: Input) {
   }
 
   if (bump.result === "bumped_wait") {
-    return releaseNote(pr=pr,
-      text=`waiting ${pr}: the version bump commit ${bump.sha} runs its
-    checks. Merge nothing now.
-    A later run merges it once
-    the new head passed its checks.`);
+    return waitBump(pr=pr, accepted=sha, sha=bump.sha);
   }
 
   return mergeOnce(pr=pr, sha=sha);

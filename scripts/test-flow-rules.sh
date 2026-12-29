@@ -1100,12 +1100,24 @@ expect "a refused merge ends with the typed word refused" '"instruction":"refuse
   --answer "$MO.result={\"merged\":false,\"reason\":\"refused\",\"refused\":true,\"evidence\":\"gh: permission denied\"}" \
   --answer "$M.merge_after=false" --answer "$MO/not_merged.released=false"
 
-# A bump whose commit must run its checks first ends waiting: no merge command.
-BUMP_WAIT="merge_commit/merge/merge_checked/bump_then_merge.bump={\"result\":\"bumped_wait\",\"sha\":\"$SHA\",\"reason\":\"-\"}"
-never "a bumped_wait answer waits for its checks and merges nothing" 'merge-gated.sh' \
+# A bump whose commit must run its checks first waits for them in this run.
+BT=merge_commit/merge/merge_checked/bump_then_merge
+BUMP_WAIT="$BT.bump={\"result\":\"bumped_wait\",\"sha\":\"$SHA\",\"reason\":\"-\"}"
+WB="$BT/wait_bump"
+waited() { printf '%s.wait={"result":"%s","reason":"-","repo":"owner/repo","branch":"main"}' "$WB" "$1"; }
+expect "a bumped_wait answer runs the wait script" 'scripts/wait-bump.sh' \
+  --entry $BT --input sha=$SHA --answer "$BUMP_WAIT"
+never "a wait that ends merges nothing" 'merge-gated.sh' \
   'waiting PR: the version bump commit' \
-  --entry $M --answer "$SYNC_OK" --answer "$BUMP_WAIT" --answer "$M.checked={\"sha\":\"$SHA\"}" \
-  --answer merge_commit/merge/merge_checked/merge_once.refused_before=false --answer "$M.merge_after=false"
+  --entry $BT --input sha=$SHA --answer "$BUMP_WAIT" --answer "$(waited end)"
+expect "a green version-only bump goes on to the merge" \
+  "\"key\":\"merge_commit/merge/merge_checked/merge_once.refused_before\"" --entry $BT --input sha=$SHA \
+  --answer "$BUMP_WAIT" --answer "$(waited merge)" \
+  --answer "$WB.freeze={\"frozen\":false,\"reason\":\"none\",\"until\":\"none\"}"
+never "a freeze that starts during the wait holds the merge" 'merge-gated.sh' \
+  'release freeze' --entry $BT --input sha=$SHA \
+  --answer "$BUMP_WAIT" --answer "$(waited merge)" \
+  --answer "$WB.freeze={\"frozen\":true,\"reason\":\"release freeze\",\"until\":\"none\"}"
 
 # pr-claim posts every release note; no node asks for a hand-written one.
 if grep -rn 'Released by' --include='*.rein' --exclude-dir=node_modules .; then
