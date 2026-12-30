@@ -174,8 +174,10 @@ RP=merge_commit/merge/merge_checked/merge_once/release_program
 AR=merge_commit/merge/merge_checked/merge_once/after_release
 walk() { rein step --root . --json --input pr=PR --entry $F "$@" 2>&1 | sed 's/\\n */ /g'; }
 DUE="$F.release={\"outcome\":\"due\",\"line\":\"due: https://github.com/o/r/pull/9\"}"
+# A variable: bash 3.2 (/bin/sh on macOS) brace-expands this JSON inside "$(...)".
+DONE="$F.release>$RP.done={\"outcome\":\"due\",\"line\":\"due: x\"}"
 has "a due release step answers with its line" 'The release of PR is due' \
-  "$(walk --answer "$F.release>$RP.done={\"outcome\":\"due\",\"line\":\"due: x\"}" | sed 's/the release/The release/')"
+  "$(walk --answer "$DONE" | sed 's/the release/The release/')"
 has "a due release does the after-merge steps first" "$AR.ended>@after-merge/" "$(walk --answer "$DUE")"
 out=$(walk --answer "$DUE" --answer "$AR.ended={\"result\":\"done\"}")
 has "then the agent releases it now" 'line: due: https://github.com/o/r/pull/9 Release it now' "$out"
