@@ -23,9 +23,10 @@ case "$*" in
       gone) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
       error) echo "gh: HTTP 500" >&2; exit 1 ;;
     esac ;;
-  *"-X PATCH"*)
-    [ "$FAKE_PATCH_FAIL" = true ] && { echo "gh: Validation Failed" >&2; exit 1; }
+  *"pr comment"*)
+    [ "$FAKE_COMMENT_FAIL" = true ] && { echo "gh: Forbidden" >&2; exit 1; }
     exit 0 ;;
+  *"-X PATCH"*) exit 0 ;;
   *"-X DELETE"*)
     [ "$FAKE_DELETE_FAIL" = true ] && { echo "gh: Forbidden" >&2; exit 1; }
     exit 0 ;;
@@ -35,7 +36,9 @@ STUB
 chmod +x "$tmp/bin/gh"
 
 PR=https://github.com/o/r/pull/7
+# Rows are number and base branch. Children on feat/x are based on the ref.
 ONE_CHILD="$(printf '5\tfeat/x\n6\tmain\n')"
+TWO_CHILDREN="$(printf '5\tfeat/x\n6\tmain\n7\tfeat/x\n')"
 NO_CHILD=""
 
 # check <name> <text the output must hold> <exit code> <url> [VAR=value ...]
@@ -46,7 +49,7 @@ check() {
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
     FAKE_HEAD_REPO=o/r FAKE_REF=feat/x FAKE_BASE=main FAKE_DEFAULT=main \
     FAKE_OPEN="$NO_CHILD" \
-    FAKE_REF_STATE=present FAKE_PATCH_FAIL=false FAKE_DELETE_FAIL=false \
+    FAKE_REF_STATE=present FAKE_COMMENT_FAIL=false FAKE_DELETE_FAIL=false \
     "$@" bash scripts/delete-merged-branch.sh "$url" 2>&1)
   code=$?
   case $out in
@@ -68,6 +71,11 @@ no_write() {
   else
     echo "ok   $1"
   fi
+}
+
+# comments: the number of comment calls in the last run.
+comments() {
+  grep -c 'pr comment' "$tmp/log" || true
 }
 
 check "no URL prints usage and exits 2" 'usage: delete-merged-branch.sh' 2 ""
@@ -93,46 +101,63 @@ no_write "a branch already gone makes no write"
 check "a non-404 read of the branch fails" 'failed: read feat/x' 1 "$PR" \
   FAKE_REF_STATE=error
 
-check "an open child is retargeted, then the branch is deleted" \
-  'retargeted: #5 to main' 0 "$PR" FAKE_OPEN="$ONE_CHILD"
-check "the branch is deleted after its retarget" 'deleted: feat/x' 0 "$PR" \
+# An open child on the branch: the branch is kept, the child is noted, and
+# the child is never retargeted.
+check "an open child on the branch is a stacked child, not deleted" \
+  'skipped: stacked child #5 needs pr-split restack' 0 "$PR" FAKE_OPEN="$ONE_CHILD"
+no_write "a stacked child makes no PATCH and no DELETE"
+if [ "$(comments)" = 1 ] &&
+  grep -qF 'pr comment https://github.com/o/r/pull/5 --body' "$tmp/log" &&
+  grep -qF '🤖 Parent PR #7 merged. Its branch feat/x is not deleted.' "$tmp/log" &&
+  grep -qF 'needs a restack with pr-split before merge' "$tmp/log" &&
+  ! grep -q 'pulls/6' "$tmp/log"; then
+  echo "ok   the stacked child gets one note: merged PR, kept branch, pr-split"
+else
+  echo "FAIL the note on the stacked child is wrong: $(cat "$tmp/log")"; fail=1
+fi
+check "the stacked child prints a restack line" 'restack: #5 needs pr-split' 0 "$PR" \
   FAKE_OPEN="$ONE_CHILD"
-if grep -q -- '-X PATCH repos/o/r/pulls/5 -f base=main' "$tmp/log" &&
-  ! grep -q -- 'pulls/6' "$tmp/log" &&
-  grep -q -- '-X DELETE repos/o/r/git/refs/heads/feat/x' "$tmp/log"; then
-  echo "ok   only the child on the branch is retargeted, then the ref is deleted"
-else
-  echo "FAIL retarget or delete calls differ from the expected ones"; fail=1
-fi
 
-# A stacked child: the merged PR was based on feat/parent, not on main.
-check "a stacked child is retargeted to the merged PR's base" \
-  'retargeted: #5 to feat/parent' 0 "$PR" FAKE_OPEN="$ONE_CHILD" \
+# A stacked child stays on its base: the merged PR was based on feat/parent,
+# so the child must not move there.
+check "a stacked child is not moved to the merged PR's base" \
+  'skipped: stacked child #5 needs pr-split restack' 0 "$PR" FAKE_OPEN="$ONE_CHILD" \
   FAKE_BASE=feat/parent
-if grep -q -- '-X PATCH repos/o/r/pulls/5 -f base=feat/parent' "$tmp/log" &&
-  ! grep -q -- 'base=main' "$tmp/log" && ! grep -q -- 'pulls/6' "$tmp/log"; then
-  echo "ok   the stacked child is pointed at feat/parent, not main"
+if ! grep -q -- 'base=' "$tmp/log" && ! grep -q -- '-X' "$tmp/log"; then
+  echo "ok   no base is set on the stacked child, and nothing is written"
 else
-  echo "FAIL the stacked child was not retargeted to feat/parent alone"; fail=1
-fi
-check "a stacked branch is deleted after its retarget" 'deleted: feat/x' 0 "$PR" \
-  FAKE_OPEN="$ONE_CHILD" FAKE_BASE=feat/parent
-patch_line=$(grep -n -- '-X PATCH' "$tmp/log" | cut -d: -f1)
-del_line=$(grep -n -- '-X DELETE' "$tmp/log" | cut -d: -f1)
-if [ -n "$patch_line" ] && [ -n "$del_line" ] && [ "$patch_line" -lt "$del_line" ]; then
-  echo "ok   the stacked retarget comes before the delete"
-else
-  echo "FAIL the stacked branch was not deleted after its retarget"; fail=1
+  echo "FAIL the stacked child was moved or written to"; fail=1
 fi
 
+check "two children: the result names the first and counts the rest" \
+  'skipped: stacked child #5 needs pr-split restack, and 1 more' 0 "$PR" \
+  FAKE_OPEN="$TWO_CHILDREN"
+if [ "$(comments)" = 2 ] &&
+  grep -qF 'pr comment https://github.com/o/r/pull/5 --body' "$tmp/log" &&
+  grep -qF 'pr comment https://github.com/o/r/pull/7 --body' "$tmp/log" &&
+  ! grep -q 'pulls/6' "$tmp/log"; then
+  echo "ok   two children get one note each, and the branch child 6 is left alone"
+else
+  echo "FAIL two children did not get one note each: $(cat "$tmp/log")"; fail=1
+fi
+no_write "two children make no PATCH and no DELETE"
+
+check "a failed note fails and does not delete" \
+  'failed: note on #5: gh: Forbidden' 1 "$PR" FAKE_OPEN="$ONE_CHILD" \
+  FAKE_COMMENT_FAIL=true
+if grep -q -- '-X' "$tmp/log"; then
+  echo "FAIL a failed note still wrote to GitHub"; fail=1
+else
+  echo "ok   a failed note never retargets or deletes the branch"
+fi
+
+# No open child: the branch is deleted as before, with no note.
 check "no open child: the branch is deleted alone" 'deleted: feat/x' 0 "$PR"
-
-check "a failed retarget fails and does not delete" 'failed: retarget #5' 1 "$PR" \
-  FAKE_OPEN="$ONE_CHILD" FAKE_PATCH_FAIL=true
-if grep -q -- '-X DELETE' "$tmp/log"; then
-  echo "FAIL a failed retarget still deleted the branch"; fail=1
+if [ "$(comments)" = 0 ]; then
+  echo "ok   no open child posts no note"
 else
-  echo "ok   a failed retarget never deletes the branch"
+  echo "FAIL no open child should post no note"; fail=1
 fi
+
 check "a failed delete fails" 'failed: delete feat/x' 1 "$PR" FAKE_DELETE_FAIL=true
 exit $fail

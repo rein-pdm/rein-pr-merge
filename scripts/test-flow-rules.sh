@@ -638,6 +638,9 @@ expect "a merge first runs the branch step" \
 expect "the branch step names the script and its two lines" \
   '$P/scripts/delete-merged-branch.sh' --entry $M --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false"
+expect "the branch step restacks each stacked child with pr-split" \
+  'program pr-split with pr=<the link of pull request N> and phase=retarget' --entry $M --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
+  --answer "$MERGED" --answer "$M.merge_after=false"
 expect "a refused permission on the branch step answers failed, no retry" \
   'answer failed' --entry $M --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false"
