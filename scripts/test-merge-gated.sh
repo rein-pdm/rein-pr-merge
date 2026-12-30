@@ -29,6 +29,7 @@ case "$*" in
     [ -z "$TITLE_FAIL" ] || { echo "HTTP 500" >&2; exit 1; }
     echo "${TITLE:-feat: x}" ;;
   "pr view "*) echo "$SHA" ;;
+  "repo view "*visibility*) echo "${VISIBILITY:-PRIVATE}" ;;
   "repo view "*) echo "${DEFAULT:-main}" ;;
   "pr checks "*) echo "${CHECKS_JSON:-[]}"; exit "${CHECKS_RC:-0}" ;;
   "api user"*) echo o ;;
@@ -209,6 +210,15 @@ if grep -qx 'Co-Authored-By: Ann <ann@example.com>' "$tmp/body" &&
   echo "ok   the squash body keeps its Co-Authored-By line, as a trailer"
 else
   echo "FAIL the squash Co-Authored-By line is lost or not a trailer: $(cat "$tmp/trailers")"; fail=1
+fi
+run none $ID VISIBILITY=PUBLIC
+check "a squash merge into a public repo merges" merged 1
+{ cat "$tmp/subject"; echo; cat "$tmp/body" 2>/dev/null; } >"$tmp/public"
+git interpret-trailers --parse "$tmp/public" >"$tmp/public-trailers"
+if grep -qx 'Merged-By-Host: redacted' "$tmp/public-trailers" && grep -qx 'Merged-By-Session: redacted' "$tmp/public-trailers" && grep -qx 'Merged-By-OS: redacted' "$tmp/public-trailers"; then
+  echo "ok   a public repo redacts the Session, OS and Host trailers on a merge"
+else
+  echo "FAIL a public repo Host trailer: $(cat "$tmp/public-trailers")"; fail=1
 fi
 # Merge commit: the subject is the title and number, the body the identity only.
 method=--merge

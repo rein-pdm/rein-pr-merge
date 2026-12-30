@@ -179,7 +179,7 @@ if [[ "$method" == --squash ]]; then
   "$dir/squash-message.sh" "$url" >"$msg"
   subject="$(head -n 1 "$msg")"
   tail -n +2 "$msg" >"$body"
-  ident="$("$dir/merger-identity.sh")"
+  ident="$("$dir/merger-identity.sh" "$repo")"
   # git parses only a last paragraph that is all trailers, so test the parse.
   parsed="$({ cat "$body"; echo "$ident"; } | git interpret-trailers --parse)"
   grep -q '^Merged-By-Host: ' <<<"$parsed" || echo >>"$body"
@@ -192,7 +192,7 @@ elif [[ "$method" == --merge ]]; then
     echo "unknown: cannot read the PR title"
     exit 1
   }
-  "$dir/merger-identity.sh" >"$body"
+  "$dir/merger-identity.sh" "$repo" >"$body"
   merge_pr "$url" --merge --subject "$title (#$number)" --body-file "$body" \
     --match-head-commit "$sha"
 else
