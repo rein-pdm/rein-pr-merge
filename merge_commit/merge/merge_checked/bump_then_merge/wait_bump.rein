@@ -1,0 +1,48 @@
+import { main } from "code-freeze";
+import { waitFailed } from "../../../../errors";
+import { Freeze } from "../../../freeze.struct";
+import { Failure } from "./wait_bump/failure.struct";
+import { holdForFreeze } from "../../../hold_for_freeze";
+import { mergeOnce } from "../merge_once";
+
+interface Input {
+  /** The link of the pull request with the bump commit. */
+  pr: string;
+  /** The full sha of the head that passed its checks before the bump. */
+  accepted: string;
+  /** The full sha of the version bump commit. */
+  sha: string;
+}
+
+/**
+ * Wait for the checks of the bump commit in this run, then merge it with no
+ * new review. A code freeze may start during the wait, so it is asked again.
+ */
+export default async function waitBump({ pr, accepted, sha }: Input) {
+  /** What did wait-bump.sh answer for the bump commit? */
+  const wait: Failure = await request(`Run these three lines, and
+    nothing else, from the folder where pr-merge is installed:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      W="$P/merge_commit/merge/merge_checked/bump_then_merge/wait_bump"
+      bash "$W/wait-bump.sh" "${pr}" ${accepted} ${sha}
+    It waits up to 30 minutes. Run it in the background when your tool
+    limits command time, and answer only after it exits.
+    It prints one JSON line. Copy it exactly as printed. If the script
+    fails or prints nothing, answer failure script_failed, repo and branch
+    -, and as detail its error, then "Run code: " and the value of
+    $CLAUDE_CODE_SESSION_ID in your shell.`);
+
+  if (wait.failure !== "none") {
+    return waitFailed(failure=wait.failure, detail=wait.detail, pr=pr,
+      sha=sha);
+  }
+
+  /** Is a code freeze in force on the base branch now? */
+  const freeze: Freeze = await main(repo=wait.repo, branch=wait.branch);
+
+  if (freeze.frozen) {
+    return holdForFreeze(pr=pr, reason=freeze.reason, until=freeze.until);
+  }
+
+  return mergeOnce(pr=pr, sha=sha);
+}

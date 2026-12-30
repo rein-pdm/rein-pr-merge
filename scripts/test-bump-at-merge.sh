@@ -2,6 +2,7 @@
 # Check the rule of bump-at-merge.sh offline: none when the head is greater,
 # else bump with the base patch plus one; a version that is not X.Y.Z exits 2.
 cd "$(dirname "$0")/.." || exit 1
+unset CLAUDE_CODE_REMOTE
 fail=0
 check() { # <name> <want> <args...>
   name=$1 want=$2

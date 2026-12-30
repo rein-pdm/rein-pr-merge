@@ -1,3 +1,4 @@
+import { releaseNote } from "../../release_note";
 import { waitForMerge } from "./wait_for_merge";
 import { bumpThenMerge } from "./merge_checked/bump_then_merge";
 
@@ -42,16 +43,16 @@ export default async function mergeChecked({ pr }: Input) {
     blocked with its error as the reason.`);
 
   if (sync.result === "updated") {
-    return `waiting ${pr}: the branch got the latest base head, so
-    its checks run again on the new head. Merge nothing now. Release your
-    claim on ${pr}: post a comment, 🤖 Released by <your session id or
-    name>. A later run merges it once the new head passed its checks.`;
+    return releaseNote(pr=pr,
+      text=`waiting ${pr}: the branch got the latest base head, so
+    its checks run again on the new head. Merge nothing now.
+    A later run merges it once the new head passed its checks.`);
   }
 
   if (sync.result === "blocked") {
-    return `Release your claim on ${pr}: post a comment, 🤖 Released by
-    <your session id or name>. skipped ${pr}: the branch cannot take
-    the latest base head (${sync.reason}). Merge nothing.`;
+    return releaseNote(pr=pr,
+      text=`skipped ${pr}: the branch cannot take
+    the latest base head (${sync.reason}). Merge nothing.`);
   }
 
   /** The commit to merge. */
