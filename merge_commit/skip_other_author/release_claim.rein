@@ -1,3 +1,4 @@
+import { releaseNote } from "../../release_note";
 interface Input {
   /** The link of the pull request by another author, not asked for. */
   pr: string;
@@ -10,20 +11,20 @@ interface Input {
  */
 export default async function releaseClaim({ pr, posted }: Input) {
   /** Did you release the claim on the pull request? */
-  const released: boolean = await request(`Release your claim on ${pr}: post
-    a comment, 🤖 Released by <your session id or name>. Answer yes if it is
-    posted.`);
+  const released: boolean = await request(releaseNote(pr=pr,
+      text=`Answer yes if it is
+    posted.`));
 
   if (!released) {
-    return `Return: skipped ${pr}: author is another person, but its
+    return `skipped ${pr}: author is another person, but its
     claim could not be released.`;
   }
 
   if (!posted) {
-    return `Return: skipped ${pr}: author is another person. Its skip
+    return `skipped ${pr}: author is another person. Its skip
     note could not be posted. Say so in your result.`;
   }
 
-  return `Return: skipped ${pr}: author is another person; merge is
+  return `skipped ${pr}: author is another person; merge is
   theirs unless the user asks.`;
 }

@@ -1,6 +1,6 @@
-import { main as issue_creation } from "issue-creation";
-import { mergeCommit } from "../../merge_commit";
 import { noteNoPoints } from "./note_no_points";
+import { addExisting } from "./github_issue/add_existing";
+import { createIssue } from "./github_issue/create_issue";
 import { skipProject } from "./skip";
 
 interface Input {
@@ -9,70 +9,75 @@ interface Input {
   pr: string;
 }
 
-interface Points {
-  /** Is at least one review point of the pull request open? A point is
-   * open when it is not critical, is not fixed in the pull request, and is
-   * not about its title or body. */
+/** The open-points answer of the shared rule in pr-handling. */
+interface Check {
+  /** Did open-points.sh print true or false, and exit 0? */
+  read: boolean;
+  /** Did open-points.sh print true? */
   open: boolean;
+}
+
+interface Points {
   /** `owner/name` of the repository of the pull request. */
   place: string;
   /** One line per open point: the point, its file and line, and its review
-   * link. `-` when no point is open. */
+   * link. */
   body: string;
 }
 
-/** The one follow-up issue of the pull request, created or reused. */
-interface Issue {
-  /** Was the issue created now? */
-  created: boolean;
-  /** Was an open issue reused, and not created? */
-  reused: boolean;
-  /** Its key: `owner/repo#number`. */
-  key: string;
-  /** Its link. */
+/** The open follow-up issue of the pull request, if one exists. */
+interface Found {
+  /** Did the script print existing <url> or none, and exit 0? */
+  read: boolean;
+  /** Was an open follow-up issue found? */
+  found: boolean;
+  /** Its link, or -. */
   url: string;
 }
 
-interface Linked {
-  /** Was the comment on the pull request posted? */
-  tracked: boolean;
-}
 
 /**
  * Track all open review points in one follow-up issue for the pull
- * request, then merge. One issue per point grows the backlog.
+ * request, then merge. One issue per point grows the backlog. An open issue
+ * already linked to the pull request is reused, not created again.
  */
 export default async function githubIssue({ pr }: Input) {
-  /** The open review points of the pull request, for its follow-up issue. */
-  const points: Points = await request(`Read every review on ${pr}. open is
-    yes only when a review point is open, as its field says. place is the
-    owner/name of the repository of ${pr}. body has one line per open point:
-    the point, its file and line, and a link to the review. body is - when no
-    point is open.`);
+  /** Are review points open? The shared open-points rule decides. */
+  const check: Check = await request(`Run \`H="$(readlink -f
+    ~/.config/rein/programs/npm/node_modules/pr-handling)"\`, then
+    \`bash "$H/scripts/open-points.sh" ${pr}\`. read is no when the script is
+    missing or exits nonzero, else yes only when it prints true or false.
+    open is yes only when it prints true.`);
 
-  if (!points.open) {
+  if (!check.read) {
+    return skipProject(pr=pr, reason=`its open review points are unknown`);
+  }
+  if (!check.open) {
     return noteNoPoints(pr=pr);
   }
 
-  /** The follow-up issue of the pull request, created or reused. */
-  const issue: Issue = await issue_creation(kind="follow_up",
-    tracker="github", place=points.place, source=pr, title=`-`,
-    body=points.body, repos=`-`, comment=`-`);
+  /** The open review points, for the follow-up issue. */
+  const points: Points = await request(`Read every review and review comment
+    on ${pr}. List only the points open-points.sh counts as open: unresolved
+    threads and reviews not closed later. Leave out 🤖 or 🧭 issue comments
+    and lines linking the follow-up issue titled Review follow-ups,
+    but keep the points of reviews, also an agent review that starts with 🤖.
+    place is the owner/name of ${pr}. body: the point, its file, line, link.`);
+  /** The open follow-up issue, if any. */
+  const found: Found = await request(`Set \`P\` with
+    \`P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"\`.
+    Run \`bash "$P/scripts/follow-up-issue.sh" ${pr}\`. read is no when it
+    exits nonzero. found is yes only when it prints existing <url>, and url is
+    that link. Else found is no and url is -.`);
 
-  if (!issue.created && !issue.reused) {
-    return skipProject(pr=pr, reason=`the open review points could not be
-    tracked in one follow-up issue`);
+  if (!found.read) {
+    return skipProject(pr=pr, reason=`its follow-up issue could not be looked
+    up`);
   }
 
-  /** The comment on the pull request that links the follow-up issue. */
-  const linked: Linked = await request(`Post one comment on ${pr} that links
-    ${issue.url}. Start it with 🤖. tracked is yes only when the comment is
-    posted.`);
-
-  if (!linked.tracked) {
-    return skipProject(pr=pr, reason=`the open review points could not be
-    tracked in one follow-up issue`);
+  if (found.found) {
+    return addExisting(pr=pr, url=found.url, body=points.body);
   }
 
-  return mergeCommit(pr=pr);
+  return createIssue(pr=pr, place=points.place, body=points.body);
 }

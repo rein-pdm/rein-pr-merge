@@ -1,0 +1,52 @@
+import { releaseNote } from "../../../release_note";
+import { mergeOnce } from "./merge_once";
+import { waitBump } from "./bump_then_merge/wait_bump";
+
+interface Input {
+  /** The link of the ready pull request to merge, not a draft. */
+  pr: string;
+  /** The full sha of the head commit that passed its checks. */
+  sha: string;
+}
+
+interface Bump {
+  /** The result of bump-at-merge.sh: none, bumped, bumped_wait or blocked. */
+  result: "none" | "bumped" | "bumped_wait" | "blocked";
+  /** The sha of the bump commit when bumped, or `-`. */
+  sha: string;
+  /** The reason of bump-at-merge.sh, or `-`. */
+  reason: string;
+}
+
+/**
+ * Patch-bump the version of a PR that does not raise it, then merge the bump
+ * commit. The bump-only commit needs no new review: it changes only the
+ * version line, and CI checks it. A blocked bump releases the claim and
+ * skips the PR.
+ */
+export default async function bumpThenMerge({ pr, sha }: Input) {
+  /** What did bump-at-merge.sh answer for the checked head? */
+  const bump: Bump = await request(`Run these two lines, and nothing
+    else, from the folder where pr-merge is installed:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/bump-at-merge.sh" "${pr}" ${sha}
+    It prints one JSON line: {"result": ..., "reason": ...}, and for a
+    bump also "sha". Copy it exactly as printed. If the script fails or
+    prints nothing, answer blocked with its error as the reason.`);
+
+  if (bump.result === "blocked") {
+    return releaseNote(pr=pr,
+      text=`skipped ${pr}: the version bump failed
+    (${bump.reason}). Merge nothing.`);
+  }
+
+  if (bump.result === "bumped") {
+    return mergeOnce(pr=pr, sha=bump.sha);
+  }
+
+  if (bump.result === "bumped_wait") {
+    return waitBump(pr=pr, accepted=sha, sha=bump.sha);
+  }
+
+  return mergeOnce(pr=pr, sha=sha);
+}

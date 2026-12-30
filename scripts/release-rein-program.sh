@@ -4,21 +4,32 @@
 # publishes on v tags. Never moves a tag.
 # Usage: release-rein-program.sh <pr-url>
 # Prints one line per step, then one result line. The first word of the result
-# is released, skipped or failed:
+# is released, due, deferred, skipped or failed:
 #   deferred: part N of M, not the last part (the last part releases the stack)
+#   due: <url>: the merge added notes under ## [Unreleased] of CHANGELOG.md and
+#     no version, so release-due.sh opened the release PR at that link.
 #   skipped: not merged | not merged into <default> |
 #     not a rein program or a rust release | no workflow releases on v* tags |
-#     not an own repo (<owner>) | version <version> not bumped |
+#     release notes wait, but the repo has no plain vX.Y.Z tag |
+#     not an own repo (<owner>) | version <version> not bumped; next version is <N> |
 #     changelog version <X.Y.Z> not newer than <highest> |
 #     changelog version <X.Y.Z> below cargo version <V> |
+#     version <version> is below the newest tag <tag> |
 #     first release needs a tag or a CHANGELOG heading to compare with |
 #     release workflow does not take the version from the tag |
 #     v<version> already tagged at <short sha> | tag v<version> exists
 #   released: v<version>
 #   released: v<version> (tag only, release.yml publishes)
+#   released: v<version> (tagged earlier at this merge commit)
+#   released: v<version> (tag only, release.yml publishes; tagged earlier at this merge commit)
 #   failed: <reason>            (exit 1; the caller never retries)
+# A tag already at this merge commit is this release: it is installed when the
+# installed version is missing or older, and the result says it was tagged earlier.
 # Step lines before the result: tagged: v<version> on <sha>, and
 # note: ignored new headings: <X.Y.Z, ...> when a merge adds several headings.
+# When a merge leaves the version unchanged and its tag exists, a line
+# warning: merged change is unreleased; version <version> not bumped comes
+# before the skipped result, which stays the last line.
 # A Rein program has a rein engine or a .rein entry in files in package.json.
 # A Rust release has a version in Cargo.toml ([workspace.package], else
 # [package], else the one version of its [workspace] members) and a workflow
@@ -29,11 +40,24 @@
 # newest v tag, and the release workflow must read the version from the tag.
 # A Rust repo releases only when the account owns it or is an admin of its org.
 # Needs node, which rein itself needs, to read package.json and Cargo.toml.
+# A Rein program's installed callers must pass rein check on the new version
+# before the tag is made; a failing caller fails the release (failed: tag blocked).
+# The same check runs before an install when the tag is already at this merge
+# commit (made by a tag workflow or an earlier run).
 set -euo pipefail
 
 errs="$(mktemp)"
-trap 'rm -f "$errs"' EXIT
-trap 'echo "failed: error at line $LINENO"; exit 1' ERR
+cand=""
+trap 'rm -f "$errs"; [[ -z "$cand" ]] || rm -rf "$cand"' EXIT
+run_code="${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
+# What stands at a failure. It changes when the release tag is there.
+stands="The merge stands, and no release was made."
+# The one text of every failure: failed <what: cause> [<next step>].
+failed() {
+  echo "failed: ${1% }. $stands" \
+    "${2:-Run pr-merge again on the merged pull request.} Run code: $run_code"
+}
+trap 'failed "error at line $LINENO"; exit 1' ERR
 
 # Reads a workflow on stdin; true when on.push.tags lists a v release tag: v*,
 # or v then a digit, [ or * (v[0-9]+.[0-9]+.[0-9]+, v1.*). Other keys named
@@ -95,15 +119,18 @@ changelog_versions() {
   sed -n 's/^## \[\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\].*$/\1/p'
 }
 
-# Reads version lines on stdin; prints the highest, or nothing.
+# Reads version lines on stdin; prints the highest, or nothing. sort -V puts ~
+# before the end of a line, so 0.2.0-rc.1 ranks below 0.2.0, as in semver.
+# Build metadata (+x) has no rank there, so it goes.
 highest() {
-  sed '/^$/d' | sort -V | tail -1
+  sed '/^$/d; s/+.*//; s/-/~/' | sort -V | tail -1 | sed 's/~/-/'
 }
 
 # True when version $1 is higher than $2, or $2 is empty.
 is_newer() {
   [[ -z "$2" ]] && return 0
-  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | highest)" == "$1" ]]
+  local a="${1%%+*}" b="${2%%+*}"
+  [[ "$a" != "$b" && "$(printf '%s\n%s\n' "$a" "$b" | highest)" == "$a" ]]
 }
 
 # Sets log_text to CHANGELOG.md at a ref; empty when the file is absent.
@@ -115,9 +142,20 @@ read_changelog() {
   elif grep -q 'HTTP 404' "$errs"; then
     log_text=""
   else
-    echo "failed: read CHANGELOG.md: $(tr '\n' ' ' <"$errs")"
+    failed "read CHANGELOG.md: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
+}
+
+# Sets tag_max to the highest vX.Y.Z tag of the repo, or to nothing.
+read_tag_max() {
+  if ! tag_names="$(gh api "repos/$repo/tags" --paginate --jq '.[].name' \
+    2>"$errs")"; then
+    failed "read tags: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  tag_max="$(sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' \
+    <<<"$tag_names" | highest)"
 }
 
 # Reads a Cargo.toml on stdin; prints the [package] name, or nothing.
@@ -179,7 +217,7 @@ member_versions() {
         if grep -q 'HTTP 404' "$errs"; then
           continue
         fi
-        echo "failed: read $dir: $(tr '\n' ' ' <"$errs")"
+        failed "read $dir: $(tr '\n' ' ' <"$errs")"
         exit 1
       fi
     else
@@ -192,7 +230,7 @@ member_versions() {
         if grep -q 'HTTP 404' "$errs"; then
           continue
         fi
-        echo "failed: read $path/Cargo.toml: $(tr '\n' ' ' <"$errs")"
+        failed "read $path/Cargo.toml: $(tr '\n' ' ' <"$errs")"
         exit 1
       fi
       toml="$(printf '%s' "$toml_b64" | base64 -d)"
@@ -206,7 +244,8 @@ member_versions() {
 
 # Sets ws_version to the version of the root Cargo.toml text $2 at ref $1. With
 # no version of its own (a virtual workspace), it is the one version all the
-# members share; members that differ fail the release.
+# members share; members that differ fail the release. With differ-ok as $3 they
+# give no version: that is the parent of a merge that made them equal.
 workspace_version() {
   ws_version="$(cargo_version <<<"$2")"
   if [[ -n "$ws_version" ]]; then
@@ -215,9 +254,14 @@ workspace_version() {
   member_versions "$1" "$2"
   ws_version="$(sed '/^$/d; s/^[^=]*=//' <<<"$member_list" | sort -u)"
   if [[ -n "$(sed -n 2p <<<"$ws_version")" ]]; then
+    if [[ "${3:-}" == differ-ok ]]; then
+      ws_version=""
+      return 0
+    fi
     local joined
     joined="$(sed '/^$/d' <<<"$member_list" | paste -sd, - | sed 's/,/, /g')"
-    echo "failed: workspace member versions differ: $joined"
+    failed "workspace member versions differ: $joined" \
+      "Give the members one version above the newest v tag in a pull request, with the waiting notes under its heading."
     exit 1
   fi
 }
@@ -236,10 +280,24 @@ installed_version() {
   fi
 }
 
-if [[ ! "${1:-}" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$ ]]; then
-  echo "usage: release-rein-program.sh <pr-url>" >&2
+# Prints the pin of the program in the programs manifest $1, or nothing.
+manifest_pin() {
+  node -e '
+    const fs = require("fs");
+    let pin = "";
+    try {
+      pin = (JSON.parse(fs.readFileSync(process.argv[1], "utf8")).dependencies || {})[process.argv[2]] || "";
+    } catch (e) {}
+    console.log(pin);
+  ' "$1" "$pkg_name"
+}
+
+dir="$(cd "$(dirname "$0")" && pwd)"
+if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
+  echo "usage: release-rein-program.sh <pr-url | owner/repo#N>. Run code: $run_code" >&2
   exit 2
 fi
+[[ "$ref" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
 repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 name="${BASH_REMATCH[2]}"
 number="${BASH_REMATCH[3]}"
@@ -264,7 +322,7 @@ fi
 # release. The part's own 🤖 Split: part N of M comment gives its place.
 if ! split="$(gh api --paginate "repos/$repo/issues/$number/comments" \
   --jq '.[].body' 2>"$errs")"; then
-  echo "failed: read comments: $(tr '\n' ' ' <"$errs")"
+  failed "read comments: $(tr '\n' ' ' <"$errs")"
   exit 1
 fi
 place="$(sed -nE 's/^🤖 Split: part ([0-9]+) of ([0-9]+).*/\1 \2/p' \
@@ -279,7 +337,7 @@ fi
 
 sha="$(gh api "repos/$repo/pulls/$number" --jq .merge_commit_sha)"
 if [[ -z "$sha" || "$sha" == null ]]; then
-  echo "failed: no merge commit"
+  failed "no merge commit"
   exit 1
 fi
 
@@ -303,16 +361,16 @@ if content="$(gh api "repos/$repo/contents/package.json?ref=$sha" \
     version="$(sed -n 2p <<<"$facts")"
     pkg_name="$(sed -n 3p <<<"$facts")"
     if [[ -z "$version" ]]; then
-      echo "failed: no version in package.json"
+      failed "no version in package.json" "Set one in a pull request."
       exit 1
     fi
     if [[ -z "$pkg_name" ]]; then
-      echo "failed: no name in package.json"
+      failed "no name in package.json" "Set one in a pull request."
       exit 1
     fi
   fi
 elif ! grep -q 'HTTP 404' "$errs"; then
-  echo "failed: read package.json: $(tr '\n' ' ' <"$errs")"
+  failed "read package.json: $(tr '\n' ' ' <"$errs")"
   exit 1
 fi
 
@@ -323,7 +381,7 @@ if [[ -z "$kind" ]]; then
       echo "skipped: not a rein program or a rust release"
       exit 0
     fi
-    echo "failed: read Cargo.toml: $(tr '\n' ' ' <"$errs")"
+    failed "read Cargo.toml: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
   cargo_toml="$(printf '%s' "$cargo_b64" | base64 -d)"
@@ -333,7 +391,7 @@ if [[ -z "$kind" ]]; then
   if ! workflows="$(gh api "repos/$repo/contents/.github/workflows?ref=$sha" \
     --jq '.[].path' 2>"$errs")"; then
     if ! grep -q 'HTTP 404' "$errs"; then
-      echo "failed: read workflows: $(tr '\n' ' ' <"$errs")"
+      failed "read workflows: $(tr '\n' ' ' <"$errs")"
       exit 1
     fi
     workflows=""
@@ -346,7 +404,7 @@ if [[ -z "$kind" ]]; then
     [[ -n "$wf" ]] || continue
     if ! wf_b64="$(gh api "repos/$repo/contents/$wf?ref=$sha" --jq .content \
       2>"$errs")"; then
-      echo "failed: read $wf: $(tr '\n' ' ' <"$errs")"
+      failed "read $wf: $(tr '\n' ' ' <"$errs")"
       exit 1
     fi
     wf_text="$(printf '%s' "$wf_b64" | base64 -d)"
@@ -365,14 +423,14 @@ if [[ -z "$kind" ]]; then
   # A workplace repo is never tagged: only an owned repo or an org admin.
   owner="${repo%%/*}"
   if ! login="$(gh api user --jq .login 2>"$errs")"; then
-    echo "failed: read login: $(tr '\n' ' ' <"$errs")"
+    failed "read login: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
   if [[ "$owner" != "$login" ]]; then
     if ! role="$(gh api "user/memberships/orgs/$owner" --jq .role \
       2>"$errs")"; then
       if ! grep -Eq 'HTTP (403|404)' "$errs"; then
-        echo "failed: read org role: $(tr '\n' ' ' <"$errs")"
+        failed "read org role: $(tr '\n' ' ' <"$errs")"
         exit 1
       fi
       role=none
@@ -387,7 +445,7 @@ if [[ -z "$kind" ]]; then
   workspace_version "$sha" "$cargo_toml"
   version="$ws_version"
   if [[ -z "$version" ]]; then
-    echo "failed: no version in Cargo.toml"
+    failed "no version in Cargo.toml" "Set one above the newest v tag in a pull request, with the waiting notes under its heading."
     exit 1
   fi
   # shortcut: a workspace with no [package] name installs the repo name, the
@@ -400,12 +458,12 @@ if [[ -z "$kind" ]]; then
   parent="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha)"
   if old_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$parent" \
     --jq .content 2>"$errs")"; then
-    workspace_version "$parent" "$(printf '%s' "$old_b64" | base64 -d)"
+    workspace_version "$parent" "$(printf '%s' "$old_b64" | base64 -d)" differ-ok
     old_version="$ws_version"
   elif grep -q 'HTTP 404' "$errs"; then
     old_version=""
   else
-    echo "failed: read base Cargo.toml: $(tr '\n' ' ' <"$errs")"
+    failed "read base Cargo.toml: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
 
@@ -418,7 +476,7 @@ if [[ -z "$kind" ]]; then
   if [[ "$old_version" == "$version" ]]; then
     if ! base_sha="$(gh api "repos/$repo/pulls/$number" --jq .base.sha \
       2>"$errs")"; then
-      echo "failed: read PR base: $(tr '\n' ' ' <"$errs")"
+      failed "read PR base: $(tr '\n' ' ' <"$errs")"
       exit 1
     fi
     read_changelog "$sha"
@@ -434,31 +492,90 @@ if [[ -z "$kind" ]]; then
       fi
     done <<<"$(changelog_versions <<<"$now_log")"
     if [[ -z "$new_versions" ]]; then
+      # New notes under ## [Unreleased], in a repo whose release workflow takes
+      # the version from the tag: open the release PR.
+      notes_now="$("$dir/release-due.sh" notes <<<"$now_log")"
+      notes_base="$("$dir/release-due.sh" notes <<<"$base_log")"
+      # The lines that this merge added, headings and blank lines left out.
+      added="$(grep -vxF -f <(printf '%s\n' "$notes_base") <<<"$notes_now" |
+        grep -vE '^[[:space:]]*(#+ .*)?$' || true)"
+      if [[ "$proves" == yes && -n "$added" ]]; then
+        # The notes of the default branch now, not of this merge: a rerun after
+        # the release finds them under a version, so nothing is released twice.
+        read_changelog "$default"
+        read_tag_max
+        # The release step takes only a version above every tag and heading, and
+        # not below the Cargo version, so the count starts from all three.
+        from="$(printf '%s\n%s\n' "$tag_max" "$(changelog_versions <<<"$log_text")" |
+          highest)"
+        due="$("$dir/release-due.sh" next "${from:-0.0.0}" <<<"$log_text")"
+        if [[ -n "$due" && -z "$tag_max" ]]; then
+          echo "skipped: release notes wait, but the repo has no plain vX.Y.Z tag." \
+            "The first release is by hand: put the notes under a version heading" \
+            "in CHANGELOG.md, then make that tag at the commit with the heading."
+          exit 0
+        fi
+        if [[ -n "$due" ]]; then
+          # Not below the Cargo version of the default branch now. A suffixed
+          # one, such as 0.2.0-dev, leads to its plain version.
+          if ! head_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$default" \
+            --jq .content 2>"$errs")"; then
+            failed "read Cargo.toml of $default: $(tr '\n' ' ' <"$errs")"
+            exit 1
+          fi
+          workspace_version "$default" "$(printf '%s' "$head_b64" | base64 -d)"
+          due="$(printf '%s\n%s\n' "$due" "${ws_version%%[-+]*}" | highest)"
+          if ! opened="$("$dir/release-due.sh" open "$ref" "v$due")"; then
+            [[ -n "$opened" ]] ||
+              opened="$(failed "open the release v$due: see the output above")"
+            echo "$opened"
+            exit 1
+          fi
+          echo "due: ${opened#opened: }"
+          exit 0
+        fi
+      fi
       # A peer PR may have bumped and tagged this version first: name its tag.
       # A missing tag answers 404 or 422 (No commit found for SHA).
       if tag_sha="$(gh api "repos/$repo/commits/v$version" --jq .sha \
         2>"$errs")"; then
-        echo "skipped: v$version already tagged at ${tag_sha:0:7}"
+        result="skipped: v$version already tagged at ${tag_sha:0:7}"
       elif grep -Eq 'HTTP (404|422)' "$errs"; then
-        echo "skipped: version $version not bumped"
+        # Only a plain X.Y.Z names a next patch; a suffixed version names none.
+        if [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+          next_ver="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((10#${BASH_REMATCH[3]} + 1))"
+          result="skipped: version $version not bumped; next version is $next_ver"
+        else
+          result="skipped: version $version not bumped"
+        fi
       else
-        echo "failed: read tag v$version: $(tr '\n' ' ' <"$errs")"
+        failed "read tag v$version: $(tr '\n' ' ' <"$errs")"
         exit 1
       fi
+      # The warning comes before the result line, which stays the last line.
+      echo "warning: merged change is unreleased; version $version not bumped"
+      echo "$result"
       exit 0
     fi
     cargo_ver="$version"
     version="$(printf '%s' "$new_versions" | highest)"
 
-    # The floor: the highest base heading or v tag. A backfill, a renamed
-    # heading or an old version is never released.
-    if ! tag_names="$(gh api "repos/$repo/tags" --paginate --jq '.[].name' \
-      2>"$errs")"; then
-      echo "failed: read tags: $(tr '\n' ' ' <"$errs")"
+    # A tag at this merge commit is an earlier run's tag-only release: the floor
+    # below would skip it, since the tag is the newest v tag. A missing tag
+    # answers 404 or 422, as above; any other error stops the run.
+    if tag_at="$(gh api "repos/$repo/commits/v$version" --jq .sha 2>"$errs")"; then
+      if [[ "$tag_at" == "$sha" ]]; then
+        echo "released: v$version (tag only, release.yml publishes; tagged earlier at this merge commit)"
+        exit 0
+      fi
+    elif ! grep -Eq 'HTTP (404|422)' "$errs"; then
+      failed "read tag v$version: $(tr '\n' ' ' <"$errs")"
       exit 1
     fi
-    tag_max="$(sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' \
-      <<<"$tag_names" | highest)"
+
+    # The floor: the highest base heading or v tag. A backfill, a renamed
+    # heading or an old version is never released.
+    read_tag_max
     floor="$(printf '%s\n%s\n' "$(highest <<<"$base_versions")" "$tag_max" |
       highest)"
     # With no base heading and no tag there is nothing to compare with: only
@@ -472,7 +589,7 @@ if [[ -z "$kind" ]]; then
       echo "skipped: changelog version $version not newer than $floor"
       exit 0
     fi
-    if [[ "$version" != "$cargo_ver" ]] && ! is_newer "$version" "$cargo_ver"; then
+    if [[ "$version" != "${cargo_ver%%+*}" ]] && ! is_newer "$version" "$cargo_ver"; then
       echo "skipped: changelog version $version below cargo version $cargo_ver"
       exit 0
     fi
@@ -499,7 +616,8 @@ fi
 tag="v$version"
 
 if [[ "$kind" == rein ]]; then
-  install=(rein install -g "github:$repo#$tag")
+  # The package name, not the repo name, is the name callers import.
+  install=(rein install -g "$pkg_name@github:$repo#$tag")
   retry=("${install[@]}")
 else
   install=(cargo install --git "https://github.com/$repo" --tag "$tag" \
@@ -509,26 +627,154 @@ else
     --locked "$crate")
 fi
 
-# A 404 means the tag is free; any other error stops the release.
+# A 404 means the tag is free; any other error stops the release. A tag at this
+# merge commit was made by an earlier run of this merge: it is this release.
+tag_exists=""
 if gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>"$errs"; then
-  echo "skipped: tag $tag exists"
-  exit 0
-fi
-if ! grep -q 'HTTP 404' "$errs"; then
-  echo "failed: read tag $tag: $(tr '\n' ' ' <"$errs")"
+  tag_exists=yes
+  stands="The merge stands, and the tag $tag exists."
+elif ! grep -q 'HTTP 404' "$errs"; then
+  failed "read tag $tag: $(tr '\n' ' ' <"$errs")"
   exit 1
 fi
 
-if ! gh api "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" \
-  >/dev/null 2>"$errs"; then
-  echo "failed: create tag $tag: $(tr '\n' ' ' <"$errs")"
-  exit 1
+tagged_before=""
+if [[ "$tag_exists" == yes ]]; then
+  if ! tag_sha="$(gh api "repos/$repo/commits/$tag" --jq .sha 2>"$errs")"; then
+    failed "read tag $tag commit: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  if [[ "$tag_sha" == "$sha" ]]; then
+    tagged_before=yes
+  else
+    if [[ "$kind" == rein ]]; then
+      # A rein program has no CHANGELOG check: compare its package.json version
+      # with the parent of the merge commit, as the rust path does with Cargo.toml.
+      if ! parent="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha \
+        2>"$errs")"; then
+        failed "read parent of $sha: $(tr '\n' ' ' <"$errs")"
+        exit 1
+      fi
+      if base_pkg="$(gh api "repos/$repo/contents/package.json?ref=$parent" \
+        --jq .content 2>"$errs")"; then
+        base_version="$(printf '%s' "$base_pkg" | base64 -d | node -e '
+          const p = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          console.log(p.version || "");
+        ')"
+      elif grep -q 'HTTP 404' "$errs"; then
+        base_version=""
+      else
+        failed "read base package.json: $(tr '\n' ' ' <"$errs")"
+        exit 1
+      fi
+      if [[ "$base_version" == "$version" ]]; then
+        echo "warning: merged change is unreleased; version $version not bumped"
+      fi
+    fi
+    echo "skipped: tag $tag exists"
+    exit 0
+  fi
 fi
-echo "tagged: $tag on $sha"
+
+# A Rein program's installed callers must pass rein check on the new version before
+# the tag. The candidate is the merge commit. A temp XDG_CONFIG_HOME, which rein
+# reads before HOME, links the installed programs and this one at the candidate,
+# so the real install does not change.
+if [[ "$kind" == rein ]] &&
+  { [[ -z "$tagged_before" ]] || is_newer "$version" "$(installed_version)"; }; then
+  cand="$(mktemp -d)"
+  if ! gh repo clone "$repo" "$cand/src" >/dev/null 2>"$errs"; then
+    failed "clone $repo for the candidate: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  if ! git -C "$cand/src" checkout -q "$sha" 2>"$errs"; then
+    failed "check out $sha for the candidate: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  installed="${REIN_PROGRAMS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rein/programs/npm/node_modules}"
+  programs="$installed"
+  installed="$(cd "$programs" && pwd)" ||
+    { failed "no programs folder at $programs" "Install a rein program there, then run pr-merge again."; exit 1; }
+  xdg="$cand/cfg"
+  cfg="$xdg/rein/programs/npm/node_modules"
+  mkdir -p "$(dirname "$cfg/$pkg_name")"
+  ln -s "$cand/src" "$cfg/$pkg_name"
+  # Every installed program, scoped ones as @scope/name, is linked for the imports.
+  # The glob with no match stays literal, so -d skips it.
+  rels="$(cd "$installed" && printf '%s\n' [!@]*/ @*/*/ | sed 's#/$##')"
+  while IFS= read -r rel; do
+    [[ -n "$rel" && -d "$installed/$rel" && "$rel" != "$pkg_name" ]] || continue
+    mkdir -p "$(dirname "$cfg/$rel")"
+    ln -s "$installed/$rel" "$cfg/$rel"
+  done <<<"$rels"
+  # Peer imports resolve through the programs manifest and lockfile: copy both.
+  mkdir -p "$xdg/rein/programs/npm"
+  for f in package.json pnpm-lock.yaml; do
+    if [[ -f "$installed/../$f" ]]; then
+      cp "$installed/../$f" "$xdg/rein/programs/npm/$f" ||
+        { failed "copy $f for the candidate"; exit 1; }
+    fi
+  done
+  esc="$(sed 's/[][\\.*^$+?(){}|]/\\&/g' <<<"$pkg_name")"
+  broken=0
+  while IFS= read -r rel; do
+    [[ -n "$rel" && -d "$installed/$rel" && "$rel" != "$pkg_name" ]] || continue
+    grep -rqE --include='*.rein' --exclude-dir=node_modules "from \"$esc(/[^\"]*)?\"" \
+      "$installed/$rel" || continue
+    code=0
+    XDG_CONFIG_HOME="$xdg" rein check "$cfg/$rel" >"$cand/check.out" 2>&1 || code=$?
+    if [[ $code -ne 0 ]] || grep -q 'error:' "$cand/check.out"; then
+      first="$(grep -m1 'error:' "$cand/check.out" || head -n 1 "$cand/check.out")"
+      echo "caller broken: $rel ${first:-rein check exit $code}"
+      broken=$((broken + 1))
+    fi
+  done <<<"$rels"
+  if [[ "$broken" -gt 0 ]]; then
+    state="the tag is not made"
+    [[ -z "$tagged_before" ]] || state="it is not installed"
+    failed "tag blocked: $pkg_name $version breaks $broken caller(s); $state" \
+      "Fix the callers named above, then run pr-merge again."
+    exit 1
+  fi
+fi
+
+# A new public version below the newest one can not be taken back. A tag-only
+# release has this check above.
+if [[ -z "$tagged_before" && "$kind" == rust && "${tag_only:-}" != yes ]]; then
+  read_tag_max
+  if is_newer "$tag_max" "$version"; then
+    echo "skipped: version $version is below the newest tag v$tag_max. When that" \
+      "tag already has this merge, do nothing. Else set a version above it in a" \
+      "pull request, with the waiting notes under its heading."
+    exit 0
+  fi
+fi
+
+if [[ -z "$tagged_before" ]]; then
+  if ! gh api "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" \
+    >/dev/null 2>"$errs"; then
+    # A tag workflow can make the tag while the callers are checked.
+    create_err="$(tr '\n' ' ' <"$errs")"
+    if [[ "$(gh api "repos/$repo/commits/$tag" --jq .sha 2>/dev/null)" != "$sha" ]]; then
+      failed "create tag $tag: $create_err"
+      exit 1
+    fi
+  else
+    echo "tagged: $tag on $sha"
+  fi
+  stands="The merge stands, and the tag $tag exists."
+fi
 
 # release.yml publishes the artifacts of a tag-only release: no install here.
 if [[ "${tag_only:-}" == yes ]]; then
   echo "released: $tag (tag only, release.yml publishes)"
+  exit 0
+fi
+
+# An earlier run made this tag at this commit: install only when the installed
+# version is missing or older, so a rerun never downgrades it.
+if [[ -n "$tagged_before" ]] && ! is_newer "$version" "$(installed_version)"; then
+  echo "released: $tag (tagged earlier at this merge commit)"
   exit 0
 fi
 
@@ -545,21 +791,67 @@ for attempt in 1 2; do
   fi
   if ! attempt_out="$("${cmd[@]}" 2>&1)"; then
     install_out+="$attempt_out"$'\n'
-    echo "failed: tag $tag created; install it by hand: ${install[*]}"
+    failed "tag $tag created; install it by hand: ${install[*]}" \
+      "Then run pr-merge again on the merged pull request."
     printf '%s\n' "$install_out"
     exit 1
   fi
   install_out+="$attempt_out"$'\n'
   found="$(installed_version)"
+  # The install swaps the new copy in after it returns: a read right after can
+  # still see the old version. Wait once, then read again, before any retry.
+  if [[ "$found" != "$version" ]]; then
+    sleep "${RELEASE_REREAD_SECONDS:-3}"
+    found="$(installed_version)"
+  fi
   if [[ "$found" == "$version" ]]; then
     break
   fi
 done
 if [[ "$found" != "$version" ]]; then
-  echo "failed: tag $tag created; installed ${found:-none} not $version;" \
-    "install it by hand: ${install[*]}"
+  failed "tag $tag created; installed ${found:-none} not $version; install it by hand: ${install[*]}" \
+    "Then run pr-merge again on the merged pull request."
   printf '%s\n' "$install_out"
   exit 1
 fi
+# A Rein program's manifest pin must name this tag too, or the release is not installed.
+if [[ "$kind" == rein ]]; then
+  programs_dir="${REIN_PROGRAMS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rein/programs/npm/node_modules}"
+  manifest="$programs_dir/../package.json"
+  # pnpm writes the pin as github:o/r#tag or as git+https://github.com/o/r.git#tag.
+  pin_ok() { [[ "$1" == "github:$repo#$tag" || "$1" == "git+https://github.com/$repo.git#$tag" || "$1" == "git+https://github.com/$repo#$tag" ]]; }
+  pin="$(manifest_pin "$manifest")"
+  if ! pin_ok "$pin"; then
+    sleep "${RELEASE_REREAD_SECONDS:-3}"
+    pin="$(manifest_pin "$manifest")"
+  fi
+  if ! pin_ok "$pin"; then
+    shown="${pin##*#}"
+    failed "tag $tag created; manifest pin for $pkg_name is ${shown:-none}, not $tag" \
+      "Install it by hand: ${install[*]}. Then run pr-merge again."
+    exit 1
+  fi
+fi
 echo "installed: $tag"
-echo "released: $tag"
+# A Rein program's caller lines come before released:, which stays the last line.
+# A missing or failing check-callers.sh stops here: no released: line is printed.
+if [[ "$kind" == rein ]]; then
+  # $0 is the copy the install replaces: read the installed pr-merge instead.
+  pm_dir="$(readlink -f "${REIN_PR_MERGE_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-merge}" 2>/dev/null || printf %s "${REIN_PR_MERGE_DIR:-$HOME/.config/rein/programs/npm/node_modules/pr-merge}")"
+  callers="$pm_dir/scripts/check-callers.sh"
+  if [[ ! -f "$callers" ]]; then
+    failed "check-callers.sh is missing at $callers; $tag is not reported released" \
+      "Install pr-merge again, then run it again on the merged pull request." >&2
+    exit 1
+  fi
+  if ! "$callers" "$pkg_name" "$version"; then
+    failed "check-callers.sh failed for $pkg_name $version; $tag is not reported released" \
+      "Install pr-merge again, then run it again on the merged pull request." >&2
+    exit 1
+  fi
+fi
+if [[ -n "$tagged_before" ]]; then
+  echo "released: $tag (tagged earlier at this merge commit)"
+else
+  echo "released: $tag"
+fi

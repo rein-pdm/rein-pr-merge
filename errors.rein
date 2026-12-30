@@ -1,0 +1,48 @@
+import { releaseNote } from "./release_note";
+
+interface Input {
+  /** The failure word in wait_bump/failure.struct.rein. Rein takes no struct
+   * as one input, so the words stand here too: rein check fails when that file
+   * has a word that this input lacks. */
+  failure: "none" | "claimed" | "claim_unknown" | "renew_failed"
+    | "script_failed" | "read_failed" | "not_version_only" | "diff_unreadable"
+    | "no_checks" | "pr_changed" | "checks_unreadable" | "check_failed"
+    | "checks_timeout" | "base_moved" | "new_comment" | "changes_requested";
+  /** The detail that wait-bump.sh printed. */
+  detail: string;
+  /** The link of the pull request with the bump commit. */
+  pr: string;
+  /** The full sha of the version bump commit. */
+  sha: string;
+}
+
+/**
+ * The one map of the answers of a bump wait that merges nothing. Another
+ * session's claim, or an unread one, is not released: a release note would
+ * hide it. Every other failure releases the claim of this run.
+ */
+export default function waitFailed({ failure, detail, pr, sha }: Input) {
+  switch (failure) {
+    case "claimed":
+    case "claim_unknown":
+      return `waiting ${pr}: the version bump commit ${sha} is not merged
+    (${failure}: ${detail}). Merge nothing now and release no claim.`;
+    case "none":
+    case "renew_failed":
+    case "script_failed":
+    case "read_failed":
+    case "not_version_only":
+    case "diff_unreadable":
+    case "no_checks":
+    case "pr_changed":
+    case "checks_unreadable":
+    case "check_failed":
+    case "checks_timeout":
+    case "base_moved":
+    case "new_comment":
+    case "changes_requested":
+      return releaseNote(pr=pr, text=`waiting ${pr}: the version bump commit
+    ${sha} is not merged (${failure}: ${detail}). Merge nothing now.
+    A later run checks the pull request again.`);
+  }
+}

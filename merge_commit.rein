@@ -1,6 +1,7 @@
 import { askOwnerReady } from "./merge_commit/ask_owner_ready";
 import { makeReady } from "./merge_commit/make_ready";
 import { main } from "code-freeze";
+import { Freeze } from "./merge_commit/freeze.struct";
 import { holdForFreeze } from "./merge_commit/hold_for_freeze";
 import { mergeChecked } from "./merge_commit/merge/merge_checked";
 
@@ -14,15 +15,6 @@ interface Target {
   repo: string;
   /** The base branch of the pull request, which the merge lands on. */
   branch: string;
-}
-
-interface Freeze {
-  /** Is a code freeze in force on the base branch now? */
-  frozen: boolean;
-  /** Why the freeze holds, in a few words, or none. */
-  reason: string;
-  /** When the freeze ends, as an ISO time, or none when not known. */
-  until: string;
 }
 
 /**

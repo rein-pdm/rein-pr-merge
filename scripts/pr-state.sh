@@ -4,16 +4,18 @@
 # its message. Exits 0 for every state once the link is valid.
 set -uo pipefail
 
-url_re='^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$'
-if [[ ! "${1:-}" =~ $url_re ]]; then
-  echo "usage: pr-state.sh <pr-url>" >&2
+dir="$(cd "$(dirname "$0")" && pwd)"
+if ! ref="$("$dir/pr-url.sh" "${1:-}")"; then
+  echo "usage: pr-state.sh <pr-url | owner/repo#N>" >&2
   exit 2
 fi
-pr="${1%/}"
+[[ "$ref" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
+repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+number="${BASH_REMATCH[3]}"
 err="$(mktemp)"
 trap 'rm -f "$err"' EXIT
 
-if ! raw="$(gh pr view "$pr" --json state --jq .state 2>"$err")"; then
+if ! raw="$(gh pr view "$number" --repo "$repo" --json state --jq .state 2>"$err")"; then
   jq -cn --arg e "$(cat "$err")" \
     '{state: "unreadable", error: ($e | if . == "" then "gh failed" else . end)}'
   exit 0

@@ -1,3 +1,4 @@
+import { releaseNote } from "../../release_note";
 interface Input {
   /** The link of the pull request, which is not merged. */
   pr: string;
@@ -10,6 +11,7 @@ interface Input {
  * points are not tracked, so the run ends here.
  */
 export default function skipProject({ pr, reason }: Input) {
-  return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,
-    🤖 Released by <your session id or name>. Return: skipped ${pr}: ${reason}.`;
+  return releaseNote(pr=pr,
+      text=`Do not merge ${pr}.
+    skipped ${pr}: ${reason}.`);
 }

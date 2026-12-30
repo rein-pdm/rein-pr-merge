@@ -1,9 +1,17 @@
+import { releaseNote } from "../../release_note";
 import { waitForMerge } from "./wait_for_merge";
-import { mergeOnce } from "./merge_checked/merge_once";
+import { bumpThenMerge } from "./merge_checked/bump_then_merge";
 
 interface Input {
   /** The link of the ready pull request to merge, not a draft. */
   pr: string;
+}
+
+interface BaseSync {
+  /** The result word of sync-base.sh. */
+  result: "up_to_date" | "updated" | "skipped" | "blocked";
+  /** The reason of sync-base.sh, or `-`. */
+  reason: string;
 }
 
 interface Checked {
@@ -25,10 +33,31 @@ export default async function mergeChecked({ pr }: Input) {
     return waitForMerge(pr=pr);
   }
 
+  /** Does the branch hold the current head of its base? */
+  const sync: BaseSync = await request(`Run these two lines, and nothing
+    else, from the folder where pr-merge is installed:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-merge)"
+      bash "$P/scripts/sync-base.sh" "${pr}"
+    It prints one JSON line: {"result": ..., "reason": ...}. Copy both
+    exactly as printed. If the script fails or prints nothing, answer
+    blocked with its error as the reason.`);
+
+  if (sync.result === "updated") {
+    return releaseNote(pr=pr,
+      text=`waiting ${pr}: the branch got the latest base head, so
+    its checks run again on the new head. Merge nothing now.
+    A later run merges it once the new head passed its checks.`);
+  }
+
+  if (sync.result === "blocked") {
+    return releaseNote(pr=pr,
+      text=`skipped ${pr}: the branch cannot take
+    the latest base head (${sync.reason}). Merge nothing.`);
+  }
+
   /** The commit to merge. */
   const checked: Checked = await request(`Name the head commit of ${pr}
-    that passed its checks: its CI checks, or, in a repository with no CI,
-    the local checks that you ran on it in this session.`);
+    that passed its CI checks.`);
 
-  return mergeOnce(pr=pr, sha=checked.sha);
+  return bumpThenMerge(pr=pr, sha=checked.sha);
 }

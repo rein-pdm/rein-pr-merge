@@ -1,16 +1,13 @@
-import { afterMerge } from "./merge_commit/merge/after_merge";
+import { afterRelease }
+  from "./merge_commit/merge/merge_checked/merge_once/after_release";
 import { releaseProgram }
   from "./merge_commit/merge/merge_checked/merge_once/release_program";
+import { Release }
+  from "./merge_commit/merge/merge_checked/merge_once/release.struct";
 
 interface Input {
   /** The link of the merged pull request. */
   pr: string;
-}
-
-interface Release {
-  /** The first word of the last line the release script printed: released,
-   * skipped, failed or deferred. */
-  outcome: "released" | "skipped" | "failed" | "deferred";
 }
 
 /**
@@ -22,5 +19,5 @@ export default async function finishMerged({ pr }: Input) {
   /** What did the release step answer? It records the release only. */
   const release: Release = await releaseProgram(pr=pr);
 
-  return afterMerge(pr=pr, release=release.outcome);
+  return afterRelease(pr=pr, outcome=release.outcome, line=release.line);
 }

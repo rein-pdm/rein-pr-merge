@@ -19,7 +19,10 @@ interface PrState {
  * A closed pull request is skipped. An unreadable state merges nothing: the
  * run says why, and a rerun reads the state again. An open pull request goes
  * to the author gate.
+ *
+ * The 3h cap: a run that waits longer stops. A rerun reads the state again.
  */
+@timeout("3h")
 export default async function mergeNow({ pr }: Input) {
   /** What is the state of the PR? Read only: change nothing. */
   const pr_state: PrState = await request(`Run these two lines, and nothing
@@ -33,9 +36,9 @@ export default async function mergeNow({ pr }: Input) {
     case "merged":
       return finishMerged(pr=pr);
     case "closed":
-      return `Return: skipped ${pr}: it is closed. Merge nothing.`;
+      return `skipped ${pr}: it is closed. Merge nothing.`;
     case "unreadable":
-      return `Return: skipped ${pr}: its state could not be read, so nothing
+      return `skipped ${pr}: its state could not be read, so nothing
       merged: ${pr_state.error}. Rerun to check again.`;
     case "open":
       return authorGate(pr=pr);

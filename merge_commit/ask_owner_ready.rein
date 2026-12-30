@@ -1,3 +1,4 @@
+import { releaseNote } from "../release_note";
 interface Input {
   /** The link of the draft pull request to merge. */
   pr: string;
@@ -15,21 +16,21 @@ export default async function askOwnerReady({ pr }: Input) {
     head <that full sha>. Answer yes if you posted it.`);
 
   if (!asked) {
-    return `Release your claim on ${pr}: post a comment, 🤖 Released by
-    <your session id or name>. Return: skipped ${pr}: the ask to the owner
-    could not be posted.`;
+    return releaseNote(pr=pr,
+      text=`skipped ${pr}: the ask to the owner
+    could not be posted.`);
   }
 
   /** Did you release the claim on the pull request? */
-  const released: boolean = await request(`Release your claim on ${pr}:
-    post a comment, 🤖 Released by <your session id or name>.`);
+  const released: boolean = await request(releaseNote(pr=pr,
+      text=`Answer yes only if the script posted the note.`));
 
   if (!released) {
-    return `Return: skipped ${pr}: its claim could not be released.`;
+    return `skipped ${pr}: its claim could not be released.`;
   }
 
   return `Ask the owner, then stop: The draft pull request ${pr} has an
   owner-level item open. It is ready for the owner to mark ready for review.
   After the owner marks it ready, the next run of this program merges it.
-  Return: asked ${pr}: mark it ready for review.`;
+  asked ${pr}: mark it ready for review.`;
 }
