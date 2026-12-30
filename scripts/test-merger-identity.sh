@@ -32,7 +32,7 @@ chmod +x "$tmp/bin/uname" "$tmp/bin/hostname" "$tmp/bin/gh"
 # ident [VAR=value ...]: the identity lines, with no session or model in the env.
 ident() {
   env -u PR_MERGE_AGENT -u PR_MERGE_MODEL -u PR_MERGE_SESSION -u CLAUDE_SESSION_ID \
-    PATH="$tmp/bin:$PATH" "$@" bash scripts/merger-identity.sh 2>&1
+    PATH="$tmp/bin:$PATH" "$@" bash scripts/merger-identity.sh o/r 2>&1
 }
 same() { # same NAME WANT: the output is WANT
   if [ "$out" = "$2" ]; then echo "ok   $1"; else echo "FAIL $1: got: $out"; fail=1; fi
@@ -92,21 +92,22 @@ has "a failing hostname prints unverified host" "Merged-By-Host: unverified"
 out=$(ident HOST_MODE=newline)
 has "a hostname with a newline prints unverified host" "Merged-By-Host: unverified"
 
-# identr [VAR=value ...]: the identity lines for the repo o/r.
-identr() {
-  env -u PR_MERGE_AGENT -u PR_MERGE_MODEL -u PR_MERGE_SESSION -u CLAUDE_SESSION_ID \
-    PATH="$tmp/bin:$PATH" "$@" bash scripts/merger-identity.sh o/r 2>&1
+# redacted NAME: the Session, OS and Host lines of $out are redacted, five lines.
+redacted() {
+  has "$1: session" "Merged-By-Session: redacted"
+  has "$1: OS" "Merged-By-OS: redacted"
+  has "$1: host" "Merged-By-Host: redacted"
+  [ "$(printf '%s\n' "$out" | grep -c '^Merged-By-')" = 5 ] || { echo "FAIL $1: not five trailers"; fail=1; }
 }
-out=$(identr VIS_MODE=PRIVATE)
-has "a private repo names the host" "Merged-By-Host: test-host"
-out=$(identr VIS_MODE=INTERNAL)
+out=$(ident VIS_MODE=INTERNAL)
 has "an internal repo names the host" "Merged-By-Host: test-host"
-out=$(identr VIS_MODE=PUBLIC)
-has "a public repo redacts the host" "Merged-By-Host: redacted"
-out=$(identr VIS_MODE=fail)
-has "an unreadable visibility redacts the host" "Merged-By-Host: redacted"
-[ "$(printf '%s\n' "$out" | grep -c '^Merged-By-')" = 5 ] || { echo "FAIL a redacted host: not five trailers"; fail=1; }
+out=$(ident VIS_MODE=PUBLIC PR_MERGE_SESSION=sess-1)
+redacted "a public repo"
+out=$(ident VIS_MODE=fail)
+redacted "an unreadable visibility"
 if printf '%s\n' "$out" | grep -q '^merger-identity: gh repo view o/r failed'; then echo "ok   an unreadable visibility logs the gh failure"; else echo "FAIL an unreadable visibility logs no gh failure"; fail=1; fi
+out=$(env PATH="$tmp/bin:$PATH" PR_MERGE_SESSION=sess-1 bash scripts/merger-identity.sh 2>&1)
+redacted "no repo argument"
 
 out=$(ident PR_MERGE_AGENT=pi-1 UNAME_MODE=fail)
 [ $? -eq 0 ] && echo "ok   a failed uname exits 0, the merge goes on" ||

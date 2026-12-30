@@ -215,8 +215,8 @@ run none $ID VISIBILITY=PUBLIC
 check "a squash merge into a public repo merges" merged 1
 { cat "$tmp/subject"; echo; cat "$tmp/body" 2>/dev/null; } >"$tmp/public"
 git interpret-trailers --parse "$tmp/public" >"$tmp/public-trailers"
-if grep -qx 'Merged-By-Host: redacted' "$tmp/public-trailers" && ! grep -q 'Merged-By-Host: test' "$tmp/public-trailers"; then
-  echo "ok   a public repo redacts the Host trailer on a merge"
+if grep -qx 'Merged-By-Host: redacted' "$tmp/public-trailers" && grep -qx 'Merged-By-Session: redacted' "$tmp/public-trailers" && grep -qx 'Merged-By-OS: redacted' "$tmp/public-trailers"; then
+  echo "ok   a public repo redacts the Session, OS and Host trailers on a merge"
 else
   echo "FAIL a public repo Host trailer: $(cat "$tmp/public-trailers")"; fail=1
 fi
