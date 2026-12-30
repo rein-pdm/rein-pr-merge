@@ -3,18 +3,19 @@ import { releaseClaim } from "../skip_other_author/release_claim";
 interface Input {
   /** The link of the pull request by another author, not asked for. */
   pr: string;
+  /** Why the pull request is skipped, in a few words. */
+  reason: string;
 }
 
 /**
  * Post the skip note for the current head of a pull request by another
  * author, then release the claim.
  */
-export default async function postNote({ pr }: Input) {
+export default async function postNote({ pr, reason }: Input) {
   /** Did you post the skip note on the pull request, for its head? */
   const posted: boolean = await request(`Run gh pr view ${pr} --json
-    headRefOid,author. Post a comment on ${pr}: 🤖 Skipped at <that full head
-    sha>: author is another person (<that author login>). Answer yes if you
-    posted it.`);
+    headRefOid. Post a comment on ${pr}: 🤖 Skipped at <that full head
+    sha>: ${reason}. Answer yes if you posted it.`);
 
-  return releaseClaim(pr=pr, posted=posted);
+  return releaseClaim(pr=pr, reason=reason, posted=posted);
 }

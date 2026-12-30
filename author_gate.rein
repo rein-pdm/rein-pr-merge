@@ -1,5 +1,5 @@
 import { prepare } from "./main/prepare";
-import { skipOtherAuthor } from "./merge_commit/skip_other_author";
+import { dependabotGate } from "./author_gate/dependabot_gate";
 
 interface Input {
   /** The link of the open pull request to merge. */
@@ -44,13 +44,5 @@ export default async function authorGate({ pr }: Input) {
     return prepare(pr=pr);
   }
 
-  /** Dependabot-only? */ const dependabot_only: boolean = await request(`
-    Run scripts/dependabot-only.sh ${pr} from the folder where pr-merge is
-    installed. Answer yes only if it prints exactly true.`);
-
-  if (dependabot_only) {
-    return prepare(pr=pr);
-  }
-
-  return skipOtherAuthor(pr=pr);
+  return dependabotGate(pr=pr);
 }

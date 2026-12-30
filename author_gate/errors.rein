@@ -1,0 +1,32 @@
+import { releaseNote } from "../release_note";
+import { skipOtherAuthor } from "../merge_commit/skip_other_author";
+
+interface Input {
+  /** The failure word in author_gate/failure.struct.rein. Rein takes no struct
+   * as one input, so the words stand here too: rein check fails when that file
+   * has a word that this input lacks. */
+  failure: "none" | "not_dependabot" | "rejected" | "read_failed" | "bad_ref";
+  /** The detail that dependabot-only.sh printed. */
+  detail: string;
+  /** The link of the open pull request. */
+  pr: string;
+}
+
+/**
+ * The one map of the answers of the Dependabot-only check. A pull request by
+ * another author is skipped with one note. Every other failure merges nothing,
+ * and a later run checks the pull request again.
+ */
+export default function dependabotFailed({ failure, detail, pr }: Input) {
+  switch (failure) {
+    case "not_dependabot":
+      return skipOtherAuthor(pr=pr, reason=`author is another person`);
+    case "rejected":
+      return skipOtherAuthor(pr=pr, reason=`a commit check failed: ${detail}`);
+    case "none":
+    case "read_failed":
+    case "bad_ref":
+      return releaseNote(pr=pr, text=`skipped ${pr}: ${failure}: ${detail}.
+    Merge nothing now. A later run checks the pull request again.`);
+  }
+}

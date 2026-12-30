@@ -1,0 +1,9 @@
+/**
+ * What dependabot-only.sh answered for a pull request.
+ */
+export default interface Failure {
+  /** The failure word that dependabot-only.sh printed; none means merge. */
+  failure: "none" | "not_dependabot" | "rejected" | "read_failed" | "bad_ref";
+  /** The detail that dependabot-only.sh printed, or `-`. */
+  detail: string;
+}
