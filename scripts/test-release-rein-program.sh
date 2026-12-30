@@ -25,7 +25,16 @@ case "$*" in
     echo "$FAKE_MERGED" ;;
   *" --jq .merge_commit_sha") echo "$FAKE_SHA" ;;
   *"select(.merged).merge_commit_sha") echo 2222222222222222222222222222222222222222 ;;
-  *"/commits/2222222222222222222222222222222222222222 --jq .parents[0].sha") echo 3333333333333333333333333333333333333333 ;;
+  # FAKE_REBASE: the named PR was rebase-merged, so its first parent is its own commit.
+  *"/commits/$FAKE_SHA --jq .parents[0].sha")
+    [ "$FAKE_REBASE" = 7 ] && { echo 4444444444444444444444444444444444444444; exit 0; }
+    echo 1111111111111111111111111111111111111111 ;;
+  *"/commits/2222222222222222222222222222222222222222 --jq .parents[0].sha")
+    [ "$FAKE_REBASE" = 3 ] && { echo 6666666666666666666666666666666666666666; exit 0; }
+    echo 3333333333333333333333333333333333333333 ;;
+  *"/commits/4444444444444444444444444444444444444444/pulls "*) echo 7 ;;
+  *"/commits/6666666666666666666666666666666666666666/pulls "*) echo 3 ;;
+  *"/commits/"*"/pulls "*) ;;
   *"/contents/Cargo.toml?ref=3333333333333333333333333333333333333333"*)
     printf '%s' "$FAKE_START_CARGO" | base64 ;;
   *"/contents/package.json?ref=3333333333333333333333333333333333333333"*)
@@ -386,6 +395,11 @@ check "an unbumped PR between the parts does not tag the partial stack" \
 no_write "an unbumped PR makes no tag and no install"
 check "the last part tags the version that part 1 bumped" 'released: v0.15.0' 0 "$PR" \
   FAKE_BASE_PKG="$REIN_PKG" \
+  FAKE_COMMENTS='🤖 Split: part 2 of 2. Parts in order: https://github.com/o/r/pull/3 https://github.com/o/r/pull/7\n'
+check "a rebase merge compares with the commit before the whole PR" \
+  'released: v0.15.0' 0 "$PR" FAKE_REBASE=7
+check "a rebase-merged part 1 does not hide the stack's bump" 'released: v0.15.0' 0 "$PR" \
+  FAKE_REBASE=3 \
   FAKE_COMMENTS='🤖 Split: part 2 of 2. Parts in order: https://github.com/o/r/pull/3 https://github.com/o/r/pull/7\n'
 check "a stacked PR merged into its parent is skipped" \
   'skipped: not merged into main' 0 "$PR" FAKE_BASE=feat/parent

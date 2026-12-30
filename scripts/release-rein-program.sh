@@ -340,6 +340,19 @@ if [[ -n "$place" ]]; then
   fi
 fi
 
+# The commit before PR $1, whose merge commit is $2. A rebase merge puts every PR
+# commit on the base branch, so the first parent can still be one of them.
+before_pr() {
+  local at=$2 parent numbers
+  while :; do
+    parent="$(gh api "repos/$repo/commits/$at" --jq .parents[0].sha)" || return 1
+    numbers="$(gh api "repos/$repo/commits/$parent/pulls" --jq '.[].number')" || return 1
+    grep -qx -- "$1" <<<"$numbers" || break
+    at=$parent
+  done
+  echo "$parent"
+}
+
 # The last part releases what the whole stack changed: an earlier part may hold
 # the version bump or the notes. So compare with the commit before part 1.
 stack_base=""
@@ -352,7 +365,7 @@ if [[ "$first" =~ ^https://github\.com/"$repo"/pull/([0-9]+)$ ]]; then
     exit 1
   fi
   if [[ -n "$first_sha" ]]; then
-    stack_base="$(gh api "repos/$repo/commits/$first_sha" --jq .parents[0].sha)"
+    stack_base="$(before_pr "${first##*/}" "$first_sha")"
   fi
 fi
 
@@ -488,9 +501,9 @@ if [[ -z "$kind" ]]; then
     fi
   fi
 
-  # A feature PR must bump the version: the parent of the merge commit
-  # must not already carry it. No Cargo.toml there means a new crate.
-  parent="${stack_base:-$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha)}"
+  # A feature PR must bump the version: the commit before the PR must not
+  # already carry it. No Cargo.toml there means a new crate.
+  parent="${stack_base:-$(before_pr "$number" "$sha")}"
   if old_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$parent" \
     --jq .content 2>"$errs")"; then
     workspace_version "$parent" "$(printf '%s' "$old_b64" | base64 -d)" differ-ok
@@ -683,13 +696,12 @@ if [[ "$tag_exists" == yes ]]; then
 fi
 
 # A rein program has no CHANGELOG check: compare its package.json version with
-# the commit before this merge, as the rust path does with Cargo.toml. An unbumped
+# the commit before this PR, as the rust path does with Cargo.toml. An unbumped
 # PR never tags: the default branch may hold part of a split stack, untagged.
 if [[ "$kind" == rein && -z "$tagged_before" ]]; then
   if [[ -z "$stack_base" ]] &&
-    ! stack_base="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha \
-      2>"$errs")"; then
-    failed "read parent of $sha: $(tr '\n' ' ' <"$errs")"
+    ! stack_base="$(before_pr "$number" "$sha" 2>"$errs")"; then
+    failed "read the commit before $sha: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
   if base_pkg="$(gh api "repos/$repo/contents/package.json?ref=$stack_base" \
