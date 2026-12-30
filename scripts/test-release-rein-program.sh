@@ -11,7 +11,12 @@ cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$LOG"
 case "$*" in
-  *"/issues/"*"/comments "*) printf '%b' "$FAKE_COMMENTS" ;;
+  *"/issues/"*"/comments "*)
+    # FAKE_COMMENTS_JSON runs the script's own jq filter, so its author check is real.
+    if [ -n "$FAKE_COMMENTS_JSON" ]; then
+      for f; do :; done
+      printf '%s' "$FAKE_COMMENTS_JSON" | jq -r "$f"
+    else printf '%b' "$FAKE_COMMENTS"; fi ;;
   "repo clone "*)
     [ "$FAKE_CLONE" = fail ] && { echo "gh: HTTP 500" >&2; exit 1; }
     mkdir -p "$4"; exit 0 ;;
@@ -27,6 +32,15 @@ case "$*" in
     printf '%s' "$FAKE_START_LOG" | base64 ;;
   *" --jq .base.ref") echo "$FAKE_BASE" ;;
   *" --jq .default_branch") echo "$FAKE_DEFAULT" ;;
+  *"/commits/v0.1.7 --jq .sha")
+    [ -n "$FAKE_RELEASE_BETWEEN" ] && { echo 5555555555555555555555555555555555555555; exit 0; }
+    echo "gh: No commit found for SHA: v (HTTP 422)" >&2; exit 1 ;;
+  *"/compare/3333333333333333333333333333333333333333...5555555555555555555555555555555555555555 "*) echo ahead ;;
+  *"/compare/5555555555555555555555555555555555555555...$FAKE_SHA "*) echo ahead ;;
+  *"/contents/Cargo.toml?ref=5555555555555555555555555555555555555555"*)
+    printf '%s' "$FAKE_CARGO" | base64 ;;
+  *"/contents/CHANGELOG.md?ref=5555555555555555555555555555555555555555"*)
+    printf '%s' "$FAKE_BETWEEN_LOG" | base64 ;;
   *"/commits/v"*" --jq .sha")
     [ "$FAKE_TAG" = here ] && { echo "$FAKE_SHA"; exit 0; }
     [ "$FAKE_CREATE" = raced ] && { echo "$FAKE_SHA"; exit 0; }
@@ -592,6 +606,23 @@ check "the last part releases a heading that an earlier part holds" 'released: v
   FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_START_CARGO="$SAME_WS_CARGO" \
   FAKE_LOG="$LOG_NEW" FAKE_BASE_LOG="$LOG_NEW" FAKE_START_LOG="$LOG_OLD" \
   FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+# Another release (v0.1.7) lands after part 1: it must not hide the stack's notes.
+LOG_PART2=$(printf '# Changelog\n\n## [Unreleased]\n\n- second part\n\n## [0.1.7] - 2026-11-02\n\n- a fix\n\n## [0.1.6] - 2026-11-01\n')
+NEW_WS_CARGO=$(printf '[workspace.package]\nversion = "0.1.7"\n')
+for cargo in "$WS_CARGO" "$NEW_WS_CARGO"; do
+  check "another release between the parts still opens a release PR" \
+    'due: https://github.com/o/r/pull/9' 0 "$PR" FAKE_COMMENTS="$STACK_LAST" \
+    FAKE_PKG=missing FAKE_CARGO="$cargo" FAKE_START_CARGO="$SAME_WS_CARGO" \
+    FAKE_RELEASE_BETWEEN=yes FAKE_TAG_NAMES='v0.1.6 v0.1.7' \
+    FAKE_START_LOG="$LOG_OLD" FAKE_BETWEEN_LOG="$LOG_SHIPPED" FAKE_LOG="$LOG_PART2" \
+    FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
+done
+STRANGER='[{"user":{"login":"stranger"},"body":"🤖 Split: part 1 of 9. Parts in order: https://github.com/o/r/pull/3"}]'
+OWN='[{"user":{"login":"o"},"body":"🤖 Split: part 1 of 2. Parts in order: https://github.com/o/r/pull/7"}]'
+check "a stranger's split comment does not defer" 'released: v0.15.0' 0 "$PR" \
+  FAKE_COMMENTS_JSON="$STRANGER"
+check "the own split comment defers" 'deferred: part 1 of 2' 0 "$PR" \
+  FAKE_COMMENTS_JSON="$OWN"
 check "a not-bumped version names the next patch version" \
   'skipped: version 0.1.6 not bumped; next version is 0.1.7' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \

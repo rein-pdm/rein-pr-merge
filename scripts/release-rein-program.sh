@@ -320,8 +320,13 @@ fi
 # An earlier part (N below M) answers deferred and tags nothing; only part M releases.
 # Its merge commit is partial, and a tag on it would block the last part's release.
 # The part's own 🤖 Split: part N of M comment gives its place.
+# post-split.sh posts it with this gh login: a comment of any other account is not a mark.
+if ! me="$(gh api user --jq .login 2>"$errs")"; then
+  failed "read login: $(tr '\n' ' ' <"$errs")"
+  exit 1
+fi
 if ! split="$(gh api --paginate "repos/$repo/issues/$number/comments" \
-  --jq '.[].body' 2>"$errs")"; then
+  --jq ".[] | select(.user.login == \"$me\") | .body" 2>"$errs")"; then
   failed "read comments: $(tr '\n' ' ' <"$errs")"
   exit 1
 fi
@@ -468,6 +473,20 @@ if [[ -z "$kind" ]]; then
   # old rule; upgrade to read the crate from the workspace members.
   crate="$(crate_name <<<"$cargo_toml")"
   crate="${crate:-$name}"
+
+  # Another release after part 1 already holds the older parts: compare from it,
+  # so its heading or Cargo bump does not count as the stack's own.
+  if [[ -n "$stack_base" ]]; then
+    read_tag_max
+    if [[ -n "$tag_max" ]]; then
+      released="$(gh api "repos/$repo/commits/v$tag_max" --jq .sha)"
+      since="$(gh api "repos/$repo/compare/$stack_base...$released" --jq .status)"
+      after="$(gh api "repos/$repo/compare/$released...$sha" --jq .status)"
+      if [[ "$since" == ahead && "$after" == ahead ]]; then
+        stack_base="$released"
+      fi
+    fi
+  fi
 
   # A feature PR must bump the version: the parent of the merge commit
   # must not already carry it. No Cargo.toml there means a new crate.
