@@ -19,6 +19,12 @@ case "$*" in
     [ "$FAKE_MERGED" = error ] && { echo "gh: HTTP 500" >&2; exit 1; }
     echo "$FAKE_MERGED" ;;
   *" --jq .merge_commit_sha") echo "$FAKE_SHA" ;;
+  *"select(.merged).merge_commit_sha") echo 2222222222222222222222222222222222222222 ;;
+  *"/commits/2222222222222222222222222222222222222222 --jq .parents[0].sha") echo 3333333333333333333333333333333333333333 ;;
+  *"/contents/Cargo.toml?ref=3333333333333333333333333333333333333333"*)
+    printf '%s' "$FAKE_START_CARGO" | base64 ;;
+  *"/contents/CHANGELOG.md?ref=3333333333333333333333333333333333333333"*)
+    printf '%s' "$FAKE_START_LOG" | base64 ;;
   *" --jq .base.ref") echo "$FAKE_BASE" ;;
   *" --jq .default_branch") echo "$FAKE_DEFAULT" ;;
   *"/commits/v"*" --jq .sha")
@@ -576,6 +582,16 @@ check "a rust version not bumped from the parent is skipped" \
   'skipped: version 0.1.6 not bumped' 0 "$PR" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" \
   FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
 last_is "the rust not-bumped skip stays the last line" 'skipped: version 0.1.6 not bumped'
+STACK_LAST='🤖 Split: part 2 of 2. Parts in order: https://github.com/o/r/pull/3 https://github.com/o/r/pull/7\n'
+check "the last part releases a bump that an earlier part holds" 'released: v0.1.6' 0 \
+  "$PR" FAKE_COMMENTS="$STACK_LAST" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" \
+  FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_START_CARGO="$OLD_WS_CARGO" \
+  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$TAG_WF"
+check "the last part releases a heading that an earlier part holds" 'released: v0.2.0' 0 \
+  "$PR" FAKE_COMMENTS="$STACK_LAST" FAKE_PKG=missing FAKE_CARGO="$WS_CARGO" \
+  FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_START_CARGO="$SAME_WS_CARGO" \
+  FAKE_LOG="$LOG_NEW" FAKE_BASE_LOG="$LOG_NEW" FAKE_START_LOG="$LOG_OLD" \
+  FAKE_WORKFLOWS=$WF FAKE_WORKFLOW_BODY="$REF_WF"
 check "a not-bumped version names the next patch version" \
   'skipped: version 0.1.6 not bumped; next version is 0.1.7' 0 "$PR" FAKE_PKG=missing \
   FAKE_CARGO="$WS_CARGO" FAKE_BASE_CARGO="$SAME_WS_CARGO" FAKE_WORKFLOWS=$WF \

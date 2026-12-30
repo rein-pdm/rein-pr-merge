@@ -335,6 +335,22 @@ if [[ -n "$place" ]]; then
   fi
 fi
 
+# The last part releases what the whole stack changed: an earlier part may hold
+# the version bump or the notes. So compare with the commit before part 1.
+stack_base=""
+first="$(sed -nE 's/^🤖 Split: part [0-9]+ of [0-9]+\. Parts in order: ([^ [:cntrl:]]+).*/\1/p' \
+  <<<"$split" | head -1)"
+if [[ "$first" =~ ^https://github\.com/"$repo"/pull/([0-9]+)$ ]]; then
+  if ! first_sha="$(gh api "repos/$repo/pulls/${BASH_REMATCH[1]}" \
+    --jq 'select(.merged).merge_commit_sha' 2>"$errs")"; then
+    failed "read the first part: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  if [[ -n "$first_sha" ]]; then
+    stack_base="$(gh api "repos/$repo/commits/$first_sha" --jq .parents[0].sha)"
+  fi
+fi
+
 sha="$(gh api "repos/$repo/pulls/$number" --jq .merge_commit_sha)"
 if [[ -z "$sha" || "$sha" == null ]]; then
   failed "no merge commit"
@@ -455,7 +471,7 @@ if [[ -z "$kind" ]]; then
 
   # A feature PR must bump the version: the parent of the merge commit
   # must not already carry it. No Cargo.toml there means a new crate.
-  parent="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha)"
+  parent="${stack_base:-$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha)}"
   if old_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$parent" \
     --jq .content 2>"$errs")"; then
     workspace_version "$parent" "$(printf '%s' "$old_b64" | base64 -d)" differ-ok
@@ -474,8 +490,8 @@ if [[ -z "$kind" ]]; then
   # merge; the floor and the Cargo check still bound what is tagged.
   tag_only=""
   if [[ "$old_version" == "$version" ]]; then
-    if ! base_sha="$(gh api "repos/$repo/pulls/$number" --jq .base.sha \
-      2>"$errs")"; then
+    if ! base_sha="${stack_base:-$(gh api "repos/$repo/pulls/$number" --jq .base.sha \
+      2>"$errs")}"; then
       failed "read PR base: $(tr '\n' ' ' <"$errs")"
       exit 1
     fi
