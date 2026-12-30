@@ -105,7 +105,7 @@ rewrite_pin() {
     const found = [];
     let body = text;
     if (mode === "all") {
-      const pat = new RegExp(esc("rein install -g github:") + word(repo) + "#(" + ver + ")", "g");
+      const pat = new RegExp(esc("rein install -g ") + "\"?github:" + word(repo) + "#(" + ver + ")", "g");
       body = body.replace(pat, (s, t) => { found.push(t); return s.slice(0, s.length - t.length) + tag; });
       const gitPat = new RegExp(esc("rein install -g \"") + "[^\"@\\s]+@git\\+https://github\\.com/" + word(repo) + "(?:\\.git)?#(" + ver + ")(?=[\"\\s]|$)", "g");
       body = body.replace(gitPat, (s, t) => { found.push(t); return s.slice(0, s.length - t.length) + tag; });

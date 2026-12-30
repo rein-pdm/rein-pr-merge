@@ -421,6 +421,14 @@ if grep -q -F 'github:O/R#v0.2.0' "$tmp/log.readme"; then
 else
   echo "FAIL the repo part matches in any case"; fail=1
 fi
+printf '# r\n\nInstall: rein install -g "github:o/r#v0.1.0"\n' >"$tmp/quoted.md"
+check "a quoted github pin is moved" \
+  'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_README_FILE="$tmp/quoted.md"
+if grep -q -F '"github:o/r#v0.2.0"' "$tmp/log.readme"; then
+  echo "ok   the quoted github pin names the new tag"
+else
+  echo "FAIL the quoted github pin names the new tag"; fail=1
+fi
 check "a git+https pin is moved" \
   'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_README_FILE="$tmp/gitform.md"
 if grep -q -F 'pr-handling@git+https://github.com/O/R.git#v0.2.0"' "$tmp/log.readme"; then
