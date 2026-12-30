@@ -1,6 +1,9 @@
+import { releaseNote } from "./release_note";
 import { mergeCommit } from "./merge_commit";
 import { jira } from "./track_points/jira";
 import { project } from "./track_points/project";
+import { ownerRead } from "./track_points/owner_read";
+import { pointsNotRead } from "./track_points/errors";
 
 interface Input {
   /** The link of the pull request to merge. */
@@ -28,9 +31,21 @@ interface Owner {
    * neither 🤖 nor 🧭, and that says to merge without tracking the open
    * points? It must be posted after the latest review. */
   merge_untracked: boolean;
-  /** Is a critical review point open: not fixed at the head, not answered
-   * with a disagree reply, and its thread not resolved? */
+  /** Did each read of the threads, the reviews and the comments work, and
+   * did open-points.sh exit 0? */
+  read: boolean;
+  /** The failed command and its first error line, with no secrets, or - when
+   * read is yes. */
+  error: string;
+  /** Is a critical review point open: its thread not resolved, and not
+   * closed by an owner reply that says it is fixed at the head, disagrees,
+   * or is the pr-comments cap reply with an open follow-up issue? Or a
+   * Critical point in a review body that open-points.sh of pr-handling
+   * counts as open? */
   critical_open: boolean;
+  /** Each open critical point: its text and its thread or review link, with
+   * the numeric review id for a point in a review body. - when none. */
+  open_points: string;
 }
 
 /**
@@ -39,25 +54,26 @@ interface Owner {
  * other pull request takes its tracker from its repository: a Jira project,
  * GitHub issues, or none. The owner is never asked where to track the points.
  * The trackers take only points that are not critical, so an open critical
- * point stops the merge here, before any tracker branch.
+ * point stops the merge here, before any tracker branch. A Critical point
+ * capped by the review loop is already in its follow-up issue.
  */
 export default async function trackPoints({ pr }: Input) {
   /** The owner's comments on the pull request, any draft ask, and any open
    * critical review point. */
-  const owner: Owner = await request(`Read the comments, reviews and head of
-    ${pr}: gh pr view ${pr} --json comments,reviews,headRefOid,commits. The
-    owner is gh api user --jq .login. An owner comment has that author, a body
-    that starts with neither 🤖 nor 🧭, names the full head sha, and is posted
-    after the latest review. ready_asked: a draft with a 🤖 Asked owner to mark
-    it ready comment at its head sha. critical_open: from gh api graphql
-    reviewThreads(first: 100) isResolved and comments body. A critical point is
-    a thread whose first body has (Critical). It is open when isResolved is
-    false, no reply says Fixed in the headRefOid, and no reply disagrees.`);
+  const owner: Owner = await request(ownerRead(pr=pr));
+
+  if (!owner.read) {
+    return releaseNote(pr=pr, text=pointsNotRead(pr=pr, error=owner.error));
+  }
 
   if (owner.critical_open) {
-    return `Do not merge ${pr}. Post no tracker comment. Release your claim on
-    ${pr}: 🤖 Released by <you>. skipped ${pr}: a critical review
-    point is open.`;
+    return releaseNote(pr=pr,
+      text=`Do not merge ${pr}. Post no tracker comment.
+    skipped ${pr}: a critical review
+    point is open: ${owner.open_points}
+    Fix each point. Then resolve its thread. For a point in a review body,
+    post a comment that starts with 🤖 Review <review id> and names the fix.
+    Then run pr-merge again on ${pr}.`);
   }
 
   if (owner.merge_untracked) {
@@ -65,8 +81,9 @@ export default async function trackPoints({ pr }: Input) {
   }
 
   if (owner.ready_asked) {
-    return `skipped ${pr}: the owner was asked to mark it ready.
-    Post no tracker comment. Release your claim on ${pr}: 🤖 Released by <you>.`;
+    return releaseNote(pr=pr,
+      text=`skipped ${pr}: the owner was asked to mark it ready.
+    Post no tracker comment.`);
   }
 
   /** Does the pull request itself carry a Jira key? */

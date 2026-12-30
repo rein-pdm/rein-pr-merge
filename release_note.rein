@@ -1,0 +1,22 @@
+interface Input {
+  /** The link of the pull request whose claim is released. */
+  pr: string;
+  /** The result or the question of the caller; it comes first. */
+  text: string;
+}
+
+/**
+ * Release a claim: the release script of pr-claim posts the note, so no agent
+ * writes it by hand.
+ */
+export default function releaseNote({ pr, text }: Input) {
+  return `${text}
+    Before you answer or return, release your claim on ${pr}: run the two
+    lines below as one bash command. They post the release note:
+    \`P="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-claim)"\`
+    \`REIN_SESSION_ID=<session id> CLAUDE_CODE_SESSION_ID=<code session id> \\
+    bash "$P/scripts/release-claim.sh" "${pr}"\`
+    Both session ids are the value of $CLAUDE_CODE_SESSION_ID in your own
+    shell. If the script fails, the claim is still held: say so with its
+    error line in your result, and answer no to a yes or no question.`;
+}

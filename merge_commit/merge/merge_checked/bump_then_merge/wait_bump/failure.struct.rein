@@ -1,0 +1,16 @@
+/**
+ * What wait-bump.sh answered for the bump commit.
+ */
+export default interface Failure {
+  /** The failure word that wait-bump.sh printed; none means merge. */
+  failure: "none" | "claimed" | "claim_unknown" | "renew_failed"
+    | "script_failed" | "read_failed" | "not_version_only" | "diff_unreadable"
+    | "no_checks" | "pr_changed" | "checks_unreadable" | "check_failed"
+    | "checks_timeout" | "base_moved" | "new_comment" | "changes_requested";
+  /** The detail that wait-bump.sh printed, or `-`. */
+  detail: string;
+  /** The owner and repo that wait-bump.sh printed. */
+  repo: string;
+  /** The base branch that wait-bump.sh printed, or `-`. */
+  branch: string;
+}
