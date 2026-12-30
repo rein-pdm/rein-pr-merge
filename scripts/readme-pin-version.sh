@@ -8,7 +8,7 @@
 # changed, unchanged (the pin already names the version) or none (no pin of the
 # repo). Exits 2 on a usage error.
 if [ $# -ne 3 ] || ! printf '%s' "$2" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-  echo "usage: readme-pin-version.sh <owner/repo> <X.Y.Z> <README file>" >&2
+  echo "usage: readme-pin-version.sh <owner/repo> <X.Y.Z> <README file>. Run code: ${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}" >&2
   exit 2
 fi
 node -e '
