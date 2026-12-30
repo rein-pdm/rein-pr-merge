@@ -4,7 +4,8 @@
 # publishes on v tags. Never moves a tag.
 # Usage: release-rein-program.sh <pr-url>
 # Prints one line per step, then one result line. The first word of the result
-# is released, due, skipped or failed:
+# is released, due, deferred, skipped or failed:
+#   deferred: part N of M, not the last part (the last part releases the stack)
 #   due: <url>: the merge added notes under ## [Unreleased] of CHANGELOG.md and
 #     no version, so release-due.sh opened the release PR at that link.
 #   skipped: not merged | not merged into <default> |
@@ -316,6 +317,58 @@ if [[ "$base" != "$default" ]]; then
   exit 0
 fi
 
+# An earlier part (N below M) answers deferred and tags nothing; only part M releases.
+# Its merge commit is partial, and a tag on it would block the last part's release.
+# The part's own 🤖 Split: part N of M comment gives its place.
+# post-split.sh posts it with this gh login: a comment of any other account is not a mark.
+if ! me="$(gh api user --jq .login 2>"$errs")"; then
+  failed "read login: $(tr '\n' ' ' <"$errs")"
+  exit 1
+fi
+if ! split="$(gh api --paginate "repos/$repo/issues/$number/comments" \
+  --jq ".[] | select(.user.login == \"$me\") | .body" 2>"$errs")"; then
+  failed "read comments: $(tr '\n' ' ' <"$errs")"
+  exit 1
+fi
+place="$(sed -nE 's/^🤖 Split: part ([0-9]+) of ([0-9]+).*/\1 \2/p' \
+  <<<"$split" | head -1)"
+if [[ -n "$place" ]]; then
+  read -r index total <<<"$place"
+  if (( index < total )); then
+    echo "deferred: part $index of $total, the last part releases the stack"
+    exit 0
+  fi
+fi
+
+# The commit before PR $1, whose merge commit is $2. A rebase merge puts every PR
+# commit on the base branch, so the first parent can still be one of them.
+before_pr() {
+  local at=$2 parent numbers
+  while :; do
+    parent="$(gh api "repos/$repo/commits/$at" --jq .parents[0].sha)" || return 1
+    numbers="$(gh api "repos/$repo/commits/$parent/pulls" --jq '.[].number')" || return 1
+    grep -qx -- "$1" <<<"$numbers" || break
+    at=$parent
+  done
+  echo "$parent"
+}
+
+# The last part releases what the whole stack changed: an earlier part may hold
+# the version bump or the notes. So compare with the commit before part 1.
+stack_base=""
+first="$(sed -nE 's/^🤖 Split: part [0-9]+ of [0-9]+\. Parts in order: ([^ [:cntrl:]]+).*/\1/p' \
+  <<<"$split" | head -1)"
+if [[ "$first" =~ ^https://github\.com/"$repo"/pull/([0-9]+)$ ]]; then
+  if ! first_sha="$(gh api "repos/$repo/pulls/${BASH_REMATCH[1]}" \
+    --jq 'select(.merged).merge_commit_sha' 2>"$errs")"; then
+    failed "read the first part: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  if [[ -n "$first_sha" ]]; then
+    stack_base="$(before_pr "${first##*/}" "$first_sha")"
+  fi
+fi
+
 sha="$(gh api "repos/$repo/pulls/$number" --jq .merge_commit_sha)"
 if [[ -z "$sha" || "$sha" == null ]]; then
   failed "no merge commit"
@@ -434,9 +487,23 @@ if [[ -z "$kind" ]]; then
   crate="$(crate_name <<<"$cargo_toml")"
   crate="${crate:-$name}"
 
-  # A feature PR must bump the version: the parent of the merge commit
-  # must not already carry it. No Cargo.toml there means a new crate.
-  parent="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha)"
+  # Another release after part 1 already holds the older parts: compare from it,
+  # so its heading or Cargo bump does not count as the stack's own.
+  if [[ -n "$stack_base" ]]; then
+    read_tag_max
+    if [[ -n "$tag_max" ]]; then
+      released="$(gh api "repos/$repo/commits/v$tag_max" --jq .sha)"
+      since="$(gh api "repos/$repo/compare/$stack_base...$released" --jq .status)"
+      after="$(gh api "repos/$repo/compare/$released...$sha" --jq .status)"
+      if [[ "$since" == ahead && "$after" == ahead ]]; then
+        stack_base="$released"
+      fi
+    fi
+  fi
+
+  # A feature PR must bump the version: the commit before the PR must not
+  # already carry it. No Cargo.toml there means a new crate.
+  parent="${stack_base:-$(before_pr "$number" "$sha")}"
   if old_b64="$(gh api "repos/$repo/contents/Cargo.toml?ref=$parent" \
     --jq .content 2>"$errs")"; then
     workspace_version "$parent" "$(printf '%s' "$old_b64" | base64 -d)" differ-ok
@@ -455,8 +522,8 @@ if [[ -z "$kind" ]]; then
   # merge; the floor and the Cargo check still bound what is tagged.
   tag_only=""
   if [[ "$old_version" == "$version" ]]; then
-    if ! base_sha="$(gh api "repos/$repo/pulls/$number" --jq .base.sha \
-      2>"$errs")"; then
+    if ! base_sha="${stack_base:-$(gh api "repos/$repo/pulls/$number" --jq .base.sha \
+      2>"$errs")}"; then
       failed "read PR base: $(tr '\n' ' ' <"$errs")"
       exit 1
     fi
@@ -625,36 +692,41 @@ if [[ "$tag_exists" == yes ]]; then
     failed "read tag $tag commit: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
-  if [[ "$tag_sha" == "$sha" ]]; then
-    tagged_before=yes
-  else
-    if [[ "$kind" == rein ]]; then
-      # A rein program has no CHANGELOG check: compare its package.json version
-      # with the parent of the merge commit, as the rust path does with Cargo.toml.
-      if ! parent="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha \
-        2>"$errs")"; then
-        failed "read parent of $sha: $(tr '\n' ' ' <"$errs")"
-        exit 1
-      fi
-      if base_pkg="$(gh api "repos/$repo/contents/package.json?ref=$parent" \
-        --jq .content 2>"$errs")"; then
-        base_version="$(printf '%s' "$base_pkg" | base64 -d | node -e '
-          const p = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          console.log(p.version || "");
-        ')"
-      elif grep -q 'HTTP 404' "$errs"; then
-        base_version=""
-      else
-        failed "read base package.json: $(tr '\n' ' ' <"$errs")"
-        exit 1
-      fi
-      if [[ "$base_version" == "$version" ]]; then
-        echo "warning: merged change is unreleased; version $version not bumped"
-      fi
-    fi
-    echo "skipped: tag $tag exists"
-    exit 0
+  [[ "$tag_sha" != "$sha" ]] || tagged_before=yes
+fi
+
+# A rein program has no CHANGELOG check: compare its package.json version with
+# the commit before this PR, as the rust path does with Cargo.toml. An unbumped
+# PR never tags: the default branch may hold part of a split stack, untagged.
+if [[ "$kind" == rein && -z "$tagged_before" ]]; then
+  if [[ -z "$stack_base" ]] &&
+    ! stack_base="$(before_pr "$number" "$sha" 2>"$errs")"; then
+    failed "read the commit before $sha: $(tr '\n' ' ' <"$errs")"
+    exit 1
   fi
+  if base_pkg="$(gh api "repos/$repo/contents/package.json?ref=$stack_base" \
+    --jq .content 2>"$errs")"; then
+    base_version="$(printf '%s' "$base_pkg" | base64 -d | node -e '
+      const p = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      console.log(p.version || "");
+    ')"
+  elif grep -q 'HTTP 404' "$errs"; then
+    base_version=""
+  else
+    failed "read base package.json: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  if [[ "$base_version" == "$version" ]]; then
+    echo "warning: merged change is unreleased; version $version not bumped"
+    if [[ -z "$tag_exists" ]]; then
+      echo "skipped: version $version not bumped"
+      exit 0
+    fi
+  fi
+fi
+if [[ "$tag_exists" == yes && -z "$tagged_before" ]]; then
+  echo "skipped: tag $tag exists"
+  exit 0
 fi
 
 # A Rein program's installed callers must pass rein check on the new version before
