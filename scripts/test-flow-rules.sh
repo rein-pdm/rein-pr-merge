@@ -8,7 +8,7 @@ BUMP_NONE='merge_commit/merge/merge_checked/bump_then_merge.bump={"result":"none
 # The answers of the track_points steps. A pull request with no Jira key, in a
 # repo with no Jira project in its history or README, with GitHub issues on,
 # takes the four answers of the no-key route together.
-T=track_points.own
+T=track_points/track_open.own
 OWN_NONE="$T={\"jira_linked\":false,\"jira_key\":\"-\",\"known\":false}"
 OWN_JIRA="$T={\"jira_linked\":true,\"jira_key\":\"PR-1\",\"known\":true}"
 HIST_NONE="track_points/project.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
@@ -36,6 +36,7 @@ owner() {
 }
 # No draft ask and no owner merge order: track_points reads its own key first.
 NOT_ASKED=$(owner false false)
+NOT_DRAFT=track_points/draft_gate.draft=false
 # The freeze answers of the merge_commit step: the base branch target, and a
 # freeze that holds (CF_ON) or does not (CF_OFF).
 CF_TARGET="merge_commit.target={\"repo\":\"owner/repo\",\"branch\":\"main\"}"
@@ -65,16 +66,16 @@ expect "a merged parent points the child at the default branch now" \
 expect "not stacked checks the PR text first" '"key":"main/prepare.text"' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false
 expect "matching PR text goes on to the tracker question" \
-  '"key":"track_points.own"' \
+  '"key":"track_points/track_open.own"' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
-  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED"
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" --answer "$NOT_DRAFT"
 expect "the merge leaves the branch for the delete step" \
   'Do not delete the branch in the merge command: the next step deletes it' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' \
-  --answer "$NOT_ASKED" \
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
-  --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false \
+ --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false \
   --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
 
 # Open review points go to the PR's tracker. Only a repo that tracks its
@@ -82,7 +83,7 @@ expect "the merge leaves the branch for the delete step" \
 expect "open points go to issue-creation for one follow-up issue" \
   'track_points/project/github_issue/create_issue.issue>@issue-creation/track_follow_ups/github' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
-  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" \
   --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" \
   --answer "track_points/project/github_issue/create_issue.issue>@issue-creation/main.cap={\"state\":\"under\",\"oldest\":\"-\",\"line\":\"-\"}" \
@@ -143,10 +144,10 @@ never "a stale PR text is edited before the merge" 'open one' \
   'gh api -X PATCH repos/<owner>/<repo>/pulls/<number>' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":true}'
 expect "an edited PR text goes on to track points" \
-  '"key":"track_points.own"' \
+  '"key":"track_points/track_open.own"' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":true}' \
-  --answer edit_pr_text.edited=true --answer "$NOT_ASKED"
+  --answer edit_pr_text.edited=true --answer "$NOT_ASKED" --answer "$NOT_DRAFT"
 
 expect "post rule: merge PR text replies" "$RULE" \
   --entry edit_pr_text
@@ -169,13 +170,13 @@ expect "an absent link comment posts the issue url once" \
   --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" \
   --answer "$GI_ABSENT"
 expect "a link comment already present goes on to the merge" \
-  '"key":"merge_commit.draft"' --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" \
+  '"key":"merge_commit.target"' --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" \
   --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_PRESENT"
 never "a link comment already present is not posted again" \
-  "\"key\":\"$GI_LINK.linked\"" '"key":"merge_commit.draft"' --entry $GI \
+  "\"key\":\"$GI_LINK.linked\"" '"key":"merge_commit.target"' --entry $GI \
   --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" \
   --answer "$GI_PRESENT"
-expect "a linked issue reaches the merge" '"key":"merge_commit.draft"' \
+expect "a linked issue reaches the merge" '"key":"merge_commit.target"' \
   --entry $GI --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED"
 expect "no open point is noted, not made into an issue" \
   '"key":"track_points/project/note_no_points.noted"' --entry $GI \
@@ -238,7 +239,7 @@ expect "the add step drops every line that links the found issue" \
 # GitHub issue, even in a repo that uses GitHub issues.
 never "a Jira-linked PR defers to Jira, not a GitHub issue" \
   'track_points/project/github_issue' 'on the Jira ticket PR-1' \
-  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_JIRA"
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_JIRA"
 NT=track_points/project/no_tracker
 NT_OPEN="$NT.check={\"read\":true,\"open\":true}"
 NT_NONE="$NT.check={\"read\":true,\"open\":false}"
@@ -246,22 +247,22 @@ NT_UNREAD="$NT.check={\"read\":false,\"open\":false}"
 # The tracker read checks the repository's GitHub issues with gh api.
 expect "the tracker read checks has_issues with gh api" \
   'gh api repos/<owner>/<repo> --jq .has_issues' --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_NONE" \
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" --answer "$HIST_NONE" \
   --answer "$README_NONE"
 # Issues off and no Jira: the no-tracker check runs, and no owner is asked.
 expect "issues off with no Jira goes to the no-tracker check" \
-  "\"key\":\"$NT.check\"" --entry track_points --answer "$NOT_ASKED" \
+  "\"key\":\"$NT.check\"" --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$NO_ISSUES"
 never "no tracker with an open point opens no issue, asks no owner" \
   'Asked owner where to track' 'it has open review points, and' \
-  --entry track_points --answer "$NOT_ASKED" \
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$NO_ISSUES" --answer "$NT_OPEN" \
   --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
   --answer $NT/list_points.listed=true \
   --answer $NT/list_points.released=true
 never "no path asks the owner where to track the points" \
   'Where should these points be tracked' 'it has open review points, and' \
-  --entry track_points --answer "$NOT_ASKED" \
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$NO_ISSUES" --answer "$NT_OPEN" \
   --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" \
   --answer $NT/list_points.listed=true \
@@ -282,12 +283,12 @@ expect "a failed claim release on the list path ends skipped" \
   --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" --answer $NT/list_points.listed=true \
   --answer $NT/list_points.released=false
 expect "an owner merge order wins over a draft ask" \
-  '"key":"merge_commit.draft"' --entry track_points --answer "$(owner true true)"
+  '"key":"merge_commit.target"' --entry track_points --answer "$(owner true true)" --answer "$NOT_DRAFT"
 expect "a Jira-linked PR goes to Jira with no repo setting read" \
-  'on the Jira ticket PR-1' --entry track_points --answer "$(owner false false)" \
+  'on the Jira ticket PR-1' --entry track_points --answer "$(owner false false)" --answer "$NOT_DRAFT" \
   --answer "$OWN_JIRA"
 expect "an unreadable GitHub issues setting ends skipped" \
-  'GitHub issues setting' --entry track_points --answer "$(owner false false)" \
+  'GitHub issues setting' --entry track_points --answer "$(owner false false)" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" \
   --answer "$UNREADABLE"
 expect "open points not listed end skipped" 'could not be listed' \
@@ -323,12 +324,12 @@ path_never "a failed read is not called an open point" 'point is open' \
   "$TP" "$(owner false false false false)"
 path_never "a failed read never merges, even on an owner merge order" 'merge-gated.sh' \
   "$TP" "$(owner false true false false)"
-expect "an owner's merge without tracking goes on to the draft check" \
-  '"key":"merge_commit.draft"' --entry $TP \
-  --answer "$(owner false true)"
+expect "an owner's merge without tracking goes on to the merge" \
+  '"key":"merge_commit.target"' --entry $TP \
+  --answer "$(owner false true)" --answer "$NOT_DRAFT"
 expect "no owner merge order goes on to the tracker read" \
-  "\"key\":\"$TP.own\"" --entry $TP \
-  --answer "$(owner false false)"
+  "\"key\":\"$T\"" --entry $TP \
+  --answer "$(owner false false)" --answer "$NOT_DRAFT"
 # An open critical review point blocks the merge before any tracker branch,
 # so the Jira and GitHub-issue branches cannot merge past it (#22).
 expect "an open critical point ends skipped" 'skipped PR: a critical review' \
@@ -336,7 +337,7 @@ expect "an open critical point ends skipped" 'skipped PR: a critical review' \
 both "an open critical point is named, with the way to close it" \
   'no rollback, review 42' 'a comment that starts with 🤖 Review <review id>' \
   --entry $TP --answer "$(owner false false true)"
-path_never "an open critical point never reads the tracker" "\"key\":\"$TP.own\"" \
+path_never "an open critical point never reads the tracker" "\"key\":\"$T\"" \
   "$TP" "$(owner false false true)"
 path_never "an open critical point never runs merge-gated.sh" 'merge-gated.sh' \
   "$TP" "$(owner false false true)"
@@ -347,9 +348,9 @@ expect "an owner merge order with an open critical point ends skipped" \
   'skipped PR: a critical review' --entry $TP --answer "$(owner false true true)"
 path_never "an owner merge order with an open critical point never merges" 'merge-gated.sh' \
   "$TP" "$(owner false true true)"
-expect "no tracker with no open point goes on to the draft check" \
-  '"key":"merge_commit.draft"' \
-  --entry track_points --answer "$NOT_ASKED" \
+expect "no tracker with no open point goes on to the merge" \
+  '"key":"merge_commit.target"' \
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" \
   --answer "$NO_ISSUES" \
   --answer "$NT_NONE"
@@ -363,11 +364,12 @@ path_never "an unreadable open-points check never merges" 'merge-gated.sh' \
 # comment and releases the claim before the owner question. This path never
 # marks the draft ready, and never merges it. After the owner marks it ready,
 # the next run finds it not a draft and merges it at the checked sha.
-R=merge_commit
+R=track_points/draft_gate
 OWNER="$R.owner_must_know=true"
 NO_OWNER="$R.owner_must_know=false"
+# A walk that starts at the draft gate also answers its merge_untracked input.
+TRACK="$R.merge_untracked=false"
 DRAFT_YES="$R.draft=true"
-DRAFT_NO="$R.draft=false"
 MR=$R/make_ready
 expect "a draft with an owner-level item asks the owner" \
   'ready for the owner to mark ready' --entry $R --answer "$DRAFT_YES" \
@@ -388,27 +390,34 @@ never "a draft never merges in the same run" 'It merges only' \
   --answer $R/ask_owner_ready.asked=true \
   --answer $R/ask_owner_ready.released=true
 # A draft with no owner-level item goes to make_ready: it marks the draft
-# ready, requests its reviewers, posts the ready note, then releases the claim.
-# It returns readied and never merges in the same run.
+# ready, requests its reviewers and posts the ready note. The same run goes on.
 expect "a draft with no owner-level item goes to make_ready" \
-  'Run gh pr ready PR' --entry $R --answer "$DRAFT_YES" --answer "$NO_OWNER"
+  'Run gh pr ready PR' --entry $R --answer "$DRAFT_YES" --answer "$NO_OWNER" --answer "$TRACK"
 expect "make_ready requests reviewers from CODEOWNERS first" 'CODEOWNERS' \
-  --entry $R --answer "$DRAFT_YES" --answer "$NO_OWNER" \
+  --entry $R --answer "$DRAFT_YES" --answer "$NO_OWNER" --answer "$TRACK" \
   --answer $MR.readied=true
 expect "make_ready posts the ready note after the reviewers" \
-  '"key":"merge_commit/make_ready.noted"' --entry $R \
-  --answer "$DRAFT_YES" --answer "$NO_OWNER" --answer $MR.readied=true
-expect "make_ready releases the claim, then returns readied" \
-  'readied PR:' --entry $R --answer "$DRAFT_YES" \
-  --answer "$NO_OWNER" --answer $MR.readied=true \
-  --answer $MR.noted=true --answer $MR.released=true
+  '"key":"track_points/draft_gate/make_ready.noted"' --entry $R \
+  --answer "$DRAFT_YES" --answer "$NO_OWNER" --answer "$TRACK" --answer $MR.readied=true
+expect "a readied draft goes on to its tracker in the same run" \
+  "\"key\":\"$T\"" --entry $R --answer "$DRAFT_YES" \
+  --answer "$NO_OWNER" --answer "$TRACK" --answer $MR.readied=true --answer $MR.noted=true
+expect "a readied draft with an owner merge order goes on to the merge" \
+  '"key":"merge_commit.target"' --entry $TP --answer "$(owner false true)" \
+  --answer "$DRAFT_YES" --answer "$NO_OWNER" --answer $MR.readied=true \
+  --answer $MR.noted=true
+expect "a readied draft with no ready note ends skipped" \
+  'ready note were not posted' --entry $R --answer "$DRAFT_YES" \
+  --answer "$NO_OWNER" --answer "$TRACK" --answer $MR.readied=true --answer $MR.noted=false
 expect "make_ready that cannot mark the draft ready ends skipped" \
   'it could not be marked' --entry $R --answer "$DRAFT_YES" \
-  --answer "$NO_OWNER" --answer $MR.readied=false
-path_never "make_ready never merges in the same run, at any step" \
-  'merge-gated.sh' \
-  $R "$DRAFT_YES" "$NO_OWNER" "$MR.readied=true" "$MR.noted=true" \
-  "$MR.released=true"
+  --answer "$NO_OWNER" --answer "$TRACK" --answer $MR.readied=false
+path_never "a draft not marked ready never merges, at any step" \
+  'merge-gated.sh' $R "$DRAFT_YES" "$NO_OWNER" "$TRACK" "$MR.readied=false"
+expect "a draft is settled before any tracker step" "\"key\":\"$R.draft\"" \
+  --entry $TP --answer "$NOT_ASKED"
+path_never "an open critical point never marks a draft ready" 'gh pr ready' \
+  "$TP" "$(owner true true true)"
 # A draft by another author that the user did not ask to merge never reaches
 # the draft check, so make_ready never marks it ready.
 path_never "another author's draft not asked never reaches make_ready" \
@@ -423,11 +432,10 @@ expect "a draft by a trusted author reaches make_ready" \
   --answer author_gate.trusted_author=true \
   --answer main/prepare.stacked_on_parent=false \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
-  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
   --answer "$DRAFT_YES" --answer "$NO_OWNER"
 expect "a non-draft goes to merge" '"key":"merge_commit/merge/merge_checked.sync"' \
-  --entry $R --answer "$DRAFT_NO" \
-  --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false
+  --entry merge_commit \
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 both "the draft posts its ask before it releases the claim" \
   "\"key\":\"$R/ask_owner_ready.released\"" 'release-claim.sh' \
   --entry $R/ask_owner_ready --answer $R/ask_owner_ready.asked=true
@@ -435,18 +443,16 @@ expect "a draft whose ask is not posted ends skipped, no owner question" \
   'could not be posted' --entry $R/ask_owner_ready \
   --answer $R/ask_owner_ready.asked=false
 expect "a non-draft after the owner's mark merges at the checked sha" \
-  "merge-gated.sh\\\" \\\"PR\\\" $SHA" --entry $R \
-  --answer "$DRAFT_NO" \
-  --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false \
-  --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
+  "merge-gated.sh\\\" \\\"PR\\\" $SHA" --entry merge_commit \
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false \
+  --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
 expect "the merge command names the agent and model" \
-  "PR_MERGE_AGENT=<agent> PR_MERGE_MODEL=<model>" --entry $R \
-  --answer "$DRAFT_NO" \
-  --answer "$CF_TARGET" --answer "$CF_OFF" --answer $R/merge/merge_checked.merge_after=false \
-  --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$R/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
-expect "the Jira path reaches the draft check" "\"key\":\"$R.draft\"" \
+  "PR_MERGE_AGENT=<agent> PR_MERGE_MODEL=<model>" --entry merge_commit \
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false \
+  --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "merge_commit/merge/merge_checked.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false
+expect "the Jira path reaches the merge" '"key":"merge_commit.target"' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
-  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_JIRA" --answer track_points/jira.tracked=true
 
 # A draft already asked on its current head ends quietly: no tracker comment
@@ -457,7 +463,7 @@ never "an asked draft tracks no point again" 'Track them all' \
 expect "the owner read looks for the draft ask marker" \
   'Asked owner to mark it' --entry $TP
 expect "a draft not yet asked goes on to track its points" \
-  "\"key\":\"$TP.own\"" --entry $TP --answer "$NOT_ASKED"
+  "\"key\":\"$T\"" --entry $TP --answer "$NOT_ASKED" --answer "$NOT_DRAFT"
 
 # The project tracker. A pull request with its own Jira key goes to Jira and
 # reads no history. Without one, three of the last 10 merged pull requests, or
@@ -474,49 +480,49 @@ EXISTS="$CT.issue={\"created\":false,\"reused\":true,\"key\":\"GD-9\",\"url\":\"
 CREATED="$CT.issue={\"created\":true,\"reused\":false,\"key\":\"GD-10\",\"url\":\"https://x/GD-10\"}"
 NOT_CREATED="$CT.issue={\"created\":false,\"reused\":false,\"key\":\"-\",\"url\":\"-\"}"
 never "a PR key reads no project history" '"key":"track_points/project.history"' \
-  'on the Jira ticket PR-1' --entry track_points --answer "$NOT_ASKED" \
+  'on the Jira ticket PR-1' --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_JIRA"
 expect "no PR key asks the repo's project history" \
   '"key":"track_points/project.history"' --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE"
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE"
 expect "three of the last 10 with one project reads the points first" \
-  "\"key\":\"$CT.points\"" --entry track_points --answer "$NOT_ASKED" \
+  "\"key\":\"$CT.points\"" --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_GD"
 never "three of the last 10 never reads the README" \
   '"key":"track_points/project/route_history.readme"' "\"key\":\"$CT.points\"" \
-  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" \
   --answer "$HIST_GD"
 expect "fewer than three of the last 10 asks the README" \
   '"key":"track_points/project/route_history.readme"' --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_TWO"
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" --answer "$HIST_TWO"
 expect "a README that names a Jira project reads the points first" \
-  "\"key\":\"$CT.points\"" --entry track_points --answer "$NOT_ASKED" \
+  "\"key\":\"$CT.points\"" --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_GD"
 expect "no Jira project in the history or README goes to the issues check" \
   '"key":"track_points/project/route_history.tracker"' --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_NONE" \
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" --answer "$HIST_NONE" \
   --answer "$README_NONE"
 expect "open points go to issue-creation, which searches the project" \
   "\"key\":\"$CT.issue>@issue-creation/track_follow_ups/jira.search\"" \
-  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" \
   --answer "$HIST_GD" --answer "$POINTS_ON" \
   --answer "track_points/project/create_ticket.issue>@issue-creation/main.cap={\"state\":\"under\",\"oldest\":\"-\",\"line\":\"-\"}" \
   --answer "track_points/project/create_ticket.issue>@issue-creation/main.gap=false"
 expect "an existing ticket of the project takes the points" \
-  'on the Jira ticket GD-9' --entry track_points --answer "$NOT_ASKED" \
+  'on the Jira ticket GD-9' --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$POINTS_ON" \
   --answer "$EXISTS"
 expect "a created ticket takes the points" \
-  'on the Jira ticket GD-10' --entry track_points --answer "$NOT_ASKED" \
+  'on the Jira ticket GD-10' --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_GD" --answer "$POINTS_ON" \
   --answer "$CREATED"
 expect "a ticket that cannot be created ends skipped, no merge" \
   'no Jira ticket could be created' --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_GD" \
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" --answer "$HIST_GD" \
   --answer "$POINTS_ON" --answer "$NOT_CREATED"
 never "a created ticket never opens a GitHub issue" \
   'track_points/project/github_issue' 'on the Jira ticket GD-10' \
-  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" \
   --answer "$HIST_GD" --answer "$POINTS_ON" --answer "$CREATED"
 path_never "the ticket path never opens a GitHub issue, at any step" \
   'track_points/project/github_issue' track_points "$NOT_ASKED" "$OWN_NONE" \
@@ -525,13 +531,13 @@ path_never "the ticket path never opens a GitHub issue, at any step" \
 # step creates no ticket and skips the project.
 never "a failed Jira search never asks for a new ticket" \
   '@issue-creation/track_follow_ups/jira/create' 'no Jira ticket could be created' \
-  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" \
   --answer "$HIST_GD" --answer "$POINTS_ON" \
   --answer "$CT.issue>@issue-creation/track_follow_ups/jira.search={\"searched\":false,\"found\":false,\"key\":\"-\",\"url\":\"-\",\"known\":false}" \
   --answer "$NOT_CREATED"
 never "a Jira route with no open point creates no ticket" '@issue-creation' \
   'track_points/project/note_no_points.noted' --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_GD" \
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" --answer "$HIST_GD" \
   --answer "$POINTS_OFF"
 
 # Failed reads and missing keys never route a pull request to a tracker: each
@@ -541,45 +547,45 @@ UNSEARCHED_AGAIN="$P.again={\"searched\":false,\"known\":false,\"key\":\"-\",\"c
 UNREAD_README="$P/route_history.readme={\"read\":false,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
 NOKEY_HIST="$P.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"three_or_more\"}"
 expect "a failed history read is retried, then asks the agent for the retry" \
-  'Retry the failed read' --entry track_points --answer "$NOT_ASKED" \
+  'Retry the failed read' --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST"
 AGAIN_NONE="$P.again={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
 expect "a history read that succeeds on the retry goes on to the README" \
   '"key":"track_points/project/route_history.readme"' --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST" \
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST" \
   --answer "$AGAIN_NONE"
 expect "a failed history read twice ends skipped, no route" \
   'its history could not be read after a retry' --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST" \
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" --answer "$UNSEARCHED_HIST" \
   --answer "$UNSEARCHED_AGAIN"
 never "a failed history read twice never reads the README or opens a ticket" \
   '"key":"track_points/project/route_history.readme"' 'its history could not be read after a retry' \
-  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" \
   --answer "$UNSEARCHED_HIST" --answer "$UNSEARCHED_AGAIN"
 expect "a failed README read ends skipped, no route" \
   'its README could not be read' --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_NONE" \
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" --answer "$HIST_NONE" \
   --answer "$UNREAD_README"
 never "a failed README read never reaches the issues check" \
   '"key":"track_points/project/route_history.tracker"' 'could not be read' \
-  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" \
   --answer "$HIST_NONE" --answer "$UNREAD_README"
 never "a history key of - never opens a ticket, it falls through to the README" \
   "\"key\":\"$CT.points\"" '"key":"track_points/project/route_history.readme"' \
-  --entry track_points --answer "$NOT_ASKED" --answer "$OWN_NONE" \
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" \
   --answer "$NOKEY_HIST"
 
 # key, or a key of -, never reaches jira, and a missing CONTRIBUTING (404) is
 # absent content, not a failed read.
 expect "a jira_linked token that is no key goes on to the project route" \
   '"key":"track_points/project.history"' --entry track_points \
-  --answer "$NOT_ASKED" \
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$T={\"jira_linked\":true,\"jira_key\":\"-\",\"known\":false}"
 never "a jira_linked key of - never reaches the Jira link" 'on the Jira ticket -' \
-  'track_points/project.history' --entry track_points --answer "$NOT_ASKED" \
+  'track_points/project.history' --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$T={\"jira_linked\":true,\"jira_key\":\"-\",\"known\":false}"
 expect "the own-key prompt excludes UTF-8 and HTTP-2 tokens" 'Exclude tokens such as UTF-8' \
-  --entry track_points --answer "$NOT_ASKED"
+  --entry track_points --answer "$NOT_ASKED" --answer "$NOT_DRAFT"
 expect "the history prompt excludes UTF-8 and HTTP-2 tokens" 'Exclude tokens such as UTF-8' \
   --entry track_points/project
 expect "a missing CONTRIBUTING (404) is absent content, not an error" \
@@ -590,7 +596,7 @@ expect "a missing CONTRIBUTING (404) is absent content, not an error" \
 README_PASS="$P/route_history.readme={\"read\":true,\"names_jira\":false,\"key\":\"GD\",\"known\":true}"
 expect "a README key named in passing goes to the GitHub issues check" \
   '"key":"track_points/project/route_history.tracker"' --entry track_points \
-  --answer "$NOT_ASKED" --answer "$OWN_NONE" --answer "$HIST_NONE" \
+  --answer "$NOT_ASKED" --answer "$NOT_DRAFT" --answer "$OWN_NONE" --answer "$HIST_NONE" \
   --answer "$README_PASS"
 expect "the README rule says a passing key is no" 'A key in passing' \
   --entry track_points/project --answer "$HIST_NONE"
@@ -785,22 +791,20 @@ never "a merge that did not finish never reaches the branch step" 'delete-merged
 # merge_after: a ready PR that waits for another change never merges. A
 # draft still gets marked ready, since only the merge waits.
 expect "a draft still gets marked ready" \
-  '"key":"merge_commit/make_ready.readied"' --entry merge_commit \
-  --answer merge_commit.draft=true --answer merge_commit.owner_must_know=false
+  '"key":"track_points/draft_gate/make_ready.readied"' --entry track_points/draft_gate \
+  --answer track_points/draft_gate.draft=true --answer track_points/draft_gate.owner_must_know=false \
+  --answer "$TRACK"
 never "a ready PR with a merge order never reaches the merge" \
   '"key":"merge_commit/merge/merge_checked.sync"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
-  --entry merge_commit --answer merge_commit.draft=false \
-  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=true
+  --entry merge_commit  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=true
 never "a merge order never reaches the merge on the main path" \
   '"key":"merge_commit/merge/merge_checked.sync"' '"key":"merge_commit/merge/wait_for_merge.noted"' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
-  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
-  --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=true
 expect "no merge order goes on to the merge" \
   '"key":"merge_commit/merge/merge_checked.sync"' --entry merge_commit \
-  --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 # The wait posts one note per head, then releases the claim.
 W=merge_commit/merge/wait_for_merge
@@ -819,9 +823,8 @@ expect "a wait whose claim is not released says so" 'could not be released' \
 expect "an own PR reaches the merge" \
   '"key":"merge_commit/merge/merge_checked.sync"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
   --answer author_gate.own_pr=true --answer main/prepare.stacked_on_parent=false \
-  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
-  --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 never "an own PR is never asked whether the user asked" \
   '"key":"author_gate.merge_asked"' '"key":"main/prepare.stacked_on_parent"' \
@@ -841,17 +844,15 @@ expect "a trusted author's PR in a personal repo reaches the merge" \
   --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
   --answer author_gate.trusted_author=true \
   --answer main/prepare.stacked_on_parent=false \
-  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
-  --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 expect "a PR by another author that the user asked to merge reaches the merge" \
   '"key":"merge_commit/merge/merge_checked.sync"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
   --answer author_gate.own_pr=false --answer author_gate.merge_asked=true \
   --answer main/prepare.stacked_on_parent=false \
-  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
-  --answer merge_commit.draft=false \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 # A skipped PR posts one skip note per head, then releases the claim.
 S=merge_commit/skip_other_author
@@ -891,24 +892,24 @@ else
 fi
 
 # Code freeze: a ready PR whose base branch is under a code freeze is held
-# before the merge. The check runs after the draft check and before the
+# before the merge. The check runs before the
 # merge order check. The hold posts one note, then releases the claim.
 CF_HOLD=merge_commit/hold_for_freeze
 expect "the freeze check reads the repo and base branch first" \
   '"key":"merge_commit.target"' --entry merge_commit \
-  --answer merge_commit.draft=false
+
 expect "the freeze check calls code-freeze for the base branch" \
   'merge_commit.freeze>@code-freeze/main.own' --entry merge_commit \
-  --answer merge_commit.draft=false --answer "$CF_TARGET"
+ --answer "$CF_TARGET"
 expect "a freeze in force holds the merge with its reason and end" \
   'Merge held: code freeze (' --entry merge_commit \
-  --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_ON"
+ --answer "$CF_TARGET" --answer "$CF_ON"
 never "a held merge never reaches the merge order check" \
   '"key":"merge_commit/merge/merge_checked.merge_after"' 'Merge held: code freeze (' --entry merge_commit \
-  --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_ON"
+ --answer "$CF_TARGET" --answer "$CF_ON"
 expect "a freeze not in force goes on to the merge order check" \
   '"key":"merge_commit/merge/merge_checked.merge_after"' --entry merge_commit \
-  --answer merge_commit.draft=false --answer "$CF_TARGET" --answer "$CF_OFF"
+ --answer "$CF_TARGET" --answer "$CF_OFF"
 expect "the hold note names the reason and the end, or no end known" \
   'until 2026-11-20T18:00:00Z). When until is' --entry $CF_HOLD \
   --input reason=release-freeze --input until=2026-11-20T18:00:00Z
@@ -1109,12 +1110,8 @@ expect "a closed PR ends with the typed word skipped" '"instruction":"skipped PR
   --entry main --answer 'main.pr_state={"state":"closed","error":"-"}'
 # The asked text starts after the ask prose, so its return line is checked.
 expect "a draft ask returns asked on its own line" '\nasked PR: mark it ready for review.' \
-  --entry merge_commit --answer "merge_commit.draft=true" --answer "merge_commit.owner_must_know=true" \
-  --answer merge_commit/ask_owner_ready.asked=true --answer merge_commit/ask_owner_ready.released=true
-expect "a draft ready mark ends with the typed word readied" '"instruction":"readied PR:' \
-  --entry merge_commit --answer "merge_commit.draft=true" --answer "merge_commit.owner_must_know=false" \
-  --answer merge_commit/make_ready.readied=true --answer merge_commit/make_ready.noted=true \
-  --answer merge_commit/make_ready.released=true
+  --entry track_points/draft_gate --answer "track_points/draft_gate.draft=true" --answer "track_points/draft_gate.owner_must_know=true" \
+  --answer track_points/draft_gate/ask_owner_ready.asked=true --answer track_points/draft_gate/ask_owner_ready.released=true
 expect "a refused merge ends with the typed word refused" '"instruction":"refused PR at ' \
   --entry $M --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$M.checked={\"sha\":\"$SHA\"}" \
   --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \

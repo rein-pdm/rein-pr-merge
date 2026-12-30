@@ -1,12 +1,10 @@
-import { askOwnerReady } from "./merge_commit/ask_owner_ready";
-import { makeReady } from "./merge_commit/make_ready";
 import { main } from "code-freeze";
 import { Freeze } from "./merge_commit/freeze.struct";
 import { holdForFreeze } from "./merge_commit/hold_for_freeze";
 import { mergeChecked } from "./merge_commit/merge/merge_checked";
 
 interface Input {
-  /** The link of the pull request that passed the author gate in main.rein. */
+  /** The link of the ready pull request, not a draft. */
   pr: string;
 }
 
@@ -18,33 +16,11 @@ interface Target {
 }
 
 /**
- * A draft never merges. A draft with an owner-level item waits for its
- * owner. A draft with none is marked ready for review, and the next run
- * merges it. A ready pull request is held while a code freeze covers its
- * base branch. Otherwise it goes on to the merge check.
+ * A draft never gets here: track_points/draft_gate.rein settles it first. A
+ * ready pull request is held while a code freeze covers its base branch.
+ * Otherwise it goes on to the merge check.
  */
 export default async function mergeCommit({ pr }: Input) {
-  /** Is the pull request still a draft? */
-  const draft: boolean = await request(`Answer yes if ${pr} is still a
-    draft: gh pr view ${pr} --json isDraft.`);
-
-  if (draft) {
-    /** Does the draft still have an owner-level item? */
-    const owner_must_know: boolean = await request(`Answer yes only if
-      ${pr} still has an owner-level item: a product decision still open,
-      a user-visible behavior the owner has not decided, or a known risk the
-      owner must accept. Owner level means product direction, cost,
-      security, a promise to customers, or a team-wide process. An item
-      already tracked in a ticket does not count. Answer no when the review
-      loop is done and no owner-level item is open.`);
-
-    if (owner_must_know) {
-      return askOwnerReady(pr=pr);
-    }
-
-    return makeReady(pr=pr);
-  }
-
   /** The repo and base branch that the merge would land on. */
   const target: Target = await request(`Read the repo and base branch of
     ${pr}: gh pr view ${pr} --json baseRefName,url. Answer repo: the owner/repo
