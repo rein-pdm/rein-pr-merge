@@ -1,0 +1,11 @@
+/**
+ * The answer of the code-freeze program for a base branch.
+ */
+export default interface Freeze {
+  /** Is a code freeze in force on the base branch now? */
+  frozen: boolean;
+  /** Why the freeze holds, in a few words, or none. */
+  reason: string;
+  /** When the freeze ends, as an ISO time, or none when not known. */
+  until: string;
+}

@@ -1,3 +1,4 @@
+import { releaseNote } from "../release_note";
 import { editPrText } from "../edit_pr_text";
 import { trackPoints } from "../track_points";
 
@@ -30,15 +31,15 @@ export default async function prepare({ pr }: Input) {
     count.`);
 
   if (stacked_on_parent) {
-    return `Do not merge ${pr} into the branch of its parent pull request.
-    Release your claim on ${pr}: post a comment, 🤖 Released by <your session
-    id or name>. skipped ${pr}: waits for the parent pull
+    return releaseNote(pr=pr,
+      text=`Do not merge ${pr} into the branch of its parent pull request.
+    skipped ${pr}: waits for the parent pull
     request, and name its link. The merge of the parent points ${pr} at the
     default branch. If the parent is merged already, point ${pr} at the
     default branch now, before you release, and say so: run
     \`scripts/retarget-pr.sh ${pr} <default branch>\`. It uses REST, since
     \`gh pr edit --base\` fails on Projects (classic). A later run of this
-    program then updates the branch, gets a fresh review, and merges.`;
+    program then updates the branch, gets a fresh review, and merges.`);
   }
 
   /** Does the title or body of the pull request need an edit? */

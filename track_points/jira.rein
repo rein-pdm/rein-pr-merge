@@ -1,3 +1,4 @@
+import { releaseNote } from "../release_note";
 import { mergeCommit } from "../merge_commit";
 
 interface Input {
@@ -26,10 +27,11 @@ export default async function jira({ pr, key }: Input) {
     or says that no review point is open. Start each post with 🤖.`);
 
   if (!tracked) {
-    return `Do not merge ${pr}. Release your claim on ${pr}: post a comment,
-    🤖 Released by <your session id or name>. skipped ${pr}: the
+    return releaseNote(pr=pr,
+      text=`Do not merge ${pr}.
+    skipped ${pr}: the
     open review points could not be tracked on its Jira ticket, so it did
-    not merge.`;
+    not merge.`);
   }
 
   return mergeCommit(pr=pr);

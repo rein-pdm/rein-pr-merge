@@ -11,14 +11,20 @@
 # Rule mode prints one line: none when the head is greater than the base, else
 # bump <X.Y.Z> with the base patch plus one. Versions must be plain X.Y.Z.
 # PR mode prints one JSON line {"result": ..., "reason": ...} or, when bumped,
-# {"result": "bumped", "sha": ..., "reason": "-"}:
+# {"result": "bumped" | "bumped_wait", "sha": ..., "reason": "-"}:
 #   none: the head has no package.json, or the rule says none.
 #   bumped: the version line of the bumped tree got the new version; sha is its commit.
 #     A commit based on the checked head changes only that version line and the README
 #     pin line. A merge-mode bump, with two parents, fails that check: merge-record.sh
 #     then names it unreviewed. merge-record.sh checks the files by content.
+#   bumped_wait: the same bump in a repo with CI; the new head must pass its checks
+#     before it merges: the caller waits for them with wait-bump.sh.
 #   blocked: the PR is not open, the head moved, the base moved, a read or the commit failed, or the
-#   base conflicts with the head; do not merge.
+#   base conflicts with the head; do not merge. Its reason ends with a run code
+#   (CLAUDE_CODE_SESSION_ID, else time-pid).
+# In a Claude Code cloud session (CLAUDE_CODE_REMOTE=true) the GitHub API takes no
+# git data writes, so git makes the same commit and pushes it (bump-commit-git.sh).
+# The PR reads there need a gh that answers over REST (rein-pr-handling installs one).
 # The base tip is read once and used for the whole run. The head moves only by a
 # PATCH without force, so a branch that moved is refused. Exits 2 on bad usage.
 # Known limit (not fixed): the base can move after its last check and before the
@@ -30,7 +36,12 @@ usage() {
   exit 2
 }
 ver_re='^[0-9]+\.[0-9]+\.[0-9]+$'
-say() { jq -cn --arg r "$1" --arg w "$2" '{result: $r, reason: $w}'; }
+run_code="${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
+say() {
+  local why="$2"
+  [[ "$1" != blocked ]] || why="$why (run $run_code)"
+  jq -cn --arg r "$1" --arg w "$why" '{result: $r, reason: $w}'
+}
 
 # Prints none or bump <X.Y.Z>; returns 1 when a version is not plain X.Y.Z.
 rule() {
@@ -63,6 +74,16 @@ tmpref=""
 trap 'rm -rf "$tmp"; [[ -z "$tmpref" ]] || gh api -X DELETE "repos/$owner/$repo/git/refs/heads/$tmpref" >/dev/null 2>&1' EXIT
 # Print a blocked answer, with the first line of the error, and stop.
 fail() { say blocked "$1: $(head -n1 "$tmp/err" 2>/dev/null)"; exit 0; }
+# The same for a git step of the cloud path: $1 what happened, $2 what to do.
+# git names the remote on its first line, so take the lines that name the cause.
+git_fail() {
+  local why
+  why="$({ grep -m1 '^ ! \[' "$tmp/err"; grep -m2 -E '^(remote|error|fatal):|^CONFLICT' "$tmp/err"; } | tr -s '[:space:]' ' ')"
+  [[ -n "$why" ]] || why="$(head -n1 "$tmp/err" 2>/dev/null)"
+  why="${why% }"
+  say blocked "$1, so nothing was merged. $2. git said: ${why# }"
+  exit 0
+}
 
 if ! pr="$(gh pr view "$url" --json state,baseRefName,headRefName,headRefOid,isCrossRepository 2>"$tmp/err")"; then
   fail "gh pr view failed"
@@ -115,11 +136,12 @@ if [[ "$decision" == none ]]; then
 fi
 new_ver="${decision#bump }"
 
-# A repo with CI keeps its merge as before: a bump commit would wait for its checks.
+# A repo with CI gets the bump commit too, and answers bumped_wait: the new head
+# must pass its checks before it merges.
 ci="$(bash "$(dirname "$0")/has-ci.sh" "$url" 2>"$tmp/err")"
 case "$ci" in
-  true) say none "-"; exit 0 ;;
-  false) ;;
+  true) bumped_word=bumped_wait ;;
+  false) bumped_word=bumped ;;
   *) fail "cannot tell whether the repo has CI" ;;
 esac
 
@@ -148,9 +170,22 @@ esac
 
 # x is the commit the bump starts from: the head, or the base tip with the merge.
 x="$sha"
+cloud=no
+[[ "${CLAUDE_CODE_REMOTE:-}" == true ]] && cloud=yes
+# mtree is the merged tree that git made: a cloud session with a diverged head.
+mtree=""
+if [[ "$cloud" == yes ]]; then
+  . "$(dirname "$0")/bump-commit-git.sh"
+  git_fetch_pair || git_fail "git could not fetch the branch and its base" "Check the network and the access to the repo, then run the merge again"
+fi
 if [[ "$merge" == yes ]]; then
   x="$base_tip"
-  if [[ "$(jq -r .status <<<"$cmp")" == diverged ]]; then
+  if [[ "$(jq -r .status <<<"$cmp")" == diverged && "$cloud" == yes ]]; then
+    x="$sha"
+    if ! mtree="$(git_merge_tree)"; then
+      git_fail "git could not merge the base into the branch" "Merge the base into the branch, fix any conflict, push, then run the merge again"
+    fi
+  elif [[ "$(jq -r .status <<<"$cmp")" == diverged ]]; then
     # The merge runs in a temp ref, so the head moves only at the bump commit.
     tmpref="bump-tmp/${url##*/}"
     gh api -X DELETE "repos/$owner/$repo/git/refs/heads/$tmpref" >/dev/null 2>&1
@@ -169,7 +204,12 @@ x_json="$head_json"
 if [[ "$x" != "$sha" ]]; then
   x_json="$(read_file "$x")" || fail "cannot read package.json at the merge"
 fi
-jq -r .content <<<"$x_json" | base64 -d >"$tmp/x.json" 2>"$tmp/err" || fail "cannot decode package.json"
+if [[ -n "$mtree" ]]; then
+  git_show "$mtree:package.json" >"$tmp/x.json" ||
+    git_fail "git could not read package.json of the merged branch" "Check that the branch keeps package.json, then run the merge again"
+else
+  jq -r .content <<<"$x_json" | base64 -d >"$tmp/x.json" 2>"$tmp/err" || fail "cannot decode package.json"
+fi
 cur_ver="$(jq -r .version "$tmp/x.json" 2>"$tmp/err")" || fail "package.json is not JSON"
 # Change only the first version line of the text, then check that the JSON now
 # reads the new version; the sed keeps every other byte.
@@ -190,8 +230,13 @@ fi
 pin=none
 if readme_json="$(gh api "repos/$owner/$repo/readme?ref=$x" 2>"$tmp/err")"; then
   rpath="$(jq -r .path <<<"$readme_json")"
-  jq -r .content <<<"$readme_json" | base64 -d >"$tmp/readme.md" 2>"$tmp/err" ||
-    fail "cannot decode the README"
+  if [[ -n "$mtree" ]]; then
+    git_show "$mtree:$rpath" >"$tmp/readme.md" ||
+      git_fail "git could not read the README of the merged branch" "Check that the branch keeps the README, then run the merge again"
+  else
+    jq -r .content <<<"$readme_json" | base64 -d >"$tmp/readme.md" 2>"$tmp/err" ||
+      fail "cannot decode the README"
+  fi
   pin="$(bash "$(dirname "$0")/readme-pin-version.sh" "$owner/$repo" "$new_ver" "$tmp/readme.md")" ||
     fail "cannot rewrite the README pin"
 elif ! grep -q 'HTTP 404' "$tmp/err"; then
@@ -207,24 +252,29 @@ if [[ "$merge" == yes ]]; then
   fi
 fi
 
+message="chore: bump version at merge ($new_ver)"
 # One commit on top of the checked head holds both files; with the merge it also
 # has the base tip as a second parent.
-base_tree="$(gh api "repos/$owner/$repo/git/commits/$x" --jq .tree.sha 2>"$tmp/err")" ||
-  fail "cannot read the tree to bump"
-if [[ "$pin" == changed ]]; then
-  tree_json="$(jq -n --arg base "$base_tree" --arg rp "$rpath" --rawfile pkg "$tmp/x.json" --rawfile rd "$tmp/readme.md" \
-    '{base_tree: $base, tree: [{path: "package.json", mode: "100644", type: "blob", content: $pkg}, {path: $rp, mode: "100644", type: "blob", content: $rd}]}')"
+if [[ "$cloud" == yes ]]; then
+  git_bump_commit || git_fail "git could not make the version bump commit" "Fix what git reports, then run the merge again"
 else
-  tree_json="$(jq -n --arg base "$base_tree" --rawfile pkg "$tmp/x.json" \
+  base_tree="$(gh api "repos/$owner/$repo/git/commits/$x" --jq .tree.sha 2>"$tmp/err")" ||
+    fail "cannot read the tree to bump"
+  if [[ "$pin" == changed ]]; then
+    tree_json="$(jq -n --arg base "$base_tree" --arg rp "$rpath" --rawfile pkg "$tmp/x.json" --rawfile rd "$tmp/readme.md" \
+    '{base_tree: $base, tree: [{path: "package.json", mode: "100644", type: "blob", content: $pkg}, {path: $rp, mode: "100644", type: "blob", content: $rd}]}')"
+  else
+    tree_json="$(jq -n --arg base "$base_tree" --rawfile pkg "$tmp/x.json" \
     '{base_tree: $base, tree: [{path: "package.json", mode: "100644", type: "blob", content: $pkg}]}')"
-fi
-if ! tree="$(gh api -X POST "repos/$owner/$repo/git/trees" --input - <<<"$tree_json" --jq .sha 2>"$tmp/err")" || [[ -z "$tree" ]]; then
-  fail "the bump tree failed"
-fi
-commit_json="$(jq -n --arg m "chore: bump version at merge ($new_ver)" --arg t "$tree" --arg p "$sha" --arg b "$base_tip" --arg merge "$merge" \
-  '{message: $m, tree: $t, parents: ([$p] + (if $merge == "yes" then [$b] else [] end))}')"
-if ! commit="$(gh api -X POST "repos/$owner/$repo/git/commits" --input - <<<"$commit_json" --jq .sha 2>"$tmp/err")" || [[ -z "$commit" ]]; then
-  fail "the bump commit failed"
+  fi
+  if ! tree="$(gh api -X POST "repos/$owner/$repo/git/trees" --input - <<<"$tree_json" --jq .sha 2>"$tmp/err")" || [[ -z "$tree" ]]; then
+    fail "the bump tree failed"
+  fi
+  commit_json="$(jq -n --arg m "$message" --arg t "$tree" --arg p "$sha" --arg b "$base_tip" --arg merge "$merge" \
+    '{message: $m, tree: $t, parents: ([$p] + (if $merge == "yes" then [$b] else [] end))}')"
+  if ! commit="$(gh api -X POST "repos/$owner/$repo/git/commits" --input - <<<"$commit_json" --jq .sha 2>"$tmp/err")" || [[ -z "$commit" ]]; then
+    fail "the bump commit failed"
+  fi
 fi
 # The PR is read again right before the PATCH: a PR that merged or a head that moved stays as it is.
 if ! now="$(gh pr view "$url" --json state,headRefOid 2>"$tmp/err")"; then
@@ -238,7 +288,9 @@ if [[ "$(jq -r .headRefOid <<<"$now")" != "$sha" ]]; then
   say blocked "head moved"
   exit 0
 fi
-if ! gh api -X PATCH "repos/$owner/$repo/git/refs/heads/$head_ref" -f sha="$commit" -F force=false >/dev/null 2>"$tmp/err"; then
+if [[ "$cloud" == yes ]]; then
+  git_push_head || git_fail "the branch did not take the bump commit" "Check that the branch did not move and that no rule or hook refuses the push, then run the merge again"
+elif ! gh api -X PATCH "repos/$owner/$repo/git/refs/heads/$head_ref" -f sha="$commit" -F force=false >/dev/null 2>"$tmp/err"; then
   fail "the branch did not take the bump commit"
 fi
 # The parents must be the checked head, then the base tip when the base came in.
@@ -249,4 +301,4 @@ if [[ "$parents" != "$want" ]]; then
   say blocked "the bump commit $commit has the wrong parents"
   exit 0
 fi
-jq -cn --arg s "$commit" '{result: "bumped", sha: $s, reason: "-"}'
+jq -cn --arg r "$bumped_word" --arg s "$commit" '{result: $r, sha: $s, reason: "-"}'

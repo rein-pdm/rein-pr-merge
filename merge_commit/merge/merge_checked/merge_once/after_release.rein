@@ -1,0 +1,63 @@
+import { afterMerge } from "after-merge";
+
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+  /** The outcome in release.struct.rein. Rein takes no struct as one input,
+   * so the words stand here too: rein check fails when that file has a word
+   * that this input lacks. A new word needs its own branch below. */
+  outcome: "released" | "due" | "skipped" | "failed";
+  /** The line of the release step: for due, the release pull request. */
+  line: string;
+}
+
+interface Centy {
+  /** The last line close-centy-issues.sh printed, verbatim. */
+  line: string;
+}
+
+interface Ended {
+  /** The return text of the after-merge steps, copied verbatim. */
+  result: string;
+}
+
+/**
+ * Do the after-merge steps, then send a due release on its way.
+ * Owner rule (2026-12-26): the program tells the agent to release, and the
+ * agent does not wait for the owner. The gates of pr-handling decide.
+ */
+export default async function afterRelease({ pr, outcome, line }: Input) {
+  /** Were the Centy issues that the pull request closes closed? */
+  const centy: Centy = await request(`Set \`P\` with \`P="$(readlink -f
+    ~/.config/rein/programs/npm/node_modules/pr-merge)"\`. Run \`bash
+    "$P/scripts/close-centy-issues.sh" ${pr}\`. Answer its last line. When
+    it starts with failed:, name that line in your final result.`);
+
+  if (outcome === "due") {
+    /** How did the after-merge steps end? This merge made no release yet. */
+    const ended: Ended = await afterMerge(pr=pr, release="skipped", line=line);
+
+    return `${ended.result}
+    This merge needs a release. The release pull request is the link in this
+    line: ${line}
+    Release it now, in this same session. First update its branch from its
+    base branch, and read its CHANGELOG.md. When a note stands under
+    ## [Unreleased], above the new version heading, move it under that
+    heading and push the change to that branch. Then run pr-handling on it
+    until it is merged: rein step --flow pr-handling --input pr=<that link>.
+    Its merge makes the version tag, and the tag publishes. Do not ask the
+    owner and do not wait for an approval: the owner decided this rule, and
+    the gates of pr-handling decide the merge. Stop only when a gate stops
+    it.`;
+  }
+
+  if (outcome === "released") {
+    return afterMerge(pr=pr, release="released", line=line);
+  }
+
+  if (outcome === "failed") {
+    return afterMerge(pr=pr, release="failed", line=line);
+  }
+
+  return afterMerge(pr=pr, release="skipped", line=line);
+}
