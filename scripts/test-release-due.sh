@@ -177,7 +177,9 @@ DUE="$F.release={\"outcome\":\"due\",\"line\":\"due: https://github.com/o/r/pull
 has "a due release step answers with its line" 'The release of PR is due' \
   "$(walk --answer "$F.release>$RP.done={\"outcome\":\"due\",\"line\":\"due: x\"}" | sed 's/the release/The release/')"
 has "a due release does the after-merge steps first" "$AR.ended>@after-merge/" "$(walk --answer "$DUE")"
-out=$(walk --answer "$DUE" --answer "$AR.ended={\"result\":\"done\"}")
+IMP='{"line":"-"}'
+out=$(walk --answer "$DUE" --answer "$AR.ended={\"result\":\"done\"}" \
+  --answer "$AR.improved>$AR/improve_program.run=$IMP" --answer "$AR.improved=$IMP")
 has "then the agent releases it now" 'line: due: https://github.com/o/r/pull/9 Release it now' "$out"
 has "with the notes that merged later" 'move it under that heading and push the change' "$out"
 has "with pr-handling" '--flow pr-handling' "$out"

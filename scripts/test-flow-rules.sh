@@ -692,12 +692,13 @@ expect "a gone branch is answered deleted, never run again" \
   --answer "$MERGED" --answer "$M.merge_after=false"
 # The after-merge steps run inside the installed after-merge program, so their
 # keys start with @after-merge/. The tests of those steps live in its repo.
-AM=@after-merge
-REC_FIRST="$AM/main.record>$AM/post_merge_record.check"
+MT=merge_commit/merge/merge_checked/merge_once/after_release/merge_then_improve
+AM="$MT.ended>@after-merge"
+REC_FIRST="$AM/main.record>@after-merge/post_merge_record.check"
 RECK="$REC_FIRST={\"state\":\"missing\",\"error\":\"-\"}"
 REC="$AM/main.record={\"posted\":true}"
 TK="$AM/main.ticket={\"moved\":false,\"status\":\"-\"}"
-WTR="$AM/main.worktree>$AM/remove_worktree.removed={\"line\":\"none\"}"
+WTR="$AM/main.worktree>@after-merge/remove_worktree.removed={\"line\":\"none\"}"
 WT="$AM/main.worktree={\"line\":\"none\"}"
 # Only a released outcome runs the pin step, so only its walk answers $PIN.
 expect "a released release step goes to the merge record check first" \
@@ -1054,8 +1055,21 @@ expect "a merged PR passes a failed release line to the copies text" \
 expect "a merged PR records the merge before the ticket" \
   "\"key\":\"$AM/main.record\"" $MG \
   --answer "$REL" --answer "$RET" --answer "$RECK"
-
-
+# program-improvement starts after after-merge returns, so after all its steps,
+# and its line is named in the merge result.
+IMP_RUN="$MT.improved>${MT%/*}/improve_program.run"
+ENDED="$MT.ended={\"result\":\"done\"}"
+expect "the program-improvement start is asked after the after-merge steps" \
+  "\"key\":\"$IMP_RUN\"" $MG --answer "$REL" --answer "$RET" --answer "$ENDED"
+never "the program-improvement start is not asked before after-merge ends" \
+  "\"key\":\"$IMP_RUN\"" "\"key\":\"$AM/main.record" $MG \
+  --answer "$REL" --answer "$RET" --answer "$RECK"
+for said in 'skipped: not a rein program' 'started: log /tmp/pi.1'; do
+  json="{\"line\":\"$(printf '%s' "$said" | sed 's/ /\\u0020/g')\"}"
+  expect "the merge result names: $said" "Program improvement: $said." \
+    $MG --answer "$REL" --answer "$RET" --answer "$ENDED" \
+    --answer "$IMP_RUN=$json" --answer "$MT.improved=$json"
+done
 
 # The merged state is read by pr-state.sh. An open PR goes to the author gate,
 # a closed PR is skipped, and an unreadable state merges nothing.

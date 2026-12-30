@@ -1,0 +1,37 @@
+import { afterMerge } from "after-merge";
+import { improveProgram } from "./improve_program";
+
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+  /** The release answer that after-merge takes. */
+  release: "released" | "skipped" | "failed";
+  /** The line of the release step. */
+  line: string;
+}
+
+interface Ended {
+  /** The return text of the after-merge steps, copied verbatim. */
+  result: string;
+}
+
+interface Improved {
+  /** The line the program-improvement script printed, or -. */
+  line: string;
+}
+
+/**
+ * Do the after-merge steps, then start program-improvement. It starts last,
+ * after the production promotion, so it never delays any of those steps. A
+ * failure never undoes the merge.
+ */
+export default async function mergeThenImprove({ pr, release, line }: Input) {
+  /** How did the after-merge steps end? */
+  const ended: Ended = await afterMerge(pr=pr, release=release, line=line);
+
+  /** What did the program-improvement start print? */
+  const improved: Improved = await improveProgram(pr=pr);
+
+  return `${ended.result}
+    Program improvement: ${improved.line}.`;
+}
