@@ -1,0 +1,45 @@
+import { mergeCommit } from "../merge_commit";
+import { jira } from "./jira";
+import { project } from "./project";
+
+interface Input {
+  /** The link of the ready pull request, not a draft. */
+  pr: string;
+  /** Did the owner say to merge without tracking the open points? */
+  merge_untracked: boolean;
+}
+
+interface Own {
+  /** Is the pull request linked to a Jira ticket: a Jira key, such as
+   * ABC-123, in its branch name, title, or body? */
+  jira_linked: boolean;
+  /** That Jira key, or -. */
+  jira_key: string;
+  /** Is jira_key a Jira ticket key, not -? An uppercase key of 2 to 10
+   * letters, a dash and digits counts, only as a ticket reference: a branch
+   * prefix, a title prefix such as ABC-123:, or a Jira URL. Exclude tokens
+   * such as UTF-8 or HTTP-2. */
+  known: boolean;
+}
+
+/**
+ * Pick the tracker of the open review points: the pull request's own Jira
+ * ticket, else the tracker of its repository. An owner order to merge
+ * without tracking goes straight to the merge.
+ */
+export default async function trackOpen({ pr, merge_untracked }: Input) {
+  if (merge_untracked) {
+    return mergeCommit(pr=pr);
+  }
+
+  /** Does the pull request itself carry a Jira key? */
+  const own: Own = await request(`Read the branch name, title and body of
+    ${pr}: jira_linked is yes only when a Jira key is in them. Fill known and
+    jira_key as their fields say.`);
+
+  if (own.jira_linked && own.known) {
+    return jira(pr=pr, key=own.jira_key);
+  }
+
+  return project(pr=pr);
+}
