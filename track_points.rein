@@ -1,26 +1,11 @@
 import { releaseNote } from "./release_note";
-import { mergeCommit } from "./merge_commit";
-import { jira } from "./track_points/jira";
-import { project } from "./track_points/project";
+import { draftGate } from "./track_points/draft_gate";
 import { ownerRead } from "./track_points/owner_read";
 import { pointsNotRead } from "./track_points/errors";
 
 interface Input {
   /** The link of the pull request to merge. */
   pr: string;
-}
-
-interface Own {
-  /** Is the pull request linked to a Jira ticket: a Jira key, such as
-   * ABC-123, in its branch name, title, or body? */
-  jira_linked: boolean;
-  /** That Jira key, or -. */
-  jira_key: string;
-  /** Is jira_key a Jira ticket key, not -? An uppercase key of 2 to 10
-   * letters, a dash and digits counts, only as a ticket reference: a branch
-   * prefix, a title prefix such as ABC-123:, or a Jira URL. Exclude tokens
-   * such as UTF-8 or HTTP-2. */
-  known: boolean;
 }
 
 interface Owner {
@@ -49,13 +34,14 @@ interface Owner {
 }
 
 /**
- * Track each open review point in the pull request's own tracker, then
- * merge. A pull request with its own Jira key uses that Jira ticket. Any
- * other pull request takes its tracker from its repository: a Jira project,
- * GitHub issues, or none. The owner is never asked where to track the points.
- * The trackers take only points that are not critical, so an open critical
- * point stops the merge here, before any tracker branch. A Critical point
- * capped by the review loop is already in its follow-up issue.
+ * Settle a draft, track each open review point in the pull request's own
+ * tracker, then merge. A pull request with its own Jira key uses that Jira
+ * ticket. Any other pull request takes its tracker from its repository: a Jira
+ * project, GitHub issues, or none. The owner is never asked where to track the
+ * points. The trackers take only points that are not critical, so an open
+ * critical point stops the merge here, before the draft check and any tracker
+ * branch. A Critical point capped by the review loop is already in its
+ * follow-up issue.
  */
 export default async function trackPoints({ pr }: Input) {
   /** The owner's comments on the pull request, any draft ask, and any open
@@ -76,24 +62,11 @@ export default async function trackPoints({ pr }: Input) {
     Then run pr-merge again on ${pr}.`);
   }
 
-  if (owner.merge_untracked) {
-    return mergeCommit(pr=pr);
-  }
-
-  if (owner.ready_asked) {
+  if (owner.ready_asked && !owner.merge_untracked) {
     return releaseNote(pr=pr,
       text=`skipped ${pr}: the owner was asked to mark it ready.
     Post no tracker comment.`);
   }
 
-  /** Does the pull request itself carry a Jira key? */
-  const own: Own = await request(`Read the branch name, title and body of
-    ${pr}: jira_linked is yes only when a Jira key is in them. Fill known and
-    jira_key as their fields say.`);
-
-  if (own.jira_linked && own.known) {
-    return jira(pr=pr, key=own.jira_key);
-  }
-
-  return project(pr=pr);
+  return draftGate(pr=pr, merge_untracked=owner.merge_untracked);
 }
