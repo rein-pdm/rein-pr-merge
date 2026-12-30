@@ -679,36 +679,42 @@ if [[ "$tag_exists" == yes ]]; then
     failed "read tag $tag commit: $(tr '\n' ' ' <"$errs")"
     exit 1
   fi
-  if [[ "$tag_sha" == "$sha" ]]; then
-    tagged_before=yes
-  else
-    if [[ "$kind" == rein ]]; then
-      # A rein program has no CHANGELOG check: compare its package.json version
-      # with the parent of the merge commit, as the rust path does with Cargo.toml.
-      if ! parent="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha \
-        2>"$errs")"; then
-        failed "read parent of $sha: $(tr '\n' ' ' <"$errs")"
-        exit 1
-      fi
-      if base_pkg="$(gh api "repos/$repo/contents/package.json?ref=$parent" \
-        --jq .content 2>"$errs")"; then
-        base_version="$(printf '%s' "$base_pkg" | base64 -d | node -e '
-          const p = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          console.log(p.version || "");
-        ')"
-      elif grep -q 'HTTP 404' "$errs"; then
-        base_version=""
-      else
-        failed "read base package.json: $(tr '\n' ' ' <"$errs")"
-        exit 1
-      fi
-      if [[ "$base_version" == "$version" ]]; then
-        echo "warning: merged change is unreleased; version $version not bumped"
-      fi
-    fi
-    echo "skipped: tag $tag exists"
-    exit 0
+  [[ "$tag_sha" != "$sha" ]] || tagged_before=yes
+fi
+
+# A rein program has no CHANGELOG check: compare its package.json version with
+# the commit before this merge, as the rust path does with Cargo.toml. An unbumped
+# PR never tags: the default branch may hold part of a split stack, untagged.
+if [[ "$kind" == rein && -z "$tagged_before" ]]; then
+  if [[ -z "$stack_base" ]] &&
+    ! stack_base="$(gh api "repos/$repo/commits/$sha" --jq .parents[0].sha \
+      2>"$errs")"; then
+    failed "read parent of $sha: $(tr '\n' ' ' <"$errs")"
+    exit 1
   fi
+  if base_pkg="$(gh api "repos/$repo/contents/package.json?ref=$stack_base" \
+    --jq .content 2>"$errs")"; then
+    base_version="$(printf '%s' "$base_pkg" | base64 -d | node -e '
+      const p = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      console.log(p.version || "");
+    ')"
+  elif grep -q 'HTTP 404' "$errs"; then
+    base_version=""
+  else
+    failed "read base package.json: $(tr '\n' ' ' <"$errs")"
+    exit 1
+  fi
+  if [[ "$base_version" == "$version" ]]; then
+    echo "warning: merged change is unreleased; version $version not bumped"
+    if [[ -z "$tag_exists" ]]; then
+      echo "skipped: version $version not bumped"
+      exit 0
+    fi
+  fi
+fi
+if [[ "$tag_exists" == yes && -z "$tagged_before" ]]; then
+  echo "skipped: tag $tag exists"
+  exit 0
 fi
 
 # A Rein program's installed callers must pass rein check on the new version before

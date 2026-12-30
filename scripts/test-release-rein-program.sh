@@ -28,6 +28,8 @@ case "$*" in
   *"/commits/2222222222222222222222222222222222222222 --jq .parents[0].sha") echo 3333333333333333333333333333333333333333 ;;
   *"/contents/Cargo.toml?ref=3333333333333333333333333333333333333333"*)
     printf '%s' "$FAKE_START_CARGO" | base64 ;;
+  *"/contents/package.json?ref=3333333333333333333333333333333333333333"*)
+    printf '%s' "$FAKE_START_PKG" | base64 ;;
   *"/contents/CHANGELOG.md?ref=3333333333333333333333333333333333333333"*)
     printf '%s' "$FAKE_START_LOG" | base64 ;;
   *" --jq .base.ref") echo "$FAKE_BASE" ;;
@@ -279,6 +281,7 @@ check() {
   out=$(env -u XDG_CONFIG_HOME PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
     RELEASE_REREAD_SECONDS=0 \
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
+    FAKE_BASE_PKG="$OLD_REIN_PKG" FAKE_START_PKG="$OLD_REIN_PKG" \
     FAKE_BASE=main FAKE_DEFAULT=main \
     FAKE_CARGO=missing FAKE_BASE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
     FAKE_LOG=missing FAKE_BASE_LOG=missing FAKE_TAG_NAMES= FAKE_CI_BODY= \
@@ -378,6 +381,12 @@ no_write "a deferred part makes no tag and no install"
 check "the last part of a split stack releases" 'released: v0.15.0' 0 "$PR" \
   FAKE_COMMENTS='🤖 Split: part 2 of 2 of https://github.com/o/r/pull/3\n'
 check "a PR with no split comment is not deferred" 'released: v0.15.0' 0 "$PR"
+check "an unbumped PR between the parts does not tag the partial stack" \
+  'skipped: version 0.15.0 not bumped' 0 "$PR" FAKE_BASE_PKG="$REIN_PKG"
+no_write "an unbumped PR makes no tag and no install"
+check "the last part tags the version that part 1 bumped" 'released: v0.15.0' 0 "$PR" \
+  FAKE_BASE_PKG="$REIN_PKG" \
+  FAKE_COMMENTS='🤖 Split: part 2 of 2. Parts in order: https://github.com/o/r/pull/3 https://github.com/o/r/pull/7\n'
 check "a stacked PR merged into its parent is skipped" \
   'skipped: not merged into main' 0 "$PR" FAKE_BASE=feat/parent
 no_write "a stacked PR merged into its parent makes no tag and no install"
@@ -964,6 +973,7 @@ for variant in missing failing; do
   : >"$tmp/log"
   out=$(env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_MERGED=true \
     FAKE_SHA="$SHA" FAKE_PKG="$REIN_PKG" FAKE_TAG=absent FAKE_CREATE=ok \
+    FAKE_BASE_PKG="$OLD_REIN_PKG" FAKE_START_PKG="$OLD_REIN_PKG" \
     FAKE_BASE=main FAKE_DEFAULT=main \
     FAKE_CARGO=missing FAKE_BASE_CARGO=missing FAKE_WORKFLOWS=missing FAKE_WORKFLOW_BODY= \
     FAKE_LOG=missing FAKE_BASE_LOG=missing FAKE_TAG_NAMES= FAKE_CI_BODY= \
