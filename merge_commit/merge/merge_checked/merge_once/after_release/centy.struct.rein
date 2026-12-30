@@ -1,0 +1,12 @@
+/**
+ * The answer of the Centy close step after a merge. The one home of its
+ * outcomes.
+ */
+export default interface Centy {
+  /** The first word of the last line close-centy-issues.sh printed: none,
+   * closed, skipped (`skipped:`) or failed (`failed:`, also for a script
+   * that printed no line). */
+  outcome: "none" | "closed" | "skipped" | "failed";
+  /** That last line, verbatim, or - when it printed nothing. */
+  line: string;
+}

@@ -13,10 +13,23 @@ case "$*" in
   "issue list "*) [ -z "$FAIL_LIST" ] || { echo "HTTP 500" >&2; exit 1; }; cat "$FAKE_DIR/issues.json" ;;
   "api user"*) [ -z "$FAIL_USER" ] || { echo "HTTP 500" >&2; exit 1; }; echo me ;;
   "api --paginate "*) [ -z "$FAIL_COMMENTS" ] || { echo "HTTP 500" >&2; exit 1; }; cat "$FAKE_DIR/comments.json" ;;
+  "api repos/o/.centy"|"api repos/owner/.centy") echo "gh: Not Found (HTTP ${CENTY_HTTP:-404})" >&2; exit 1 ;;
   *) echo "unexpected call: $*" >&2; exit 1 ;;
 esac
 STUB
 chmod +x "$tmp/bin/gh"
+# A fake issue-creation: the org keeps its issues in Centy when FAKE_CENTY is set.
+mkdir -p "$tmp/ic/scripts"
+cat >"$tmp/ic/scripts/issue.sh" <<'STUB'
+#!/bin/sh
+case "$1" in
+  centy) [ -n "$FAKE_CENTY" ] ;;
+  list) [ -z "$FAIL_CENTY_LIST" ] || { echo "boom" >&2; exit 1; }; cat "$FAKE_DIR/centy.json" ;;
+  *) exit 2 ;;
+esac
+STUB
+REIN_ISSUE_CREATION="$tmp/ic"
+export REIN_ISSUE_CREATION
 
 PR=https://github.com/o/r/pull/12
 # find_issue <pr-ref>: run follow-up-issue.sh with the stub gh. Sets out and code.
@@ -36,6 +49,22 @@ check() {
     echo "FAIL $1: want '$2' exit $3, got '$out' exit $code"; fail=1
   fi
 }
+
+# A Centy org: the follow-up issue is found in Centy, not GitHub.
+printf '%s\n' '[{"url":"https://github.com/o/.centy/issues/4","title":"Review follow-ups for #12","body":""}]' >"$tmp/centy.json"
+printf '%s\n' '[]' >"$tmp/issues.json"
+out=$(PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAKE_CENTY=1 bash scripts/follow-up-issue.sh "$PR" 2>/dev/null)
+code=$?
+check "a Centy org finds its follow-up issue in Centy" "existing https://github.com/o/.centy/issues/4" 0
+
+out=$(PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" CENTY_HTTP=500 bash scripts/follow-up-issue.sh "$PR" 2>/dev/null)
+code=$?
+check "a failed Centy check exits 1, it does not read GitHub" "" 1
+
+out=$(PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp" FAKE_CENTY=1 FAIL_CENTY_LIST=1 CLAUDE_CODE_SESSION_ID=rc \
+  bash scripts/follow-up-issue.sh "$PR" 2>&1)
+code=$?
+check "a failed Centy list says so" "follow-up-issue: cannot list Centy issues of o/r: boom Run code: rc" 1
 
 # By title: the issue for #12 has the exact title, under a body with no source.
 cat >"$tmp/issues.json" <<'JSON'

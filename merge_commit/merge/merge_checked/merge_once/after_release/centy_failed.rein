@@ -1,0 +1,32 @@
+import { releaseEnd } from "./release_end";
+import { waitFailed } from "../../../../../errors";
+
+interface Input {
+  /** The link of the merged pull request. */
+  pr: string;
+  /** The outcome in release.struct.rein. Rein takes no struct as one input,
+   * so the words stand here too: rein check fails when that file has a word
+   * that this input lacks. A new word needs its own branch below. */
+  outcome: "released" | "due" | "skipped" | "failed"
+    | "deferred";
+  /** The line of the release step: for due, the release pull request. */
+  line: string;
+  /** The last line of the Centy close step. */
+  detail: string;
+}
+
+interface Ended {
+  /** The return text of the after-merge steps, copied verbatim. */
+  result: string;
+}
+
+/** End the run when a Centy issue of the merged pull request stayed open. */
+export default async function centyFailed({
+  pr, outcome, line, detail
+}: Input) {
+  /** How did the release and after-merge steps end? */
+  const ended: Ended = await releaseEnd(pr=pr, outcome=outcome, line=line);
+
+  return waitFailed(failure="centy_close", detail=detail, pr=pr, sha=`none`,
+    result=ended.result);
+}

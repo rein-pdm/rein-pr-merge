@@ -13,9 +13,10 @@ OWN_NONE="$T={\"jira_linked\":false,\"jira_key\":\"-\",\"known\":false}"
 OWN_JIRA="$T={\"jira_linked\":true,\"jira_key\":\"PR-1\",\"known\":true}"
 HIST_NONE="track_points/project.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
 README_NONE="track_points/project/route_history.readme={\"read\":true,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
-ISSUES_ON="track_points/project/route_history.tracker={\"github_issues\":true,\"checked\":true}"
-NO_ISSUES="track_points/project/route_history.tracker={\"github_issues\":false,\"checked\":true}"
-UNREADABLE="track_points/project/route_history.tracker={\"github_issues\":false,\"checked\":false}"
+ISSUES_ON="track_points/project/route_history.tracker={\"github_issues\":true,\"centy\":false,\"checked\":true}"
+NO_ISSUES="track_points/project/route_history.tracker={\"github_issues\":false,\"centy\":false,\"checked\":true}"
+UNREADABLE="track_points/project/route_history.tracker={\"github_issues\":false,\"centy\":false,\"checked\":false}"
+IN_CENTY="track_points/project/route_history.tracker={\"github_issues\":false,\"centy\":true,\"checked\":true}"
 GI=track_points/project/github_issue
 GI_CHECK="$GI.check={\"read\":true,\"open\":true}"
 GI_POINTS="$GI.points={\"place\":\"owner/repo\",\"body\":\"- L1 a.ts:1 link\"}"
@@ -291,6 +292,11 @@ expect "an unreadable GitHub issues setting ends skipped" \
   'GitHub issues setting' --entry track_points --answer "$(owner false false)" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" \
   --answer "$UNREADABLE"
+expect "a Centy org with GitHub issues off takes the issue route" \
+  '"key":"track_points/project/github_issue' --entry track_points \
+  --answer "$(owner false false)" --answer "$NOT_DRAFT" \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" \
+  --answer "$IN_CENTY"
 expect "open points not listed end skipped" 'could not be listed' \
   --entry $NT --answer "$NT_OPEN" \
   --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" --answer $NT/list_points.listed=false
@@ -699,6 +705,9 @@ expect "a gone branch is answered deleted, never run again" \
 # The after-merge steps run inside the installed after-merge program, so their
 # keys start with @after-merge/. The tests of those steps live in its repo.
 AM=@after-merge
+# The Centy close answers before the after-merge steps: nothing to close.
+CY_KEY="$MO/after_release.centy"
+CY="$CY_KEY={\"outcome\":\"none\",\"line\":\"none\"}"
 REC_FIRST="$AM/main.record>$AM/post_merge_record.check"
 RECK="$REC_FIRST={\"state\":\"missing\",\"error\":\"-\"}"
 REC="$AM/main.record={\"posted\":true}"
@@ -710,28 +719,28 @@ expect "a released release step goes to the merge record check first" \
   "\"key\":\"$REC_FIRST\"" --entry $M --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
   --answer "$MO.release>$MO/release_program.done={\"outcome\":\"released\",\"line\":\"-\"}" \
-  --answer "$PIN" --answer "$VER" --answer "$CARGO" --answer "$MO.release={\"outcome\":\"released\",\"line\":\"-\"}"
+  --answer "$PIN" --answer "$VER" --answer "$CARGO" --answer "$MO.release={\"outcome\":\"released\",\"line\":\"-\"}" --answer "$CY"
 for rel in skipped failed; do
   expect "a $rel release step goes to the merge record check first" \
     "\"key\":\"$REC_FIRST\"" --entry $M --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
-    --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}"
+    --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}" --answer "$CY"
 done
 expect "a released outcome makes the new release in the after-merge copies" \
   'merged, with a new release' --entry $M --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
-  --answer "$RL_DONE" --answer "$PIN" --answer "$VER" --answer "$CARGO" --answer "$RL" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RL_DONE" --answer "$PIN" --answer "$VER" --answer "$CARGO" --answer "$RL" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CY"
 expect "a released program is already installed by the release step" \
   'already installed this release' --entry $M --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
-  --answer "$RL_DONE" --answer "$PIN" --answer "$VER" --answer "$CARGO" --answer "$RL" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RL_DONE" --answer "$PIN" --answer "$VER" --answer "$CARGO" --answer "$RL" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CY"
 for rel in skipped failed; do
   expect "a $rel release changes no installed tool" \
     'Change no installed' --entry $M --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
-    --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+    --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CY"
 done
 # The pin step runs after a released release only. Its script and tag are named.
 expect "a released release runs the pin step" \
@@ -766,7 +775,7 @@ for rel in skipped failed; do
     --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
     --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
     --answer "$MO.release>$MO/release_program.done={\"outcome\":\"$rel\",\"line\":\"-\"}" \
-    --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}"
+    --answer "$MO.release={\"outcome\":\"$rel\",\"line\":\"-\"}" --answer "$CY"
 done
 
 # The release step tells the run to restart after its own install.
@@ -783,7 +792,7 @@ expect "the merge step passes the release line to the copies text" \
   --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MERGED" --answer "$M.merge_after=false" --answer "$BR" \
   --answer "$MO.release>$MO/release_program.done={\"outcome\":\"skipped\",\"line\":\"$LINE_SKIP\"}" \
-  --answer "$MO.release={\"outcome\":\"skipped\",\"line\":\"$LINE_SKIP\"}" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$MO.release={\"outcome\":\"skipped\",\"line\":\"$LINE_SKIP\"}" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CY"
 never "a merge that did not finish never reaches the branch step" 'delete-merged-branch.sh' 'merge failed:' \
   --entry $M --answer "$SYNC_OK" --answer "$BUMP_NONE" --answer "$M.checked={\"sha\":\"$SHA\"}" --answer merge_commit/merge/merge_checked/merge_once.refused_before=false \
   --answer "$MO.result={\"merged\":false,\"reason\":\"head moved\",\"refused\":false,\"evidence\":\"-\"}" --answer "$M.merge_after=false"
@@ -1037,24 +1046,24 @@ expect "the finish_merged pin step names the pin script" \
   '$P/scripts/pin-readme.sh' $MG --answer "$REL_OK"
 expect "a released merged PR reaches the after-merge record check after the pin" \
   "\"key\":\"$REC_FIRST\"" $MG --answer "$REL_OK" \
-  --answer "$FPIN_OK" --answer "$FVER_OK" --answer "$FCARGO" --answer "$RET_OK"
+  --answer "$FPIN_OK" --answer "$FVER_OK" --answer "$FCARGO" --answer "$RET_OK" --answer "$CY"
 expect "a released merged PR is made with a new release" \
   'merged, with a new release' $MG --answer "$REL_OK" --answer "$FPIN_OK" --answer "$FVER_OK" --answer "$FCARGO" --answer "$RET_OK" \
-  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CY"
 expect "a skipped release changes no installed tool" \
   'Change no installed' $MG --answer "$REL" --answer "$RET" --answer "$RECK" \
-  --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CY"
 expect "a failed release changes no installed tool" \
   'Change no installed' $MG --answer "$REL_F" --answer "$RET_F" \
-  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CY"
 expect "a merged PR passes a failed release line to the copies text" \
   'even when it asks to install: [failed: install exit 2]' $MG \
   --answer "$FREL={\"outcome\":\"failed\",\"line\":\"failed: install exit 2\"}" \
   --answer "$F.release={\"outcome\":\"failed\",\"line\":\"failed: install exit 2\"}" \
-  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT"
+  --answer "$RECK" --answer "$REC" --answer "$TK" --answer "$WTR" --answer "$WT" --answer "$CY"
 expect "a merged PR records the merge before the ticket" \
   "\"key\":\"$AM/main.record\"" $MG \
-  --answer "$REL" --answer "$RET" --answer "$RECK"
+  --answer "$REL" --answer "$RET" --answer "$RECK" --answer "$CY"
 
 
 
