@@ -21,6 +21,11 @@ export default function deleteBranch({ pr }: Input) {
     Answer outcome with the first word of the last line the script prints:
     deleted, skipped or failed. A skipped line that names a stacked child means
     the child needs a pr-split restack before it merges. That is not a fault.
+    Do that restack now, for each line "restack: #<N> needs pr-split": run
+    claim.sh status of pr-claim on pull request <N>. When it prints
+    other-active, leave that child to its holder. Otherwise run the rein
+    program pr-split with pr=<the link of pull request N> and phase=retarget,
+    and do each step it gives. A restack that fails does not change outcome.
     A branch that is already gone prints
     deleted: already gone. Answer deleted for it, and do not run it again.
     Answer key \`merge_commit/merge/merge_checked/merge_once.branch\`, one JSON

@@ -4,8 +4,8 @@
 # <sha> is the head commit that passed its CI checks. The merge is pinned
 # to it, so GitHub refuses the merge if the head moved. A CI repo must also
 # have all its checks passing (gh pr checks). The branch is kept: after the
-# merge, scripts/delete-merged-branch.sh points child PRs at the default branch
-# and deletes it.
+# merge, scripts/delete-merged-branch.sh keeps a branch that has open child PRs
+# and deletes any other branch.
 # A squash merge takes its subject and body from scripts/squash-message.sh. A
 # squash or --merge commit ends with the merger identity (scripts/merger-identity.sh).
 # Prints merged on success. Any refusal or error prints refused and exits 1.
