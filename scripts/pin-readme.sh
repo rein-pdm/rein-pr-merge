@@ -11,7 +11,10 @@
 # reset from the default branch, then pinned.
 # An open pin PR for an older tag that cannot take the pin in place (its merge or
 # its commit fails, e.g. a conflict) is superseded: a new pin PR opens, then the
-# old PR gets a comment that names it and is closed.
+# old PR gets a comment that names it and is closed. When several pin PRs are
+# open (an earlier supersede failed), the newest by branch tag is the one used and
+# each older one is superseded by the PR the run ends on, so a failed close is
+# retried on the next run.
 # Usage: pin-readme.sh <pr-url | owner/repo#N> <tag>
 # Prints one result line and exits 0. Its first word is opened, updated, skipped
 # or failed:
@@ -19,7 +22,7 @@
 #   skipped: not a rein program | skipped: no pin | skipped: pin already <tag>
 #   skipped: pin PR open <url> | skipped: pin PR closed <url> |
 #     skipped: pin PR merged <url>
-#   failed: close stale pin PR <url>: <reason> | failed: <reason>
+#   failed: close stale pin PR <url>: <reason> (new pin PR <url>) | failed: <reason>
 # (The close failure follows the new PR, which stays open; no second PR opens.)
 # A usage error prints usage and exits 2. A failed README commit deletes the
 # branch this run made. A failed PR open leaves its branch: the next run commits
@@ -222,24 +225,30 @@ put_branch_pin() {
 # Exits 0 when tag $1 is strictly newer than tag $2 (vX.Y.Z), else 1.
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
 
-# Comments on the stale pin PR $stale_url that the new pin PR $1 supersedes, then
-# closes it. Only a PR still open is commented and closed. Exits 0 after a failed line.
+# Comments on the stale pin PR $2 that the new pin PR $1 supersedes, then closes
+# it. Only a PR still open is commented and closed. Exits 0 after a failed line.
 supersede() {
-  local number="${stale_url##*/}" state
+  local stale="$2" number="${2##*/}" state
   if ! state="$(gh api "repos/$repo/pulls/$number" --jq .state 2>"$errs")"; then
-    echo "failed: read stale pin PR $stale_url: $(head -n 1 "$errs")"
+    echo "failed: read stale pin PR $stale: $(tr '\n' ' ' <"$errs")(new pin PR $1)"
     exit 0
   fi
   [[ "$state" == open ]] || return 0
   if ! gh api -X POST "repos/$repo/issues/$number/comments" \
     -f "body=🤖 Superseded by $1." >/dev/null 2>"$errs"; then
-    echo "failed: comment on stale pin PR $stale_url: $(head -n 1 "$errs")"
+    echo "failed: comment on stale pin PR $stale: $(tr '\n' ' ' <"$errs")(new pin PR $1)"
     exit 0
   fi
-  if ! gh pr close "$stale_url" >/dev/null 2>"$errs"; then
-    echo "failed: close stale pin PR $stale_url: $(head -n 1 "$errs")"
+  if ! gh pr close "$stale" >/dev/null 2>"$errs"; then
+    echo "failed: close stale pin PR $stale: $(tr '\n' ' ' <"$errs")(new pin PR $1)"
     exit 0
   fi
+}
+
+# Supersedes each older open pin PR in $older by the pin PR $1.
+supersede_older() {
+  local url
+  for url in $older; do supersede "$1" "$url"; done
 }
 
 # An open pin PR takes the pin when $tag is newer than its branch pin: its branch
@@ -249,10 +258,18 @@ open_line="$(gh api --paginate "repos/$repo/pulls?state=open" --jq '.[]
     and (.head.ref | startswith("docs/pin-")))
   | [.head.ref, .html_url] | @tsv' 2>"$errs")" ||
   { echo "failed: read open PRs: $(tr '\n' ' ' <"$errs")"; exit 0; }
+older=""
 if [[ -n "$open_line" ]]; then
+  # The newest branch tag is used; the older open pin PRs are left by a failed
+  # supersede and are closed in favor of the PR this run ends on.
+  # ponytail: orders by branch name, not the branch pin; an in-place update keeps
+  # its first name, but it is always older than the PR that superseded it.
+  open_line="$(sort -rV <<<"$open_line")"
   IFS=$'\t' read -r branch open_url <<<"$(sed -n 1p <<<"$open_line")"
+  older="$(sed 1d <<<"$open_line" | cut -f 2)"
   read_branch_pin
   if ! newer "$tag" "$branch_old"; then
+    supersede_older "$open_url"
     echo "skipped: pin PR open $open_url"
     exit 0
   fi
@@ -268,6 +285,7 @@ if [[ -n "$open_line" ]]; then
       gh api -X PATCH "repos/$repo/pulls/$number" -f "title=docs(readme): pin the install to $tag" \
         -f "body=${pr_body//"$old_tag"/$tag}" >/dev/null 2>"$errs" ||
       { echo "failed: retitle $open_url: $(tr '\n' ' ' <"$errs")"; exit 0; }
+    supersede_older "$open_url"
     echo "updated $open_url"
     exit 0
   fi
@@ -340,5 +358,6 @@ if ! pr_url="$(gh api -X POST "repos/$repo/pulls" --input "$tmp/pr.json" \
   echo "failed: open PR: $(tr '\n' ' ' <"$errs")"
   exit 0
 fi
-if [[ -n "$stale_url" ]]; then supersede "$pr_url"; fi
+if [[ -n "$stale_url" ]]; then supersede "$pr_url" "$stale_url"; fi
+supersede_older "$pr_url"
 echo "opened $pr_url"
