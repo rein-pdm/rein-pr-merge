@@ -7,7 +7,7 @@
 # redacted: machine names are private, and a commit keeps them forever.
 # Reads PR_MERGE_AGENT, PR_MERGE_MODEL and PR_MERGE_SESSION (else CLAUDE_SESSION_ID).
 # A value that is missing or fails the check prints unverified. The merge goes on.
-# A non-empty PR_MERGE_* variable wins over the argument that merge-record.sh gives.
+# A non-empty PR_MERGE_* variable wins over the argument the caller gives.
 set -uo pipefail
 
 # The check: 1 to 80 characters of letters, digits and ._:/() -. A ": " (a second
@@ -29,7 +29,10 @@ field Session "${PR_MERGE_SESSION:-${CLAUDE_SESSION_ID:-}}"
 field OS "$(uname -sr 2>/dev/null || true)"
 host="$(hostname 2>/dev/null || true)"
 if [[ -n "${1:-}" ]]; then
-  vis="$(gh repo view "$1" --json visibility --jq .visibility 2>/dev/null || true)"
+  if ! vis="$(gh repo view "$1" --json visibility --jq .visibility 2>&1)"; then
+    echo "merger-identity: gh repo view $1 failed, host redacted: $vis" >&2
+    vis=
+  fi
   [[ $vis == PRIVATE || $vis == INTERNAL ]] || host=redacted
 fi
 field Host "$host"

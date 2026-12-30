@@ -211,6 +211,15 @@ if grep -qx 'Co-Authored-By: Ann <ann@example.com>' "$tmp/body" &&
 else
   echo "FAIL the squash Co-Authored-By line is lost or not a trailer: $(cat "$tmp/trailers")"; fail=1
 fi
+run none $ID VISIBILITY=PUBLIC
+check "a squash merge into a public repo merges" merged 1
+{ cat "$tmp/subject"; echo; cat "$tmp/body" 2>/dev/null; } >"$tmp/public"
+git interpret-trailers --parse "$tmp/public" >"$tmp/public-trailers"
+if grep -qx 'Merged-By-Host: redacted' "$tmp/public-trailers" && ! grep -q 'Merged-By-Host: test' "$tmp/public-trailers"; then
+  echo "ok   a public repo redacts the Host trailer on a merge"
+else
+  echo "FAIL a public repo Host trailer: $(cat "$tmp/public-trailers")"; fail=1
+fi
 # Merge commit: the subject is the title and number, the body the identity only.
 method=--merge
 run none $ID TITLE='feat: y'

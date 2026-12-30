@@ -105,7 +105,8 @@ out=$(identr VIS_MODE=PUBLIC)
 has "a public repo redacts the host" "Merged-By-Host: redacted"
 out=$(identr VIS_MODE=fail)
 has "an unreadable visibility redacts the host" "Merged-By-Host: redacted"
-[ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 5 ] || { echo "FAIL a redacted host: not five lines"; fail=1; }
+[ "$(printf '%s\n' "$out" | grep -c '^Merged-By-')" = 5 ] || { echo "FAIL a redacted host: not five trailers"; fail=1; }
+if printf '%s\n' "$out" | grep -q '^merger-identity: gh repo view o/r failed'; then echo "ok   an unreadable visibility logs the gh failure"; else echo "FAIL an unreadable visibility logs no gh failure"; fail=1; fi
 
 out=$(ident PR_MERGE_AGENT=pi-1 UNAME_MODE=fail)
 [ $? -eq 0 ] && echo "ok   a failed uname exits 0, the merge goes on" ||
