@@ -6,7 +6,8 @@ interface Input {
   /** The outcome in release.struct.rein. Rein takes no struct as one input,
    * so the words stand here too: rein check fails when that file has a word
    * that this input lacks. A new word needs its own branch below. */
-  outcome: "released" | "due" | "skipped" | "failed";
+  outcome: "released" | "due" | "skipped" | "failed"
+    | "deferred";
   /** The line of the release step: for due, the release pull request. */
   line: string;
 }
@@ -48,5 +49,6 @@ export default async function releaseEnd({ pr, outcome, line }: Input) {
     return afterMerge(pr=pr, release="failed", line=line);
   }
 
+  // skipped and deferred: this merge made no release.
   return afterMerge(pr=pr, release="skipped", line=line);
 }
