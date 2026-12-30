@@ -422,7 +422,7 @@ path_never "an open critical point never marks a draft ready" 'gh pr ready' \
 # the draft check, so make_ready never marks it ready.
 path_never "another author's draft not asked never reaches make_ready" \
   'gh pr ready' \
-  main "author_gate.own_pr=false" "author_gate.merge_asked=false" "author_gate.trusted_author=false" "$DRAFT_YES" \
+  main "author_gate.own_pr=false" "author_gate.merge_asked=false" "author_gate.trusted_author=false" "author_gate.dependabot_only=false" "$DRAFT_YES" \
   "$NO_OWNER" "$MR.readied=true"
 # A draft by a trusted author goes through the same checks as the agent's own,
 # so it reaches make_ready and is marked ready.
@@ -835,10 +835,29 @@ never "a PR by another author never reaches the merge unless asked or trusted" \
   '"key":"merge_commit/merge/merge_checked.sync"' \
   '"key":"merge_commit/skip_other_author.noted"' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
-  --answer author_gate.trusted_author=false
+  --answer author_gate.trusted_author=false --answer author_gate.dependabot_only=false
 expect "a PR by another author is asked whether the author is trusted" \
   '"key":"author_gate.trusted_author"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
   --answer author_gate.own_pr=false --answer author_gate.merge_asked=false
+# The Dependabot rule comes after the trusted rule: a PR the trusted rule
+# already passed is never asked it, and a PR it refused is asked it.
+expect "a PR by another author that is not trusted is asked if Dependabot-only" \
+  '"key":"author_gate.dependabot_only"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
+  --answer author_gate.trusted_author=false
+never "a PR by another author that is not Dependabot-only never reaches the merge" \
+  '"key":"merge_commit/merge/merge_checked.sync"' \
+  '"key":"merge_commit/skip_other_author.noted"' \
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
+  --answer author_gate.trusted_author=false --answer author_gate.dependabot_only=false
+expect "a Dependabot-only PR reaches the merge" \
+  '"key":"merge_commit/merge/merge_checked.sync"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
+  --answer author_gate.trusted_author=false --answer author_gate.dependabot_only=true \
+  --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 expect "a trusted author's PR in a personal repo reaches the merge" \
   '"key":"merge_commit/merge/merge_checked.sync"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
   --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \

@@ -10,8 +10,9 @@ interface Input {
  * The author gate runs before any other step acts on an open pull request.
  * Only the account this agent acts as, a pull request the user asked to merge,
  * or a pull request by a trusted author in the user's own personal repository
- * goes on to the checks and the merge. Any other pull request gets one skip
- * note for its head, then the claim is released.
+ * goes on to the checks and the merge. A Dependabot pull request whose commits
+ * are all by Dependabot or by you goes on too. Any other pull request gets one
+ * skip note for its head, then the claim is released.
  */
 export default async function authorGate({ pr }: Input) {
   /** Is the author of the PR the GitHub account you act as? */
@@ -40,6 +41,14 @@ export default async function authorGate({ pr }: Input) {
     prints exactly true.`);
 
   if (trusted_author) {
+    return prepare(pr=pr);
+  }
+
+  /** Dependabot-only? */ const dependabot_only: boolean = await request(`
+    Run scripts/dependabot-only.sh ${pr} from the folder where pr-merge is
+    installed. Answer yes only if it prints exactly true.`);
+
+  if (dependabot_only) {
     return prepare(pr=pr);
   }
 
