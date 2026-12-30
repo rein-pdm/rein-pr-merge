@@ -45,11 +45,11 @@ case "$*" in
     if [ -n "$FAKE_PR_BODY" ]; then printf '%s\n' "$FAKE_PR_BODY"; exit 0; fi
     printf '## Why\n\nThe release step made v0.1.0. The README install line still names v0.1.0.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' ;;
   "api -X PATCH repos/o/r/pulls/77 "*) echo '{}' ;;
-  "api repos/o/r/pulls/77 --jq .state") echo "${FAKE_STALE_STATE:-open}" ;;
-  "api -X POST repos/o/r/issues/77/comments "*)
+  "api repos/o/r/pulls/"*" --jq .state") echo "${FAKE_STALE_STATE:-open}" ;;
+  "api -X POST repos/o/r/issues/"*"/comments "*)
     [ "$FAKE_COMMENT" = fail ] && { echo "gh: HTTP 403" >&2; exit 1; }
     echo '{}' ;;
-  "pr close https://github.com/o/r/pull/77")
+  "pr close https://github.com/o/r/pull/"*)
     [ "$FAKE_CLOSE" = fail ] && { echo "gh: HTTP 403: Resource not accessible" >&2; exit 1; }
     echo '' ;;
   "api repos/o/r/git/ref/heads/main --jq .object.sha") echo "$FAKE_HEAD" ;;
@@ -249,6 +249,10 @@ fi
 check "a stale conflicting pin PR whose close fails reports it and opens no second PR" \
   'failed: close stale pin PR https://github.com/o/r/pull/77: gh: HTTP 403' 0 "$URL" v0.2.0 \
   FAKE_OPEN_PR="$OPEN_OLD" FAKE_MERGE=conflict FAKE_CLOSE=fail
+case $out in
+  *"(new pin PR https://github.com/o/r/pull/91)"*) echo "ok   a failed close names the new pin PR" ;;
+  *) echo "FAIL a failed close names the new pin PR: $out"; fail=1 ;;
+esac
 if [ "$(grep -c -F -- 'pulls --input' "$tmp/log")" = 1 ]; then
   echo "ok   a failed close opens one PR only"
 else
@@ -278,6 +282,27 @@ if grep -q -F -- 'pr close' "$tmp/log" || grep -q -F -- 'Superseded by' "$tmp/lo
 else
   echo "ok   a PR that is not open gets no comment and no close"
 fi
+# Two open pin PRs: an earlier supersede failed to close the older one. The
+# newest by branch tag is used, and the older one is closed on this run.
+OPEN_TWO=$(printf 'docs/pin-v0.1.0\thttps://github.com/o/r/pull/78\ndocs/pin-v0.2.0\thttps://github.com/o/r/pull/91')
+check "with two open pin PRs the newest is kept and skipped" \
+  'skipped: pin PR open https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 \
+  FAKE_OPEN_PR="$OPEN_TWO" FAKE_BRANCH_README_FILE="$tmp/same.md"
+logged "the older open pin PR gets a comment that names the newest" \
+  '-X POST repos/o/r/issues/78/comments -f body=🤖 Superseded by https://github.com/o/r/pull/91.'
+logged "the older open pin PR is closed" 'pr close https://github.com/o/r/pull/78'
+if grep -q -F -- 'pr close https://github.com/o/r/pull/91' "$tmp/log"; then
+  echo "FAIL the newest open pin PR is not closed"; fail=1
+else
+  echo "ok   the newest open pin PR is not closed"
+fi
+OPEN_TWO_OLD=$(printf 'docs/pin-v0.1.0\thttps://github.com/o/r/pull/78\ndocs/pin-v0.1.5\thttps://github.com/o/r/pull/77')
+check "with two open pin PRs the newest takes the pin in place" \
+  'updated https://github.com/o/r/pull/77' 0 "$URL" v0.2.0 FAKE_OPEN_PR="$OPEN_TWO_OLD"
+logged "the older open pin PR is closed after the update" 'pr close https://github.com/o/r/pull/78'
+check "with two open pin PRs a failed close of the older one is reported" \
+  'failed: close stale pin PR https://github.com/o/r/pull/78: gh: HTTP 403' 0 "$URL" v0.2.0 \
+  FAKE_OPEN_PR="$OPEN_TWO" FAKE_BRANCH_README_FILE="$tmp/same.md" FAKE_CLOSE=fail
 check "with no open pin PR the pin is opened as a PR" \
   'opened https://github.com/o/r/pull/91' 0 "$URL" v0.2.0 FAKE_OPEN_PR=
 logged "the open pin PR list is read" 'api --paginate repos/o/r/pulls?state=open'
