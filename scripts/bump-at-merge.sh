@@ -18,7 +18,7 @@
 #     pin line. A merge-mode bump, with two parents, fails that check: merge-record.sh
 #     then names it unreviewed. merge-record.sh checks the files by content.
 #   bumped_wait: the same bump in a repo with CI; the new head must pass its checks
-#     before it merges, so the caller merges nothing now.
+#     before it merges: the caller waits for them with wait-bump.sh.
 #   blocked: the PR is not open, the head moved, the base moved, a read or the commit failed, or the
 #   base conflicts with the head; do not merge. Its reason ends with a run code
 #   (CLAUDE_CODE_SESSION_ID, else time-pid).

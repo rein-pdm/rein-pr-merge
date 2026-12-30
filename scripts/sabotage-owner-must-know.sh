@@ -1,5 +1,5 @@
 #!/bin/sh
-# Flip the owner_must_know branch in a copy of merge_commit.rein, then check
+# Flip the owner_must_know branch in a copy of track_points/draft_gate.rein, then check
 # that the walk fails. A walk that still passes does not guard the branch.
 cd "$(dirname "$0")/.." || exit 1
 root=$(pwd)
@@ -7,9 +7,9 @@ tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 cp -R "$root/." "$tmp/" || exit 1
 sed 's/if (owner_must_know) {/if (!owner_must_know) {/' \
-  "$root/merge_commit.rein" > "$tmp/merge_commit.rein"
-if cmp -s "$root/merge_commit.rein" "$tmp/merge_commit.rein"; then
-  echo "sabotage did not apply: the branch text is not in merge_commit.rein"
+  "$root/track_points/draft_gate.rein" > "$tmp/track_points/draft_gate.rein"
+if cmp -s "$root/track_points/draft_gate.rein" "$tmp/track_points/draft_gate.rein"; then
+  echo "sabotage did not apply: the branch text is not in track_points/draft_gate.rein"
   exit 1
 fi
 if (cd "$tmp" && sh scripts/test-flow-rules.sh) |
