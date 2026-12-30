@@ -317,9 +317,9 @@ if [[ "$base" != "$default" ]]; then
   exit 0
 fi
 
-# A split part releases only with the last part of its stack: the merge commit
-# of an earlier part is partial, and a tag on it would block the last part's
-# release. The part's own 🤖 Split: part N of M comment gives its place.
+# An earlier part (N below M) answers deferred and tags nothing; only part M releases.
+# Its merge commit is partial, and a tag on it would block the last part's release.
+# The part's own 🤖 Split: part N of M comment gives its place.
 if ! split="$(gh api --paginate "repos/$repo/issues/$number/comments" \
   --jq '.[].body' 2>"$errs")"; then
   failed "read comments: $(tr '\n' ' ' <"$errs")"
