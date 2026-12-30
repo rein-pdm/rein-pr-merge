@@ -31,12 +31,12 @@ interface Readme {
 }
 
 interface Tracker {
-  /** Does the repository have GitHub issues on? Also true, with checked
-   * true, when `bash <dir>/scripts/issue.sh centy <owner>/<repo>` exits 0:
-   * its org keeps its issues in Centy. Run that first. <dir> is
-   * `~/.config/rein/programs/npm/node_modules/issue-creation`. */
+  /** Does the repository have GitHub issues on? */
   github_issues: boolean;
-  /** Did the gh api call print true or false, with no error? */
+  /** Did the Centy check exit 0: its org keeps its issues in Centy? */
+  centy: boolean;
+  /** Did the gh api call print true or false, and the Centy check exit 0
+   * or 1? Any other exit of the Centy check is an error: answer no. */
   checked: boolean;
 }
 
@@ -61,15 +61,18 @@ export default async function routeHistory({ pr, key, known, count }: Input) {
     return createTicket(pr=pr, project=readme.key);
   }
 
-  /** Does the repo have GitHub issues on? */
-  const tracker: Tracker = await request(`Run
-    gh api repos/<owner>/<repo> --jq .has_issues and fill each field.`);
+  /** Where does the repo keep its issues? */
+  const tracker: Tracker = await request(`Set \`P\` with \`P="$(readlink -f
+    ~/.config/rein/programs/npm/node_modules/pr-merge)"\`. Run \`bash
+    "$P/scripts/issue-tracker.sh" centy <owner>/<repo>\` and
+    \`gh api repos/<owner>/<repo> --jq .has_issues\`, then fill each field.`);
 
   if (!tracker.checked) {
-    return skipProject(pr=pr, reason=`GitHub issues setting unreadable`);
+    return skipProject(pr=pr,
+      reason=`GitHub issues setting or Centy unreadable`);
   }
 
-  if (tracker.github_issues) {
+  if (tracker.github_issues || tracker.centy) {
     return githubIssue(pr=pr);
   }
 

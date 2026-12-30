@@ -13,9 +13,10 @@ OWN_NONE="$T={\"jira_linked\":false,\"jira_key\":\"-\",\"known\":false}"
 OWN_JIRA="$T={\"jira_linked\":true,\"jira_key\":\"PR-1\",\"known\":true}"
 HIST_NONE="track_points/project.history={\"searched\":true,\"known\":false,\"key\":\"-\",\"count\":\"none\"}"
 README_NONE="track_points/project/route_history.readme={\"read\":true,\"names_jira\":false,\"key\":\"-\",\"known\":false}"
-ISSUES_ON="track_points/project/route_history.tracker={\"github_issues\":true,\"checked\":true}"
-NO_ISSUES="track_points/project/route_history.tracker={\"github_issues\":false,\"checked\":true}"
-UNREADABLE="track_points/project/route_history.tracker={\"github_issues\":false,\"checked\":false}"
+ISSUES_ON="track_points/project/route_history.tracker={\"github_issues\":true,\"centy\":false,\"checked\":true}"
+NO_ISSUES="track_points/project/route_history.tracker={\"github_issues\":false,\"centy\":false,\"checked\":true}"
+UNREADABLE="track_points/project/route_history.tracker={\"github_issues\":false,\"centy\":false,\"checked\":false}"
+IN_CENTY="track_points/project/route_history.tracker={\"github_issues\":false,\"centy\":true,\"checked\":true}"
 GI=track_points/project/github_issue
 GI_CHECK="$GI.check={\"read\":true,\"open\":true}"
 GI_POINTS="$GI.points={\"place\":\"owner/repo\",\"body\":\"- L1 a.ts:1 link\"}"
@@ -291,6 +292,11 @@ expect "an unreadable GitHub issues setting ends skipped" \
   'GitHub issues setting' --entry track_points --answer "$(owner false false)" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" \
   --answer "$UNREADABLE"
+expect "a Centy org with GitHub issues off takes the issue route" \
+  '"key":"track_points/project/github_issue' --entry track_points \
+  --answer "$(owner false false)" --answer "$NOT_DRAFT" \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" \
+  --answer "$IN_CENTY"
 expect "open points not listed end skipped" 'could not be listed' \
   --entry $NT --answer "$NT_OPEN" \
   --answer "$NT.open_points={\"any\":true,\"lines\":\"- L\"}" --answer $NT/list_points.listed=false
@@ -701,7 +707,7 @@ expect "a gone branch is answered deleted, never run again" \
 AM=@after-merge
 # The Centy close answers before the after-merge steps: nothing to close.
 CY_KEY="$MO/after_release.centy"
-CY="$CY_KEY={\"line\":\"none\"}"
+CY="$CY_KEY={\"outcome\":\"none\",\"line\":\"none\"}"
 REC_FIRST="$AM/main.record>$AM/post_merge_record.check"
 RECK="$REC_FIRST={\"state\":\"missing\",\"error\":\"-\"}"
 REC="$AM/main.record={\"posted\":true}"

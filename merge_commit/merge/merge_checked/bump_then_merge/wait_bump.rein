@@ -34,7 +34,8 @@ export default async function waitBump({ pr, accepted, sha }: Input) {
 
   if (wait.failure !== "none") {
     return waitFailed(failure=wait.failure, detail=wait.detail, pr=pr,
-      sha=sha);
+      sha=sha,
+      result=`none`);
   }
 
   /** Is a code freeze in force on the base branch now? */

@@ -3,26 +3,38 @@ import { releaseNote } from "./release_note";
 interface Input {
   /** The failure word in wait_bump/failure.struct.rein. Rein takes no struct
    * as one input, so the words stand here too: rein check fails when that file
-   * has a word that this input lacks. */
+   * has a word that this input lacks. centy_close is not a bump wait word: the
+   * Centy close step failed. */
   failure: "none" | "claimed" | "claim_unknown" | "renew_failed"
     | "script_failed" | "read_failed" | "not_version_only" | "diff_unreadable"
     | "no_checks" | "pr_changed" | "checks_unreadable" | "check_failed"
-    | "checks_timeout" | "base_moved" | "new_comment" | "changes_requested";
-  /** The detail that wait-bump.sh printed. */
+    | "checks_timeout" | "base_moved" | "new_comment" | "changes_requested"
+    | "centy_close";
+  /** The detail that wait-bump.sh or close-centy-issues.sh printed. */
   detail: string;
   /** The link of the pull request with the bump commit. */
   pr: string;
-  /** The full sha of the version bump commit. */
+  /** The full sha of the version bump commit, or none for centy_close. */
   sha: string;
+  /** For centy_close: the return text of the after-merge steps. Else none. */
+  result: string;
 }
 
 /**
- * The one map of the answers of a bump wait that merges nothing. Another
+ * The one map of the failures: the Centy close step after a merge, and the
+ * answers of a bump wait that merges nothing. Another
  * session's claim, or an unread one, is not released: a release note would
  * hide it. Every other failure releases the claim of this run.
  */
-export default function waitFailed({ failure, detail, pr, sha }: Input) {
+export default function waitFailed({
+  failure, detail, pr, sha, result
+}: Input) {
   switch (failure) {
+    case "centy_close":
+      return `${result}
+    A Centy issue of ${pr} is still open: ${detail}
+    Say this in your final result. After the cause is fixed, rerun
+    close-centy-issues.sh ${pr} from the scripts folder of pr-merge.`;
     case "claimed":
     case "claim_unknown":
       return `waiting ${pr}: the version bump commit ${sha} is not merged
