@@ -1,0 +1,42 @@
+import { releaseNote } from "../../release_note";
+import { trackOpen } from "../track_open";
+
+interface Input {
+  /** The link of the draft pull request with no owner-level item open. */
+  pr: string;
+  /** Did the owner say to merge without tracking the open points? */
+  merge_untracked: boolean;
+}
+
+/**
+ * Mark a draft ready for review, once its review loop is done and no
+ * owner-level item is open. Request its reviewers and post a note. The same
+ * run then goes on as for any ready pull request, and keeps its claim.
+ */
+export default async function makeReady({ pr, merge_untracked }: Input) {
+  /** Did you mark the pull request ready for review? */
+  const readied: boolean = await request(`Run gh pr ready ${pr}. Answer yes
+    if it succeeded.`);
+
+  if (!readied) {
+    return releaseNote(pr=pr,
+      text=`skipped ${pr}: it could not be marked
+    ready for review.`);
+  }
+
+  /** Did you request the reviewers, then post the ready note? */
+  const noted: boolean = await request(`Request reviewers on ${pr}: take
+    them from CODEOWNERS for its changed paths first. Else take the reviewers
+    of the most recent merged pull requests of its repository. A personal
+    repository with no other collaborator gets none. Never request its
+    author. Then post a comment on ${pr}: 🤖 Marked ready for review: review
+    loop done, nothing owner-level open. Answer yes if the comment is posted.`);
+
+  if (!noted) {
+    return releaseNote(pr=pr,
+      text=`skipped ${pr}: marked ready for review, but its
+    reviewers or ready note were not posted. Rerun to merge it.`);
+  }
+
+  return trackOpen(pr=pr, merge_untracked=merge_untracked);
+}

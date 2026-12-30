@@ -1,4 +1,6 @@
+import { releaseNote } from "../../../release_note";
 import { mergeOnce } from "./merge_once";
+import { waitBump } from "./bump_then_merge/wait_bump";
 
 interface Input {
   /** The link of the ready pull request to merge, not a draft. */
@@ -8,8 +10,8 @@ interface Input {
 }
 
 interface Bump {
-  /** The result word of bump-at-merge.sh: none, bumped or blocked. */
-  result: "none" | "bumped" | "blocked";
+  /** The result of bump-at-merge.sh: none, bumped, bumped_wait or blocked. */
+  result: "none" | "bumped" | "bumped_wait" | "blocked";
   /** The sha of the bump commit when bumped, or `-`. */
   sha: string;
   /** The reason of bump-at-merge.sh, or `-`. */
@@ -33,13 +35,17 @@ export default async function bumpThenMerge({ pr, sha }: Input) {
     prints nothing, answer blocked with its error as the reason.`);
 
   if (bump.result === "blocked") {
-    return `Release your claim on ${pr}: post a comment, 🤖 Released by
-    <your session id or name>. skipped ${pr}: the version bump failed
-    (${bump.reason}). Merge nothing.`;
+    return releaseNote(pr=pr,
+      text=`skipped ${pr}: the version bump failed
+    (${bump.reason}). Merge nothing.`);
   }
 
   if (bump.result === "bumped") {
     return mergeOnce(pr=pr, sha=bump.sha);
+  }
+
+  if (bump.result === "bumped_wait") {
+    return waitBump(pr=pr, accepted=sha, sha=bump.sha);
   }
 
   return mergeOnce(pr=pr, sha=sha);

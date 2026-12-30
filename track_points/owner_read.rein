@@ -1,0 +1,43 @@
+interface Input {
+  /** The link of the pull request to merge. */
+  pr: string;
+}
+
+/**
+ * The brief that reads the owner's comments, any draft ask and any open
+ * critical point. pr-comments owns the review loop cap: it caps a Critical
+ * point only when it is not a security or data-loss fault, tracks it in a
+ * follow-up issue and replies on its thread. That reply closes the thread
+ * here, so the cap rule and its reply text stay in pr-comments alone. A
+ * review holds a Critical in its body when GitHub accepts no thread for it,
+ * for example a problem with no file. open-points.sh of pr-handling owns the
+ * rule for that point: its forms and how it closes. This brief copies none.
+ */
+export default function ownerRead({ pr }: Input) {
+  return `Read the comments, reviews and head of
+    ${pr}: gh pr view ${pr} --json comments,reviews,headRefOid,commits. The
+    owner is gh api user --jq .login. An owner comment has that author, a body
+    that starts with neither 🤖 nor 🧭, names the full head sha, and is posted
+    after the latest review. ready_asked: a draft with a 🤖 Asked owner to mark
+    it ready comment at its head sha. critical_open: from gh api graphql
+    reviewThreads, paged while hasNextPage, each thread's isResolved and the
+    body and author login of its comments. A critical point is a thread whose
+    first body has (Critical). It is open when isResolved is false, unless a
+    reply by the owner closes it, with no comment after that reply: a reply
+    that says Fixed in the headRefOid, a reply that disagrees, or the reply
+    that pr-comments posts when it caps the review loop, when it links a
+    follow-up issue that gh issue view shows open. A review body can hold a
+    critical point with no thread. Set \`H\` with
+    \`H="$(readlink -f ~/.config/rein/programs/npm/node_modules/pr-handling)"\`.
+    Run \`bash "$H/scripts/open-points.sh" ${pr}\`. When it prints false, no
+    review body holds an open point. When it prints true, read each id, state
+    and body from gh api --paginate repos/<owner>/<repo>/pulls/<number>/reviews
+    with the owner, repo and number of ${pr}. Apply the review body rule in the
+    header of that script: critical_open is also true when the rule counts a
+    review body as open for a Critical label. A Major label alone does not
+    count. open_points names each open critical point with its link, or -.
+    read is no when a read of the threads, the reviews or the comments fails,
+    or when the script is missing or exits nonzero. Then error is the failed
+    command and its first error line, with no secrets, and critical_open is
+    no. Else read is yes and error is -.`;
+}

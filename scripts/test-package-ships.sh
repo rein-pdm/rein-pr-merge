@@ -14,12 +14,13 @@ if [ -z "$tgz" ] || [ ! -f "$tmp/pack/$tgz" ]; then
 fi
 mkdir "$tmp/installed"
 tar -xzf "$tmp/pack/$tgz" -C "$tmp/installed"
-for f in check-callers.sh release-rein-program.sh; do
-  p="$tmp/installed/package/scripts/$f"
+for f in scripts/check-callers.sh scripts/release-rein-program.sh \
+  merge_commit/merge/merge_checked/bump_then_merge/wait_bump/wait-bump.sh; do
+  p="$tmp/installed/package/$f"
   if [ -f "$p" ] && [ -x "$p" ]; then
-    echo "ok   the installed copy ships scripts/$f, executable"
+    echo "ok   the installed copy ships $f, executable"
   else
-    echo "FAIL the installed copy lacks an executable scripts/$f"
+    echo "FAIL the installed copy lacks an executable $f"
     fail=1
   fi
 done
