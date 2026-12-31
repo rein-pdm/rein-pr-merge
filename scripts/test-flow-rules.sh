@@ -886,16 +886,20 @@ expect "a failed Dependabot-only read is named in the release note" \
   --input failure=read_failed --input 'detail=pulls: gh failed. HTTP 500'
 # A skipped PR posts one skip note per head, then releases the claim.
 S=merge_commit/skip_other_author
+SKIP_IN=(--input reason=not_dependabot --input 'detail=author is another person.'
+  --input 'sentence=author is another person. The user can ask for this merge')
 expect "a skip with its note posted releases the claim" \
-  'author is another' --entry $S --input 'reason=author is another person' \
-  --answer $S.noted=true
+  'author is another' --entry $S "${SKIP_IN[@]}" \
+  --answer $S.noted=true --answer $S/release_claim.released=true
 expect "a skip with no note posts one first" \
-  "\"key\":\"$S/post_note.posted\"" --entry $S --input 'reason=author is another person' --answer $S.noted=false
+  "\"key\":\"$S/post_note.posted\"" --entry $S "${SKIP_IN[@]}" --answer $S.noted=false
 never "a noted skip posts no second note" \
-  "\"key\":\"$S/post_note.posted\"" 'author is another' --entry $S --input 'reason=author is another person' \
-  --answer $S.noted=true
+  "\"key\":\"$S/post_note.posted\"" 'author is another' --entry $S "${SKIP_IN[@]}" \
+  --answer $S.noted=true --answer $S/release_claim.released=true
 expect "a skip whose note is not posted says so" 'note_not_posted' \
-  --entry $S --input 'reason=author is another person' --answer $S.noted=false --answer $S/post_note.posted=false
+  --entry $S "${SKIP_IN[@]}" --answer $S.noted=false --answer $S/post_note.posted=false
+expect "a skip whose claim is not released says so" 'claim_not_released' \
+  --entry $S "${SKIP_IN[@]}" --answer $S.noted=true --answer $S/release_claim.released=false
 # own-pr.sh fails closed: a URL that is not a pull request prints nothing and
 # exits 2, so it is never read as an answer.
 out=$(bash scripts/own-pr.sh https://example.invalid/x 2>/dev/null); rc=$?

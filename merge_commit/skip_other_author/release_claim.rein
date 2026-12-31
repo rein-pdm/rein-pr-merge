@@ -1,16 +1,35 @@
 import { releaseNote } from "../../release_note";
+import { skipText } from "./skip_text";
 
 interface Input {
   /** The link of the pull request by another author, not asked for. */
   pr: string;
-  /** Why the pull request is skipped, in a few words. */
-  reason: string;
+  /** The failure word of the skip. */
+  reason: "not_dependabot" | "rejected";
+  /** The detail of the skip, with its run code. */
+  detail: string;
+  /** The next-step sentence of the skip, from the one map. */
+  sentence: string;
 }
 
 /**
- * Release the claim on a skipped pull request. Never merges.
+ * Release the claim on a skipped pull request. Never merges. A release that
+ * fails hands off to the claim_not_released text.
  */
-export default function releaseClaim({ pr, reason }: Input) {
-  return releaseNote(pr=pr, text=`skipped ${pr}: ${reason}.
-    Merge nothing until the user asks.`);
+export default async function releaseClaim({
+  pr,
+  reason,
+  detail,
+  sentence,
+}: Input) {
+  /** Did you release your claim on the pull request? */
+  const released: boolean = await request(releaseNote(pr=pr, text=`Answer
+    yes if the claim is released.`));
+
+  if (!released) {
+    return skipText(word="claim_not_released", pr=pr, detail=detail);
+  }
+
+  return `${reason}: skipped ${pr}: ${sentence}. Merge nothing until the user
+    asks.`;
 }

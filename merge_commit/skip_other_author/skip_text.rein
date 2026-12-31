@@ -1,0 +1,40 @@
+import { skipOtherAuthor } from "../skip_other_author";
+import { releaseNote } from "../../release_note";
+
+interface Input {
+  /** The failure word of the skip, or of the step that failed. */
+  word:
+    | "not_dependabot"
+    | "rejected"
+    | "note_not_posted"
+    | "claim_not_released";
+  /** The link of the pull request. */
+  pr: string;
+  /** The detail of the skip, with its run code. */
+  detail: string;
+}
+
+/**
+ * The one map of the texts of a skip. A reason word gives its next-step
+ * sentence for the skip note and the release result. A failed step gives its
+ * result, which starts with its word and carries a run code.
+ */
+export default function skipText({ word, pr, detail }: Input) {
+  switch (word) {
+    case "not_dependabot":
+      return skipOtherAuthor(pr=pr, reason="not_dependabot", detail=detail,
+        sentence=`${detail}. The user can ask for this merge`);
+    case "rejected":
+      return skipOtherAuthor(pr=pr, reason="rejected", detail=detail,
+        sentence=`${detail}. The user can ask for this merge after a check of
+    the commits`);
+    case "note_not_posted":
+      return releaseNote(pr=pr, text=`note_not_posted: skipped ${pr}: ${detail}.
+    The skip note is not on the pull request. Run code: the value of
+    $CLAUDE_CODE_SESSION_ID in your shell. Merge nothing until the user asks.`);
+    case "claim_not_released":
+      return releaseNote(pr=pr, text=`claim_not_released: skipped ${pr}:
+    ${detail}. The claim is still held. Run code: the value of
+    $CLAUDE_CODE_SESSION_ID in your shell. Merge nothing until the user asks.`);
+  }
+}

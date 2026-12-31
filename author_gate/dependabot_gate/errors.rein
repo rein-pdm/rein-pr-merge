@@ -1,5 +1,5 @@
 import { releaseNote } from "../../release_note";
-import { skipOtherAuthor } from "../../merge_commit/skip_other_author";
+import { skipText } from "../../merge_commit/skip_other_author/skip_text";
 
 interface Input {
   /** The failure word in author_gate/failure.struct.rein. Rein takes no struct
@@ -20,11 +20,9 @@ interface Input {
 export default function dependabotFailed({ failure, detail, pr }: Input) {
   switch (failure) {
     case "not_dependabot":
-      return skipOtherAuthor(pr=pr, reason=`${detail}. The user can ask for
-    this merge`);
+      return skipText(word="not_dependabot", pr=pr, detail=detail);
     case "rejected":
-      return skipOtherAuthor(pr=pr, reason=`${detail}. The user can ask for
-    this merge after a check of the commits`);
+      return skipText(word="rejected", pr=pr, detail=detail);
     case "none":
     case "read_failed":
     case "bad_ref":

@@ -1,28 +1,36 @@
 import { releaseClaim } from "./release_claim";
-import { releaseNote } from "../../release_note";
+import { skipText } from "./skip_text";
 
 interface Input {
   /** The link of the pull request by another author, not asked for. */
   pr: string;
-  /** Why the pull request is skipped, in a few words. */
-  reason: string;
+  /** The failure word of the skip. */
+  reason: "not_dependabot" | "rejected";
+  /** The detail of the skip, with its run code. */
+  detail: string;
+  /** The next-step sentence of the skip, from the one map. */
+  sentence: string;
 }
 
 /**
  * Post the skip note for the current head of a pull request by another
- * author, then release the claim. A note that is not posted is a failure.
+ * author, then release the claim. A note that is not posted hands off to the
+ * note_not_posted text.
  */
-export default async function postNote({ pr, reason }: Input) {
+export default async function postNote({
+  pr,
+  reason,
+  detail,
+  sentence,
+}: Input) {
   /** Did you post the skip note on the pull request, for its head? */
   const posted: boolean = await request(`Run gh pr view ${pr} --json
     headRefOid. Post a comment on ${pr}: 🤖 Skipped at <that full head
-    sha>: ${reason}. Answer yes if you posted it.`);
+    sha>: ${sentence}. Answer yes if you posted it.`);
 
   if (posted) {
-    return releaseClaim(pr=pr, reason=reason);
+    return releaseClaim(pr=pr, reason=reason, detail=detail, sentence=sentence);
   }
 
-  return releaseNote(pr=pr, text=`note_not_posted: skipped ${pr}: ${reason}.
-    The skip note is not on the pull request. Run code: the value of
-    $CLAUDE_CODE_SESSION_ID in your shell. Merge nothing until the user asks.`);
+  return skipText(word="note_not_posted", pr=pr, detail=detail);
 }
