@@ -4,7 +4,7 @@
 # no user request. The words: not_dependabot (the PR is not by dependabot[bot]),
 # rejected (a check below failed), read_failed (a gh read failed, or gave data
 # this script cannot read) and bad_ref (the link is not a PR; exit 2). Every
-# word except none also prints one stderr line that ends with the run code.
+# word except none ends its detail with the run code, and prints one stderr line.
 #
 # none needs every check below to hold. A failed or partial read is never a yes.
 #   - The PR is by dependabot[bot] with type Bot.
@@ -22,23 +22,24 @@
 # git identity; when that is not the acting account, a later run skips the PR.
 # trusted-author.sh runs first; in a personal repository it can pass a PR with a
 # foreign commit.
-# Usage: dependabot-only.sh <pr-url | owner/repo#N>
+# Usage: author_gate/dependabot-only.sh <pr-url | owner/repo#N>
 run_code="${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
 
 # finish <word> <detail>: print the JSON line and the stderr line, then exit.
-# The detail is one line of at most 200 characters.
+# The detail is one line of at most 200 characters, then the run code.
 finish() {
   local word=$1 text code=0
   text=$(printf '%s' "$2" | tr '\n' ' ' | cut -c1-200)
+  [[ "$word" == none ]] || text="$text. Run code: $run_code"
   jq -cn --arg failure "$word" --arg detail "$text" '{failure: $failure, detail: $detail}'
-  [[ "$word" == none ]] || echo "dependabot-only: $word: $text. Run code: $run_code" >&2
+  [[ "$word" == none ]] || echo "dependabot-only: $word: $text" >&2
   [[ "$word" == bad_ref ]] && code=2
   exit "$code"
 }
 
 tmp=$(mktemp -d) || finish read_failed "no temp directory"
 trap 'rm -rf "$tmp"' EXIT
-url=$("$(dirname "$0")/pr-url.sh" "${1:-}") || finish bad_ref "usage: dependabot-only.sh <pr-url | owner/repo#N>"
+url=$("$(dirname "$0")/../scripts/pr-url.sh" "${1:-}") || finish bad_ref "usage: author_gate/dependabot-only.sh <pr-url | owner/repo#N>"
 repo="${url#https://github.com/}"
 repo="${repo%/pull/*}"
 number="${url##*/}"
@@ -82,7 +83,7 @@ dependabot_only() {
       newest=0
     fi
     is_bot_or_me "$a_login" "$a_type" \
-      || finish rejected "a push to the head branch is by ${a_login:-no one} (${a_type:-no type})"
+      || finish rejected "a push to the head branch is by ${a_login:-no one} (${a_type:-no type}), not dependabot[bot] or $me"
   done <<<"$act"
 
   gh_read commits gh api --paginate "repos/$repo/pulls/$number/commits" --jq '.[] | [(.sha // ""), (.author.login // ""), (.author.type // ""), (.committer.login // ""), (.committer.type // ""), ((.commit.verification.verified // false) | tostring)] | join("|")'
@@ -92,7 +93,7 @@ dependabot_only() {
     count=$((count + 1))
     last=$sha
     is_bot_or_me "$a_login" "$a_type" \
-      || finish rejected "commit $sha is by ${a_login:-no one}, not Dependabot or you"
+      || finish rejected "commit $sha is by ${a_login:-no one}, not dependabot[bot] or $me"
     { is_bot_or_me "$c_login" "$c_type" || [[ "$c_login" == web-flow ]]; } \
       || finish rejected "commit $sha is committed by ${c_login:-no one}"
     if [[ ( "$a_login" == "dependabot[bot]" && "$a_type" == Bot ) || "$c_login" == web-flow ]]; then

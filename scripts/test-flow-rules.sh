@@ -878,24 +878,24 @@ expect "a PR by another author that the user asked to merge reaches the merge" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 # A failed Dependabot-only check merges nothing. A rejected commit names its reason in the skip note.
 expect "a rejected commit check names its reason in the skip note" \
-  'a commit check failed: commit abc is by bob' --entry author_gate/errors \
-  --input failure=rejected --input 'detail=commit abc is by bob' \
+  'commit abc is by bob' --entry author_gate/dependabot_gate/errors \
+  --input failure=rejected --input 'detail=commit abc is by bob. Run code: r1' \
   --answer merge_commit/skip_other_author.noted=false
 expect "a failed Dependabot-only read is named in the release note" \
-  'skipped PR: read_failed: pulls: gh failed' --entry author_gate/errors \
+  'skipped PR: read_failed: pulls: gh failed' --entry author_gate/dependabot_gate/errors \
   --input failure=read_failed --input 'detail=pulls: gh failed. HTTP 500'
 # A skipped PR posts one skip note per head, then releases the claim.
 S=merge_commit/skip_other_author
 expect "a skip with its note posted releases the claim" \
   'author is another' --entry $S --input 'reason=author is another person' \
-  --answer $S.noted=true --answer $S/release_claim.released=true
+  --answer $S.noted=true
 expect "a skip with no note posts one first" \
   "\"key\":\"$S/post_note.posted\"" --entry $S --input 'reason=author is another person' --answer $S.noted=false
 never "a noted skip posts no second note" \
   "\"key\":\"$S/post_note.posted\"" 'author is another' --entry $S --input 'reason=author is another person' \
-  --answer $S.noted=true --answer $S/release_claim.released=true
-expect "a skip whose claim is not released says so" 'could not be released' \
-  --entry $S --input 'reason=author is another person' --answer $S.noted=true --answer $S/release_claim.released=false
+  --answer $S.noted=true
+expect "a skip whose note is not posted says so" 'note_not_posted' \
+  --entry $S --input 'reason=author is another person' --answer $S.noted=false --answer $S/post_note.posted=false
 # own-pr.sh fails closed: a URL that is not a pull request prints nothing and
 # exits 2, so it is never read as an answer.
 out=$(bash scripts/own-pr.sh https://example.invalid/x 2>/dev/null); rc=$?

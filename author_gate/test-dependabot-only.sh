@@ -1,5 +1,5 @@
 #!/bin/sh
-# Offline checks of scripts/dependabot-only.sh. A stub gh on PATH answers from
+# Offline checks of author_gate/dependabot-only.sh. A stub gh on PATH answers from
 # FAKE_* variables and runs the --jq filter with the real jq, so no GitHub call
 # is made and the filters are checked too.
 cd "$(dirname "$0")/.." || exit 1
@@ -63,7 +63,7 @@ check() {
   : >"$tmp/log"
   env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_LOGIN=me \
     FAKE_PR="$DEP_PR" FAKE_PAGES="$PAIR" FAKE_ACT="$PUSHES" FAKE_FAIL=none \
-    "$@" bash scripts/dependabot-only.sh "$url" >"$tmp/out" 2>"$tmp/err"
+    "$@" bash author_gate/dependabot-only.sh "$url" >"$tmp/out" 2>"$tmp/err"
   code=$?
   word=$(jq -r .failure "$tmp/out" 2>/dev/null)
   lines=$(wc -l <"$tmp/out" | tr -d ' ')
@@ -73,6 +73,8 @@ check() {
     [ "$errs" = 0 ] || err_ok=0
   else
     [ "$errs" = 1 ] && grep -q "^dependabot-only: $want: .*\. Run code: ." "$tmp/err" || err_ok=0
+    # The run code is in the JSON detail too, not only on stderr.
+    jq -r .detail "$tmp/out" 2>/dev/null | grep -q "\. Run code: ." || err_ok=0
   fi
   if [ "$word" = "$want" ] && [ "$code" = "$want_code" ] && [ "$lines" = 1 ] && [ "$err_ok" = 1 ]; then
     echo "ok   $name"
@@ -147,13 +149,22 @@ check "a PR with 120 commits is none" none 0 "$MINE" \
 : >"$tmp/log"
 env PATH="$tmp/bin:$PATH" LOG="$tmp/log" FAKE_LOGIN=me FAKE_PR="$big_pr" \
   FAKE_PAGES="[[$many]]" FAKE_ACT="$BIG_ACT" FAKE_FAIL=none \
-  bash scripts/dependabot-only.sh "$MINE" >/dev/null 2>&1
+  bash author_gate/dependabot-only.sh "$MINE" >/dev/null 2>&1
 calls=$(wc -l <"$tmp/log" | tr -d ' ')
 if [ "$calls" = 4 ]; then
   echo "ok   a PR with 120 commits makes 4 gh calls"
 else
   echo "FAIL a PR with 120 commits: want 4 gh calls, got $calls"; fail=1
 fi
+
+# Every finish word of the script is a failure word of failure.struct.rein.
+for w in $(grep -o 'finish [a-z_][a-z_]*' author_gate/dependabot-only.sh | awk '{print $2}' | sort -u); do
+  if grep -q "\"$w\"" author_gate/failure.struct.rein; then
+    echo "ok   finish word $w is in failure.struct.rein"
+  else
+    echo "FAIL finish word $w is missing from failure.struct.rein"; fail=1
+  fi
+done
 
 if [ "$fail" = 0 ]; then
   echo "all dependabot-only checks passed"

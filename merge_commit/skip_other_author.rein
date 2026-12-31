@@ -21,7 +21,7 @@ export default async function skipOtherAuthor({ pr, reason }: Input) {
     answer no.`);
 
   if (noted) {
-    return releaseClaim(pr=pr, reason=reason, posted=true);
+    return releaseClaim(pr=pr, reason=reason);
   }
 
   return postNote(pr=pr, reason=reason);

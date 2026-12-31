@@ -1,4 +1,5 @@
-import { releaseClaim } from "../skip_other_author/release_claim";
+import { releaseClaim } from "./release_claim";
+import { releaseNote } from "../../release_note";
 
 interface Input {
   /** The link of the pull request by another author, not asked for. */
@@ -9,7 +10,7 @@ interface Input {
 
 /**
  * Post the skip note for the current head of a pull request by another
- * author, then release the claim.
+ * author, then release the claim. A note that is not posted is a failure.
  */
 export default async function postNote({ pr, reason }: Input) {
   /** Did you post the skip note on the pull request, for its head? */
@@ -17,5 +18,11 @@ export default async function postNote({ pr, reason }: Input) {
     headRefOid. Post a comment on ${pr}: 🤖 Skipped at <that full head
     sha>: ${reason}. Answer yes if you posted it.`);
 
-  return releaseClaim(pr=pr, reason=reason, posted=posted);
+  if (posted) {
+    return releaseClaim(pr=pr, reason=reason);
+  }
+
+  return releaseNote(pr=pr, text=`note_not_posted: skipped ${pr}: ${reason}.
+    The skip note is not on the pull request. Run code: the value of
+    $CLAUDE_CODE_SESSION_ID in your shell. Merge nothing until the user asks.`);
 }
