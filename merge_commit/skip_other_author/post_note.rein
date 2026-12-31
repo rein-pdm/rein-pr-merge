@@ -1,20 +1,36 @@
-import { releaseClaim } from "../skip_other_author/release_claim";
+import { releaseClaim } from "./release_claim";
+import { skipText } from "./skip_text";
 
 interface Input {
   /** The link of the pull request by another author, not asked for. */
   pr: string;
+  /** The failure word of the skip. */
+  reason: "not_dependabot" | "rejected";
+  /** The detail of the skip, with its run code. */
+  detail: string;
+  /** The next-step sentence of the skip, from the one map. */
+  sentence: string;
 }
 
 /**
  * Post the skip note for the current head of a pull request by another
- * author, then release the claim.
+ * author, then release the claim. A note that is not posted hands off to the
+ * note_not_posted text.
  */
-export default async function postNote({ pr }: Input) {
+export default async function postNote({
+  pr,
+  reason,
+  detail,
+  sentence,
+}: Input) {
   /** Did you post the skip note on the pull request, for its head? */
   const posted: boolean = await request(`Run gh pr view ${pr} --json
-    headRefOid,author. Post a comment on ${pr}: 🤖 Skipped at <that full head
-    sha>: author is another person (<that author login>). Answer yes if you
-    posted it.`);
+    headRefOid. Post a comment on ${pr}: 🤖 Skipped at <that full head
+    sha>: ${sentence}. Answer yes if you posted it.`);
 
-  return releaseClaim(pr=pr, posted=posted);
+  if (posted) {
+    return releaseClaim(pr=pr, reason=reason, detail=detail, sentence=sentence);
+  }
+
+  return skipText(word="note_not_posted", pr=pr, detail=detail);
 }

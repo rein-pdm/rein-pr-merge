@@ -5,6 +5,9 @@ fail=0
 SHA=0123456789abcdef0123456789abcdef01234567
 SYNC_OK='merge_commit/merge/merge_checked.sync={"result":"up_to_date","reason":"-"}'
 BUMP_NONE='merge_commit/merge/merge_checked/bump_then_merge.bump={"result":"none","sha":"-","reason":"-"}'
+# The answers of the Dependabot-only check: none merges, not_dependabot is by another author.
+DEP_NONE='author_gate/dependabot_gate.dependabot_only={"failure":"none","detail":"-"}'
+DEP_NOT='author_gate/dependabot_gate.dependabot_only={"failure":"not_dependabot","detail":"author is bob (User)"}'
 # The answers of the track_points steps. A pull request with no Jira key, in a
 # repo with no Jira project in its history or README, with GitHub issues on,
 # takes the four answers of the no-key route together.
@@ -422,7 +425,7 @@ path_never "an open critical point never marks a draft ready" 'gh pr ready' \
 # the draft check, so make_ready never marks it ready.
 path_never "another author's draft not asked never reaches make_ready" \
   'gh pr ready' \
-  main "author_gate.own_pr=false" "author_gate.merge_asked=false" "author_gate.trusted_author=false" "$DRAFT_YES" \
+  main "author_gate.own_pr=false" "author_gate.merge_asked=false" "author_gate.trusted_author=false" "$DEP_NOT" "$DRAFT_YES" \
   "$NO_OWNER" "$MR.readied=true"
 # A draft by a trusted author goes through the same checks as the agent's own,
 # so it reaches make_ready and is marked ready.
@@ -835,10 +838,29 @@ never "a PR by another author never reaches the merge unless asked or trusted" \
   '"key":"merge_commit/merge/merge_checked.sync"' \
   '"key":"merge_commit/skip_other_author.noted"' \
   --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
-  --answer author_gate.trusted_author=false
+  --answer author_gate.trusted_author=false --answer "$DEP_NOT"
 expect "a PR by another author is asked whether the author is trusted" \
   '"key":"author_gate.trusted_author"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
   --answer author_gate.own_pr=false --answer author_gate.merge_asked=false
+# The Dependabot rule comes after the trusted rule: a PR the trusted rule
+# already passed is never asked it, and a PR it refused is asked it.
+expect "a PR by another author that is not trusted is asked if Dependabot-only" \
+  '"key":"author_gate/dependabot_gate.dependabot_only"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
+  --answer author_gate.trusted_author=false
+never "a PR by another author that is not Dependabot-only never reaches the merge" \
+  '"key":"merge_commit/merge/merge_checked.sync"' \
+  '"key":"merge_commit/skip_other_author.noted"' \
+  --entry main --answer 'main.pr_state={"state":"open","error":"-"}' --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
+  --answer author_gate.trusted_author=false --answer "$DEP_NOT"
+expect "a Dependabot-only PR reaches the merge" \
+  '"key":"merge_commit/merge/merge_checked.sync"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
+  --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
+  --answer author_gate.trusted_author=false --answer "$DEP_NONE" \
+  --answer main/prepare.stacked_on_parent=false \
+  --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
+  --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
+  --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
 expect "a trusted author's PR in a personal repo reaches the merge" \
   '"key":"merge_commit/merge/merge_checked.sync"' --entry main --answer 'main.pr_state={"state":"open","error":"-"}' \
   --answer author_gate.own_pr=false --answer author_gate.merge_asked=false \
@@ -854,18 +876,30 @@ expect "a PR by another author that the user asked to merge reaches the merge" \
   --answer 'main/prepare.text={"stale":false}' --answer "$NOT_ASKED" --answer "$NOT_DRAFT" \
   --answer "$OWN_NONE" --answer "$HIST_NONE" --answer "$README_NONE" --answer "$ISSUES_ON" --answer "$GI_CHECK" --answer "$GI_POINTS" --answer "$GI_FOUND_NO" --answer "$GI_ISSUE" --answer "$GI_ABSENT" --answer "$GI_LINKED" \
   --answer "$CF_TARGET" --answer "$CF_OFF" --answer merge_commit/merge/merge_checked.merge_after=false
+# A failed Dependabot-only check merges nothing. A rejected commit names its reason in the skip note.
+expect "a rejected commit check names its reason in the skip note" \
+  'commit abc is by bob' --entry author_gate/dependabot_gate/errors \
+  --input failure=rejected --input 'detail=commit abc is by bob. Run code: r1' \
+  --answer merge_commit/skip_other_author.noted=false
+expect "a failed Dependabot-only read is named in the release note" \
+  'skipped PR: read_failed: pulls: gh failed' --entry author_gate/dependabot_gate/errors \
+  --input failure=read_failed --input 'detail=pulls: gh failed. HTTP 500'
 # A skipped PR posts one skip note per head, then releases the claim.
 S=merge_commit/skip_other_author
+SKIP_IN=(--input reason=not_dependabot --input 'detail=author is another person.'
+  --input 'sentence=author is another person. The user can ask for this merge')
 expect "a skip with its note posted releases the claim" \
-  'author is another' --entry $S \
+  'author is another' --entry $S "${SKIP_IN[@]}" \
   --answer $S.noted=true --answer $S/release_claim.released=true
 expect "a skip with no note posts one first" \
-  "\"key\":\"$S/post_note.posted\"" --entry $S --answer $S.noted=false
+  "\"key\":\"$S/post_note.posted\"" --entry $S "${SKIP_IN[@]}" --answer $S.noted=false
 never "a noted skip posts no second note" \
-  "\"key\":\"$S/post_note.posted\"" 'author is another' --entry $S \
+  "\"key\":\"$S/post_note.posted\"" 'author is another' --entry $S "${SKIP_IN[@]}" \
   --answer $S.noted=true --answer $S/release_claim.released=true
-expect "a skip whose claim is not released says so" 'could not be released' \
-  --entry $S --answer $S.noted=true --answer $S/release_claim.released=false
+expect "a skip whose note is not posted says so" 'note_not_posted' \
+  --entry $S "${SKIP_IN[@]}" --answer $S.noted=false --answer $S/post_note.posted=false
+expect "a skip whose claim is not released says so" 'claim_not_released' \
+  --entry $S "${SKIP_IN[@]}" --answer $S.noted=true --answer $S/release_claim.released=false
 # own-pr.sh fails closed: a URL that is not a pull request prints nothing and
 # exits 2, so it is never read as an answer.
 out=$(bash scripts/own-pr.sh https://example.invalid/x 2>/dev/null); rc=$?

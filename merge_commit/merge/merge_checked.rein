@@ -20,8 +20,9 @@ interface Checked {
 }
 
 /**
- * Merge a ready pull request that this account wrote, or that the user asked
- * to merge, then update the copies. It waits when it needs another change.
+ * Merge a ready pull request that this account wrote, that the user asked to
+ * merge, or that the author gate let through (a trusted author, or Dependabot
+ * only), then update the copies. It waits when it needs another change.
  */
 export default async function mergeChecked({ pr }: Input) {
   /** Does the PR wait for a change that has not landed? */

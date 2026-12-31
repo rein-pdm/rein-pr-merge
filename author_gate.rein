@@ -1,5 +1,5 @@
 import { prepare } from "./main/prepare";
-import { skipOtherAuthor } from "./merge_commit/skip_other_author";
+import { dependabotGate } from "./author_gate/dependabot_gate";
 
 interface Input {
   /** The link of the open pull request to merge. */
@@ -10,8 +10,9 @@ interface Input {
  * The author gate runs before any other step acts on an open pull request.
  * Only the account this agent acts as, a pull request the user asked to merge,
  * or a pull request by a trusted author in the user's own personal repository
- * goes on to the checks and the merge. Any other pull request gets one skip
- * note for its head, then the claim is released.
+ * goes on to the checks and the merge. A Dependabot pull request whose commits
+ * are all by Dependabot or by you goes on too. Any other pull request gets one
+ * skip note for its head, then the claim is released.
  */
 export default async function authorGate({ pr }: Input) {
   /** Is the author of the PR the GitHub account you act as? */
@@ -43,5 +44,5 @@ export default async function authorGate({ pr }: Input) {
     return prepare(pr=pr);
   }
 
-  return skipOtherAuthor(pr=pr);
+  return dependabotGate(pr=pr);
 }

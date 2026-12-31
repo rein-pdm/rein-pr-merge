@@ -1,0 +1,30 @@
+import { prepare } from "../main/prepare";
+import { Failure } from "./failure.struct";
+import { dependabotFailed } from "./dependabot_gate/errors";
+
+interface Input {
+  /** The link of the open pull request to merge. */
+  pr: string;
+}
+
+/**
+ * A Dependabot pull request whose commits are all by Dependabot or by you
+ * goes on to the checks and the merge. Any other answer goes to errors.rein.
+ */
+export default async function dependabotGate({ pr }: Input) {
+  /** Dependabot-only? The script prints one JSON line. */
+  const dependabot_only: Failure = await request(`Run
+    author_gate/dependabot-only.sh ${pr} from the folder where pr-merge is
+    installed. Copy the one JSON line it prints, and nothing else. If the
+    script does not run, or prints no JSON line, answer {"failure":
+    "read_failed","detail": "<the error text, in one line>. Run code: <the
+    value of $CLAUDE_CODE_SESSION_ID in your shell>"}. Never answer none
+    unless the script printed none.`);
+
+  if (dependabot_only.failure === "none") {
+    return prepare(pr=pr);
+  }
+
+  return dependabotFailed(pr=pr, failure=dependabot_only.failure,
+    detail=dependabot_only.detail);
+}
